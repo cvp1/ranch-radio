@@ -215,8 +215,10 @@ try:
     click(".qso-login-link")
     check("login: a second click closes it", b.js("document.querySelector('.qso-login').hidden"), True)
     check("login: the page did not navigate", b.js("location.hash"), "")
-    check("tab: ok, a badge for the QSO logged", json.loads(b.js("JSON.stringify(__impl.qso.tab())")),
-          {"dot": "ok", "title": "Log a contact", "badge": 1})
+    check("tab: ok, no badge for a QSO logged (a badge means it needs you)",
+          json.loads(b.js("JSON.stringify(__impl.qso.tab())")), {"dot": "ok", "title": "Log a contact"})
+    check("card: the session's count is on the Shack card instead",
+          json.loads(b.js("JSON.stringify(__impl.qso.card())"))["lines"], ["1 logged this session"])
 
     mount({**SNAP, "logsync": False})
     check("no sync: Log disabled, and said", (b.js("document.querySelector('.qso-log').disabled"),
