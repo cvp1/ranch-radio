@@ -336,7 +336,9 @@
       const q = snap.qrz || {};
       const title = !snap.logsync ? "Log a contact: no logbook sync on this station"
         : q.state === "bad_login" ? "Log a contact (QRZ refused the login)" : "Log a contact";
-      return { dot: snap.logsync ? "ok" : "off", title, ...(logged.length ? { badge: logged.length } : {}) };
+      // No count badge: the nav's badge means "needs you" (Mesh unread), and a
+      // logged QSO is done. The count stays on the Shack card (card(), below).
+      return { dot: snap.logsync ? "ok" : "off", title };
     },
     card() {
       return { state: snap.logsync ? "on" : "off", lines: logged.length ? [`${logged.length} logged this session`] : [] };
