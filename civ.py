@@ -190,6 +190,7 @@ class CivRadio(Radio):
         self._reply = asyncio.Event()
         self._tasks = []
         self._last_rx = 0.0
+        self._was_silent = False   # the watchdog saw the radio go quiet
         self._slow_i = 0
         self._meter_i = 0
         if caps.get("data_off_mod"):
@@ -407,6 +408,7 @@ class CivRadio(Radio):
             await asyncio.sleep(1)
             if self.state["connected"] and time.monotonic() - self._last_rx > 3:
                 log.warning("radio stopped answering")
+                self._was_silent = True
                 self._update(connected=False)
 
     # -- receive --
@@ -450,6 +452,14 @@ class CivRadio(Radio):
         self._last_rx = time.monotonic()
         if not self.state["connected"]:
             self._update(connected=True)
+            if self.caps["scope"] and self._was_silent:
+                # Back after a silence (radio power-cycled while the USB port
+                # stayed open): it powers up with scope output off, so turn it
+                # on again, as on opening the port.
+                log.info("radio answering again: scope output back on")
+                self._queue("scope_on", 0x27, b"\x10\x01")
+                self._queue("scope_out", 0x27, b"\x11\x01")
+            self._was_silent = False
         if cmd == 0x27 and body[:1] == b"\x00":
             self._handle_scope(body)
             return

@@ -1269,6 +1269,31 @@ def test_ic7300_sigterm_restores_source():
         r.close()
 
 
+def test_ic7300_scope_back_after_power_cycle():
+    """Radio goes quiet with the port still open (switched off, USB powered),
+    then answers again: the server turns scope output back on, since the
+    radio powers up with it off ("Waiting for scope data", 2026-11-28)."""
+    if RIG != "ic7300":
+        return
+    print("\n# IC-7300: scope output re-enabled after the radio goes quiet and returns")
+    r = Rig()
+    fake = r.fake
+    try:
+        m = r.log_mark()
+        fake.mute = True
+        check("server notices the silence", r.wait_log("radio stopped answering", m, 10), True)
+        t = fake.mark()
+        fake.mute = False
+
+        def scope_frames():
+            with fake.lock:
+                return {bytes(f.data) for f in fake.frames if f.t >= t and f.cmd == 0x27}
+        ok = wait_for(lambda: {b"\x10\x01", b"\x11\x01"} <= scope_frames(), 10)
+        check("scope on + scope output re-sent after the radio returns", ok, True)
+    finally:
+        r.close()
+
+
 TESTS = [test_f1_sigterm_while_keyed, test_f1_unit_unkey_then_stop, test_stop_drops_queued_key,
          test_f1_manual_tx_left_alone_on_shutdown, test_f1_manual_tx_after_our_key_left_alone,
          test_f2_back_to_back_ptt, test_f2_split_hop_order,
@@ -1287,7 +1312,8 @@ TESTS = [test_f1_sigterm_while_keyed, test_f1_unit_unkey_then_stop, test_stop_dr
          test_ic7300_voice_usb_source, test_ic7300_sigterm_restores_source,
          test_f17_keepalive_after_timeout_does_not_rekey,
          test_f17_keepalive_after_other_unkey_does_not_rekey,
-         test_f18_no_split_or_swap_while_keyed]
+         test_f18_no_split_or_swap_while_keyed,
+         test_ic7300_scope_back_after_power_cycle]
 
 if __name__ == "__main__":
     only = os.environ.get("ONLY")
