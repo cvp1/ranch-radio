@@ -76,6 +76,7 @@ class FakeCiv:
         self.ack_delay_s = ack_delay_s
         self._capture = None            # the worker's replies, held back to apply the ack delay
         self.tune_s = tune_s            # None = the tune never finishes
+        self.mute = False               # True = reads frames, answers none (radio switched off)
         self.ignore = set()             # cmd bytes or (cmd, sub) whose sets are acked but not applied
         # As a real G90 does: a 1A 06 set is acked but not applied, and a
         # 1A 06 read then echoes the value set.
@@ -260,6 +261,10 @@ class FakeCiv:
             f = self._work.get()
             if f is None or self._stop.is_set():
                 return
+            if self.mute:
+                with self.lock:
+                    self._pending -= 1
+                continue
             replies = self._capture = []
             computed = time.monotonic()     # the reply describes the state as of now
             try:
