@@ -162,7 +162,13 @@ try:
     check("  the top nav gives way to the bottom bar", b.js("getComputedStyle(document.querySelector('#st-nav')).display"), "none")
     b.js("location.hash = '#/home'")
     b.wait("location.hash === '#/home'")
-    b.js("[...document.querySelectorAll('#st-bottom a')].find((a) => a.textContent.trim() === 'Radio').click()")
+    # "Connected" is the station's own hub. The radio can join a moment later,
+    # and until it does the Radio tab is a placeholder with nothing to click
+    # (and a radio route bounces home). Wait for the link, then click it: a
+    # slow CI runner clicked too early (2026-11-27, 2026-11-28).
+    check("  the Radio tab links to the radio once it has joined",
+          bool(b.wait("!!document.querySelector('#st-bottom a[href=\"#/ic7300\"]')", 20)), True)
+    b.js("document.querySelector('#st-bottom a[href=\"#/ic7300\"]').click()")
     check("Radio opens the focus radio", bool(b.wait("location.hash === '#/ic7300'", 10)), True)
     b.js("[...document.querySelectorAll('#st-bottom a')].find((a) => a.textContent.trim() === 'More').click()")
     more = b.wait("(() => { const m = document.querySelector('#st-more'); return m && !m.hidden && "
