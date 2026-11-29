@@ -113,6 +113,17 @@ def _load(path):
     if rk is not None and isinstance(cfg[rk], dict):
         for name, rig in cfg[rk].items():
             _aliases(rig, ("address",), f"hamlib_rigs.{name}.", path)
+    # The nested fields Pat's preflight reads (pat_config.preflight): an
+    # "every": 0 checked while Pat applies a later "Every": 60 is a beacon.
+    ak = _find(cfg, "ax25")
+    if ak is not None and isinstance(cfg[ak], dict):
+        _aliases(cfg[ak], ("beacon",), "ax25.", path)
+        bk = _find(cfg[ak], "beacon")
+        if bk is not None:
+            _aliases(cfg[ak][bk], ("every",), "ax25.beacon.", path)
+    gk = _find(cfg, "agwpe")
+    if gk is not None:
+        _aliases(cfg[gk], ("addr",), "agwpe.", path)
     return raw, cfg
 
 
@@ -123,6 +134,19 @@ def _marker(home):
     except (OSError, ValueError):
         return None
     return d if isinstance(d, dict) else None
+
+
+def owns_mercury(home, path, raw):
+    """Did this tool add the MERCURY in Pat's config at path (bytes raw)?
+    Owned once a write was confirmed; an intent left by a run that died is
+    owned only if the file is still exactly what that run meant to write.
+    Anything else can't be established: the code is the operator's."""
+    m = _marker(home)
+    if not m or not m.get("added") or m.get("path") != path:
+        return False
+    if m.get("state", "owned") == "owned":
+        return True
+    return m.get("new_sha") == sha(raw)
 
 
 def proposed_refusal(path, cfg, to, port, lane):
@@ -173,7 +197,7 @@ def edits_for(path, to, port, home, lane=None):
         mark = {"added": True, "created": created, "path": path}
     elif to == "xara" and has:
         m = _marker(home)
-        if m and m.get("added") and m.get("path") == path:
+        if owns_mercury(home, path, raw):
             kept = [c for c in codes if c.upper() != "MERCURY"]
             if m.get("created") and kept == ["PUBLIC"]:
                 del new[ck]                                   # as it was: unset
@@ -207,10 +231,16 @@ def backup_path(path, today=None):
     return b
 
 
+_before_replace = None          # a test seam: called right before the replace (tests/vara_switch_test.py)
+
+
 def _write(path, data, mode, expect=None, aside=None):
     """temp + replace, with the file's own mode (it holds a password). expect:
     the bytes the live file must still be right before the replace; else the
-    temp file is moved to aside (kept) and Conflict is raised."""
+    temp file is moved to aside (kept) and Conflict is raised. The version
+    the replace displaces is held by a second link made just before it: if
+    that is not expect (a save that landed after the compare), it is put
+    back and Conflict is raised; nothing anyone wrote is lost."""
     tmp = f"{path}.{os.getpid()}.rr-tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
     with os.fdopen(fd, "wb") as f:
@@ -228,7 +258,22 @@ def _write(path, data, mode, expect=None, aside=None):
             os.replace(tmp, kept)
             raise Conflict(f"Pat's config {path} changed while it was being edited; nothing was written "
                            f"(the edit is kept in {kept})")
+    if _before_replace:
+        _before_replace(path)
+    if expect is None:
+        os.replace(tmp, path)
+        return
+    held = f"{tmp}.displaced"
+    os.link(path, held)                 # the version about to be displaced, whatever it is by now
     os.replace(tmp, path)
+    if Path(held).read_bytes() == expect:
+        os.unlink(held)                 # our own second name for bytes the dated backup already holds
+        return
+    kept = aside or f"{tmp}.unapplied"
+    os.link(path, kept)                 # ours, kept
+    os.replace(held, path)              # theirs, back
+    raise Conflict(f"Pat's config {path} was saved by someone else during the edit; their version was put "
+                   f"back and nothing was written (the edit is kept in {kept})")
 
 
 def _set_marker(home, mark):
@@ -242,12 +287,15 @@ def _set_marker(home, mark):
         mp.replace(mp.with_name(mp.name + ".done"))       # moved aside, not removed
 
 
-def apply(path, to, port, home, lane, log=print, today=None, writer=None, expect_sha=None):
+def apply(path, to, port, home, lane, log=print, today=None, writer=None, expect_sha=None, expect_target=None):
     """Make Pat's config fit backend `to`; returns the backup path (None when
     nothing needed changing). expect_sha: the bytes the switch was approved
     on (changed -> refused). Raises PatEditError with nothing changed, or
     with the original put back (a write that did not read back as meant)."""
-    path = target(path)
+    given, path = path, target(path)
+    if expect_target is not None and path != expect_target:
+        raise PatEditError(f"Pat's config {given} now resolves to {path}, not the approved {expect_target}; "
+                           f"nothing was written. Plan the switch again")
     raw, new, out, mark, still = edits_for(path, to, port, home, lane)
     if expect_sha is not None and sha(raw) != expect_sha:
         raise PatEditError(f"Pat's config {path} changed since the switch was approved; nothing was written. "
@@ -271,12 +319,17 @@ def apply(path, to, port, home, lane, log=print, today=None, writer=None, expect
     old_mark = _marker(home)
     adding = bool(mark and mark.get("added"))
     if adding:
-        _set_marker(home, mark)          # intent first: a run that dies after the replace still owns MERCURY
+        # Intent first, with what will be written: a run that dies after the
+        # replace still owns MERCURY (the file is those bytes); one that dies
+        # before it owns nothing (owns_mercury).
+        _set_marker(home, {**mark, "state": "intent", "new_sha": sha(text.encode())})
 
     def undo_marker():
         if adding:
             _set_marker(home, old_mark or {"added": False})
     try:
+        if target(given) != path:
+            raise PatEditError(f"Pat's config {given} was re-pointed during the edit; nothing was written")
         (writer or _write)(path, text, mode, expect=raw, aside=f"{bak}.unapplied")
     except PatEditError:
         undo_marker()
@@ -287,9 +340,12 @@ def apply(path, to, port, home, lane, log=print, today=None, writer=None, expect
                            f"the original is in {bak}") from None
     try:
         now = Path(path).read_bytes()
-        back = json.loads(now)
-    except (OSError, ValueError):
-        now, back = None, None
+    except OSError:
+        now = None
+    try:
+        back = json.loads(now) if now is not None else None
+    except ValueError:
+        back = None
     if back != new:
         why = "it did not read back as written"
     else:
@@ -301,8 +357,11 @@ def apply(path, to, port, home, lane, log=print, today=None, writer=None, expect
             raise PatEditError(f"Pat's config {path}: {why}, and someone else has written it since; left as it "
                                f"is (the original is in {bak})")
         try:
-            _write(path, raw, mode)
+            _write(path, raw, mode, expect=now, aside=f"{bak}.unrestored")
             restored = Path(path).read_bytes() == raw
+        except Conflict as e:
+            raise PatEditError(f"Pat's config {path}: {why}; someone else saved it meanwhile, so their version "
+                               f"stays ({e})") from None
         except OSError:
             restored = False
         raise PatEditError(f"Pat's config {path}: {why}; "
@@ -311,6 +370,8 @@ def apply(path, to, port, home, lane, log=print, today=None, writer=None, expect
     for e in out:
         log(f"Pat's config: {e['key']} {json.dumps(e['from'])} -> {json.dumps(e['to'])}")
     log(f"Pat's config backed up to {bak}")
-    if mark is not None and not adding:
+    if adding:
+        _set_marker(home, {**mark, "state": "owned"})
+    elif mark is not None:
         _set_marker(home, mark)
     return bak
