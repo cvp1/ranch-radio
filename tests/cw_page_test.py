@@ -80,8 +80,18 @@ Q = "(s) => document.querySelector('#j ' + s)"
 TEXT = "(s) => (document.querySelector('#j ' + s)?.textContent || '')"
 CH = {"id": 3, "hz": 700.0, "rf": 7_030_100, "wpm": 22.0, "snr_db": 18.0, "keyed": False, "credible": True,
       "quality": 0.95, "text": "CQ CQ DE N9ABC N9ABC K " + EVIL, "calls": ["N9ABC"], "de": "N9ABC", "cq": True}
+
+
+def thr(c, tid=None, overs=None):
+    """The add-on's received thread for a live channel c (cw_received + _heard_in)."""
+    return {"id": tid if tid is not None else 100 + c["id"], "rf": c["rf"], "hz": c["hz"], "first": 1000, "last": 1000,
+            "wpm": c["wpm"], "snr_db": c["snr_db"], "ch": c["id"], "calls": c["calls"], "counts": c.get("counts", {}),
+            "de": c["de"], "cq": c["cq"], "name": c.get("name"),
+            "overs": overs if overs is not None else [{"at": 1000, "text": c["text"]}]}
+
+
 HELLO = {"radio": "IC-7300", "radio_id": "ic7300", "listening": True, "error": None, "scope_error": None,
-         "scope": True, "cw_pitch": 600, "channels": [CH],
+         "scope": True, "cw_pitch": 600, "channels": [CH], "received": [thr(CH)],
          "activity": [{"hz": 7_012_000, "db": 30, "keyed": True, "busy_s": 20, "last_s": 0, "spells": 2,
                        "toggles_per_s": 2, "duty": 0.5}],
          "log": [], "tx": None, "queue": [], "repeat": None, "radio_cw": {"wired": True}}
@@ -184,6 +194,29 @@ try:
     check("F2 names the gap where a field is empty (your name, not set)", "NAME ‹your name› QTH" in b.js(
         "document.querySelectorAll('#j .cw-macro .cw-prev')[1].textContent"), True)
 
+    # --- received text stays: the signal stops, comes back, the page redraws
+    setup(f"({Q})('.cw-ch').__mark = 1")
+    setup("__impl.cw.event(" + json.dumps({"event": "list", "channels": [], "activity": [],
+                                             "received_live": [{"id": 103, "ch": None, "last": 1000}]}) + ")")
+    check("its signal gone: the card and its text stay", (b.js("document.querySelectorAll('#j .cw-ch').length"),
+          EVIL in b.js(f"({TEXT})('.cw-ch .cw-text')")), (1, True))
+    check("  marked quiet, not live", (b.js(f"({Q})('.cw-ch').classList.contains('quiet')"),
+                                       "quiet" in b.js(f"({TEXT})('.cw-ch-head')")), (True, True))
+    check("  the same element, not rebuilt", b.js(f"({Q})('.cw-ch').__mark"), 1)
+    back = {**CH, "id": 5, "text": "K"}
+    up = {k: v for k, v in thr(CH).items() if k != "overs"}
+    setup("__impl.cw.event(" + json.dumps({"event": "text", "text": {"5": "N5QQ DE N9ABC"}, "channels": [back],
+                                             "received": [{**up, "ch": 5, "n": 2, "at": 1060, "text": "N5QQ DE N9ABC"}]}) + ")")
+    lines = b.js("[...document.querySelectorAll('#j .cw-ch .cw-over')].map((e) => e.lastChild.textContent)")
+    check("the station back: a new line on the same card, the first kept", (len(lines), lines[-1]), (2, "N5QQ DE N9ABC"))
+    check("  each line has its time", b.js("document.querySelectorAll('#j .cw-ch .cw-at').length"), 2)
+    check("  still the same element, now live", (b.js(f"({Q})('.cw-ch').__mark"), b.js(f"({Q})('.cw-ch').dataset.id")), (1, "5"))
+    setup("__impl.cw.event(" + json.dumps({"event": "text", "text": {"5": " K"}, "channels": [back],
+                                             "received": [{**up, "ch": 5, "n": 2, "at": 1060, "text": " K"}]}) + ")")
+    check("  more of that over extends its line",
+          b.js("[...document.querySelectorAll('#j .cw-ch .cw-said')].pop().textContent"), "N5QQ DE N9ABC K")
+    setup("__impl.cw.event(" + json.dumps({"event": "received", "received": [thr(CH)]}) + ")")
+
     # --- the status card: frequency, mode, ready to send
     setup("__impl.cw.event(" + json.dumps({"event": "radio_cw", "radio_cw": {"wired": True, "license_class": "general"}}) + ")")
     setup("__impl.cw.event(" + json.dumps({"event": "list", "channels": [CH], "activity": [],
@@ -212,6 +245,7 @@ try:
 
     # --- their call and name fill from the signal you're listening to
     def lst(chs, freq=7_030_000):
+        setup("__impl.cw.event(" + json.dumps({"event": "received", "received": [thr(c) for c in chs]}) + ")")
         setup("__impl.cw.event(" + json.dumps({"event": "list", "channels": chs, "activity": [],
                                                  "dial": {"freq": freq, "mode": "CW", "tx": False}}) + ")")
 

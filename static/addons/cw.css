@@ -118,7 +118,7 @@
 .cw .cw-ch-head .cw-tune { margin-left: auto; }
 .cw .cw-text { margin-top: 6px; padding: 7px 9px; border-radius: 7px; background: var(--deep, rgba(0,0,0,.35));
   font: 500 14px/1.45 var(--mono); letter-spacing: .03em; white-space: pre-wrap; word-break: break-word;
-  max-height: 7.5em; overflow-y: auto; display: flex; flex-direction: column-reverse; }
+  max-height: 7.5em; overflow-y: auto; }
 .cw .cw-act { padding: 6px 2px; border-top: 1px solid var(--line); }
 .cw .cw-act:first-of-type { border-top: 0; }
 .cw .cw-act .cw-tune { margin-left: auto; }
@@ -132,4 +132,14 @@
 .cw .cw-autotag:empty { display: none; }
 .cw .cw-autotag.on { color: var(--ok); border-color: rgba(var(--ok-rgb), .4); background: rgba(var(--ok-rgb), .08); }
 .cw .cw-ch.listening { box-shadow: 0 0 0 1px rgba(var(--ok-rgb), .55); }
+/* Received: a card per frequency, each over on its own timestamped line */
+.cw .cw-ch .cw-text { max-height: 13em; min-height: 1.6em; scroll-behavior: auto; overscroll-behavior: contain; }
+.cw .cw-over { display: grid; grid-template-columns: 3.4em 1fr; gap: 8px; padding: 1px 0; }
+.cw .cw-over + .cw-over { border-top: 1px dashed rgba(255, 255, 255, .06); }
+.cw .cw-at { color: var(--muted); font: 500 11px/1.9 var(--mono); user-select: none; }
+.cw .cw-said:empty::after { content: "…"; color: var(--dim); }
+.cw .cw-ch.quiet { opacity: .68; }
+.cw .cw-ch.quiet::before { background: var(--line); }
+.cw .cw-ch.quiet:hover { opacity: 1; }
+.cw .cw-dot.cw-live { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .cw .cw-listen { font: 700 10.5px var(--mono); color: var(--ok); letter-spacing: .04em; }

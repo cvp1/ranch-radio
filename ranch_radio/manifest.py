@@ -399,7 +399,7 @@ MANIFESTS = {
         "rules": {},
         "ask": {},
         # numpy in the station's own Python, for cw_skimmer.py (loaded by
-        # this add-on only; cw_activity.py, cw_heard.py and cw_morse.py are stdlib).
+        # this add-on only; cw_activity.py, cw_heard.py, cw_received.py and cw_morse.py are stdlib).
         "needs": [{"pymod": "numpy", "fix": "pip install numpy (into the station's Python)",
                    "auto": "{pip} install -q numpy"}],
     },
