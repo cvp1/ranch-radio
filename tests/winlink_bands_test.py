@@ -48,6 +48,30 @@ check("VARA HF 12 m 24928 (into phone): refused", refused("varahf:///N9ABC?freq=
 check("ARDOP on 60 m (channelised): refused", refused("ardop:///N9ABC?freq=5357"), True)
 check("ARDOP on 30 m (10145): allowed", refused("ardop:///N9ABC?freq=10145"), False)
 check("VARA HF with no freq: allowed (Pat keeps the dial)", refused("varahf:///N9ABC"), False)
+
+# By license class (97.301, 97.307(f)(9)): Extra opens the bottom 25 kHz of
+# 80/40/20/15 m; Advanced is General's data; Technician/Novice HF data is 10 m.
+
+
+def refused_as(url, cls):
+    return check_url(url, band_of, cls) is not None
+
+
+check("Extra: 20 m 14010 (bottom 25 kHz): allowed", refused_as("varahf:///N9ABC?freq=14010", "extra"), False)
+check("General: 20 m 14010: refused", refused_as("varahf:///N9ABC?freq=14010", "general"), True)
+check("Advanced: 20 m 14010: refused (General's data)", refused_as("varahf:///N9ABC?freq=14010", "advanced"), True)
+check("Extra: 80 m 3510: allowed", refused_as("ardop:///N9ABC?freq=3510", "extra"), False)
+check("Extra: 40 m 7005: allowed", refused_as("ardop:///N9ABC?freq=7005", "extra"), False)
+check("Extra: 15 m 21010: allowed", refused_as("varahf:///N9ABC?freq=21010", "extra"), False)
+check("Extra: 20 m phone (14200): still refused", refused_as("varahf:///N9ABC?freq=14200", "extra"), True)
+check("Extra: 60 m: still refused", refused_as("ardop:///N9ABC?freq=5357", "extra"), True)
+check("Technician: 20 m 14105: refused", refused_as("varahf:///N9ABC?freq=14105", "technician"), True)
+check("Technician: 10 m 28105: allowed", refused_as("varahf:///N9ABC?freq=28105", "technician"), False)
+check("Novice: 40 m 7101: refused", refused_as("ardop:///N9ABC?freq=7101", "novice"), True)
+check("unknown class string: General", refused_as("varahf:///N9ABC?freq=14010", "wizard"), True)
+check("the refusal names the class",
+      "at Technician privileges" in (check_url("varahf:///N9ABC?freq=14105", band_of, "technician") or ""), True)
+check("packet is not class-checked here", refused_as("ax25:///W7XXX-10?freq=10147", "technician"), False)
 check("the refusal names the sub-band rule",
       "data sub-bands" in (check_url("varahf:///N9ABC?freq=14200", band_of) or ""), True)
 

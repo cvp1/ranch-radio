@@ -450,6 +450,16 @@ armed only for the window, and disarms by itself if the station stops.
 Channels must fit an HF data sub-band at General privileges; ones inside a
 47 CFR 97.221(b) segment are marked. Unattended HF listening is not offered.
 
+**HF frequencies and your license class.** An ARDOP or VARA HF connect
+must fit an HF data sub-band at the privileges of the call Pat logs in with
+(its MyCall). The station looks that call up in the FCC license database
+(through [callook.info](https://callook.info), kept 24 hours): Amateur Extra
+also gets the bottom 25 kHz of 80, 40, 20 and 15 m; Technician and Novice get
+10 m only (28.0-28.3 MHz). If the lookup can't answer (offline, a club or
+non-US call), General's sub-bands apply. Turn the lookup off with
+`"license_lookup": false` in the host file's `winlink` block (every call is
+then General).
+
 **P2P directory.** In Peer mode the panel lists stations that asked to be
 listed for P2P Winlink (a public directory; spec and "get listed" at
 [cvp1.github.io/p2p-directory](https://cvp1.github.io/p2p-directory/)). Rows

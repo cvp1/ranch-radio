@@ -57,6 +57,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urlspli
 import aiohttp
 from aiohttp import web
 
+import license_class as license_class_mod
 import p2p_directory
 import p2p_directory_config
 import p2p_intake
@@ -93,6 +94,7 @@ ABORT_GRACE_S = 10.0         # after a dirty abort, wait this long for Pat to re
 ARDOP_NO_AUDIO_RE = re.compile(r"\bcannot open (playback|capture) device\b.*")
 ARDOP_LOG_POLL_S = 0.5
 ARDOP_LOG_READ_MAX = 256 * 1024   # bytes read per poll, at most
+LICENSE_TIMEOUT_S = 5.0      # a license lookup that takes longer is unknown (General)
 READY_WAIT_S = 5.0           # a session waits this long for the event link to Pat
 # After Pat's /api/connect returns: how long a session that transmitted stays
 # armed for ardopcf's end-of-session ID. ardopcf starts it within a few
@@ -152,8 +154,10 @@ def url_hz(url):
         return None
 
 
-def check_url(url, band_of):
-    """Why this connect URL is refused (None = fine)."""
+def check_url(url, band_of, license_class="general"):
+    """Why this connect URL is refused (None = fine). license_class: the
+    privileges an HF data connect is checked against (license_class.py looks
+    it up for Pat's MyCall; General when unknown)."""
     try:
         u = urlsplit(url)
     except ValueError:
@@ -182,16 +186,18 @@ def check_url(url, band_of):
                         "not transmitting there.")
         elif band_of(hz) is None:
             return f"{float(freq[0]):g} kHz is outside the amateur bands; not transmitting there."
-        elif u.scheme in HF_MODEMS and hf_data_band_of(hz / 1000 - HF_DIAL_OFFSET_KHZ) is None:
+        elif (u.scheme in HF_MODEMS
+              and hf_data_band_of(hz / 1000 - HF_DIAL_OFFSET_KHZ, license_class) is None):
             # HF ARDOP / VARA HF (and Mercury behind varahf): freq= is the dial;
             # the signal is centred 1.5 kHz above it, and the whole of it must sit
-            # in an RTTY/data sub-band at General privileges (97.305(c)), the
-            # table the attended listen window uses. In-band was not enough: a
-            # gateway or peer typed on 14.200 (phone) was dialled.
+            # in an RTTY/data sub-band (97.305(c)) of the license class of the
+            # call that logs in (Pat's MyCall; General when unknown). In-band
+            # was not enough: a gateway or peer typed on 14.200 (phone) was dialled.
             centre = hz / 1000 - HF_DIAL_OFFSET_KHZ
+            who = license_class_mod.NAMES.get(license_class, "General")
             return (f"{float(freq[0]):g} kHz (dial; signal centred on {centre:g}, "
-                    f"+-{HF_HALF_WIDTH_KHZ:g} kHz) is outside the HF data sub-bands at General "
-                    "privileges (47 CFR 97.305(c)); not transmitting there.")
+                    f"+-{HF_HALF_WIDTH_KHZ:g} kHz) is outside the HF data sub-bands at {who} "
+                    "privileges (47 CFR 97.301, 97.305(c)); not transmitting there.")
     return None
 
 
@@ -458,6 +464,19 @@ class PatEngine:
             cache = (os.path.join(os.path.dirname(os.path.expanduser(state)), p2p_directory.CACHE_FILE)
                      if state else None)
             self.p2pdir = p2p_directory.Directory(*dcfg, cache_path=cache)
+        # The license class of Pat's MyCall (license_class.py): the HF data
+        # sub-bands a connect may use. Off (or unknown) is General, as before.
+        # A caller that names nothing gets no lookup; the station passes the
+        # host file's winlink.license_lookup (absent there means on).
+        self.license = None
+        self._license_seen = None
+        try:
+            lurl = license_class_mod.config(getattr(args, "winlink_license_lookup", False))
+        except license_class_mod.LicenseConfigError as e:
+            log.error("winlink: license lookup off (General privileges): %s", e)
+            lurl = None
+        if lurl:
+            self.license = license_class_mod.LicenseLookup(lurl, self._license_get)
         # The maintainer's station only: listing requests in Pat's inbox,
         # published to the directory repo by a click (p2p_intake).
         self.p2p_intake = None
@@ -485,6 +504,26 @@ class PatEngine:
 
     def preflight(self):
         return preflight(self.config_path, self.pat_cmd)
+
+    async def _license_get(self, url):
+        if self.http is None:
+            raise RuntimeError("no HTTP session")
+        async with self.http.get(url, headers={"User-Agent": "ranch-radio"},
+                                 timeout=aiohttp.ClientTimeout(total=LICENSE_TIMEOUT_S)) as r:
+            return r.status, await r.text()
+
+    async def license_class(self, scheme):
+        """The license class an HF data connect on this scheme is checked
+        against: Pat's MyCall's, looked up; "general" when unknown or not HF."""
+        if scheme not in HF_MODEMS or self.license is None or not self.mycall:
+            return "general"
+        cls, why = await self.license.lookup(self.mycall)
+        if (self.mycall, cls, why) != self._license_seen:
+            self._license_seen = (self.mycall, cls, why)
+            log.info("winlink: %s is %s (%s); HF data at %s privileges", self.mycall,
+                     license_class_mod.NAMES.get(cls, "of unknown class"), why,
+                     license_class_mod.NAMES.get(cls or "general", "General"))
+        return cls or "general"
 
     async def start(self):
         # Startable again after stop() (the add-on's off/on): a new run.
@@ -857,7 +896,7 @@ class PatEngine:
 
     async def _admit(self, ws, url, via, peer=False):
         st = self.station
-        why = check_url(url, st.band_of)
+        why = check_url(url, st.band_of, await self.license_class(urlsplit(url).scheme))
         if not why and peer:
             why = check_peer(url, self.mycall)
         lane = None
@@ -1687,7 +1726,7 @@ class PatEngine:
         if not call:
             return refuse("Pat has not said this station's call yet")
         url = f"{ch.modem}:///{call}?freq={ch.dial_khz:g}"
-        why = check_url(url, st.band_of)
+        why = check_url(url, st.band_of, await self.license_class(ch.modem))
         if why:
             return refuse(why.rstrip("."))
         self._listen_busy = "starting"

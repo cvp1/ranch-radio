@@ -153,6 +153,16 @@ HF_DIAL_OFFSET_KHZ = -1.5
 HF_DATA_KHZ = (("160 m", 1800, 2000), ("80 m", 3525, 3600), ("40 m", 7025, 7125),
                ("30 m", 10100, 10150), ("20 m", 14025, 14150), ("17 m", 18068, 18110),
                ("15 m", 21025, 21200), ("12 m", 24890, 24930), ("10 m", 28000, 28300))
+# Amateur Extra (97.301(b)): the bottom 25 kHz of 80, 40, 20 and 15 m too.
+# Advanced (97.301(c)) has General's data ranges. Novice and Technician
+# (97.301(e)) may send only CW on 80, 40 and 15 m (97.307(f)(9)), so their
+# HF data is 10 m alone. Read from the eCFR 2026-11-28 (current to 91 FR 1430).
+HF_DATA_KHZ_EXTRA = (("160 m", 1800, 2000), ("80 m", 3500, 3600), ("40 m", 7000, 7125),
+                     ("30 m", 10100, 10150), ("20 m", 14000, 14150), ("17 m", 18068, 18110),
+                     ("15 m", 21000, 21200), ("12 m", 24890, 24930), ("10 m", 28000, 28300))
+HF_DATA_KHZ_TECH = (("10 m", 28000, 28300),)
+HF_DATA_BY_CLASS = {"extra": HF_DATA_KHZ_EXTRA, "advanced": HF_DATA_KHZ, "general": HF_DATA_KHZ,
+                    "technician": HF_DATA_KHZ_TECH, "novice": HF_DATA_KHZ_TECH}
 HF_HALF_WIDTH_KHZ = 1.5               # the widest these modems send (VARA HF 2750 Hz ~ +-1.4 kHz)
 # 47 CFR 97.221(b): the HF segments where automatic control of data is allowed.
 AUTO_SEGMENTS_KHZ = ((3585.0, 3600.0), (7100.0, 7105.0), (10140.0, 10150.0), (14095.0, 14099.5),
@@ -168,9 +178,11 @@ HF_KEYS = {"channels", "max_minutes", "presence_minutes"}
 CHANNEL_KEYS = {"khz", "modem"}
 
 
-def hf_data_band_of(khz):
-    """The data sub-band a whole HF signal centred on khz fits in, or None."""
-    return next((n for n, lo, hi in HF_DATA_KHZ
+def hf_data_band_of(khz, license_class="general"):
+    """The data sub-band a whole HF signal centred on khz fits in, at this
+    license class's privileges (General when unknown), or None."""
+    table = HF_DATA_BY_CLASS.get(license_class, HF_DATA_KHZ)
+    return next((n for n, lo, hi in table
                  if lo <= khz - HF_HALF_WIDTH_KHZ and khz + HF_HALF_WIDTH_KHZ <= hi), None)
 
 

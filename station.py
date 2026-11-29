@@ -1466,6 +1466,7 @@ def main():
             # The listen window (winlink.listen), parsed as render.py checked it.
             winlink_listen=ListenPlan.from_block(wl["listen"]) if "listen" in wl else None,
             winlink_directory=wl.get("directory"),       # absent: on, default URL; false: off
+            winlink_license_lookup=wl.get("license_lookup"),  # absent: on (callook.info); false: off (General)
             # ardopcf's --logdir, where its sound-card errors show (Ardop.logdir).
             winlink_ardop_logdir=station.ardop.session_logdir,
             # Attended HF listening (winlink.listen_hf), parsed as render.py checked it.
