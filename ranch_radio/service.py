@@ -309,6 +309,11 @@ def restart(h, changed, check_idle=idle, held=None, new=(), skip=()):
                     deferred.append(f"{label}: {why}; restart it later")
                     held.append(r["id"] if r is not None else "station")
                     continue
+            if label == render.VARA_SWITCH_LABEL:
+                from . import vara_switch
+                if vara_switch.in_flight():                 # a bootout would kill the switch mid-way
+                    deferred.append(f"{label}: a VARA HF modem switch is running; reload it later")
+                    continue
             if path not in new and not _loaded(label):
                 # Stopped on purpose (the widget's Off): written, left stopped.
                 out.append((f"{label}: not running before; left stopped (it starts on the new code)", 0, ""))

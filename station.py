@@ -530,6 +530,7 @@ class Station:
         self.logsync = None           # logsync.LogSync from the config's "logsync" block
         self.logsync_error = None     # why it isn't running: shown on the Logbook tab
         self.settings_plans = None    # logsync_settings.Plans: the Logbook tab's planned host-file edits
+        self.vara_plans = None        # ranch_radio.vara_switch.Plans: the Winlink page's VARA HF modem switch
         self.wavelog_cat = None       # wavelog_cat.WavelogCat: each radio's frequency to Wavelog, its clicks back
         self.wavelog_cat_error = None # why it isn't running
         self.js8 = None               # js8_bridge.Js8Bridge: each radio's JS8 engine (sends only while armed)
@@ -884,7 +885,8 @@ class Station:
         if getattr(ws, "rr_expiry", None) and time.time() >= ws.rr_expiry:
             ws.rr_role = "readonly"
         if (getattr(ws, "rr_role", "operator") == "readonly" and t not in self.READONLY_OK
-                and not (t == "logsync" and m.get("do") == "lookup")):
+                and not (t == "logsync" and m.get("do") == "lookup")
+                and not (t == "vara_switch" and m.get("do") == "status")):   # reading the switch's progress
             log.info("refused %r from a read-only page", t)
             self.notice("Read-only: unlock to operate.", "warn", ws)
             return
@@ -918,6 +920,8 @@ class Station:
                 self.notice(why or f"Correction queued for {m['dest']}.", "warn" if why else "info", ws)
         elif t == "logsync_settings":
             await self._logsync_settings(ws, m)
+        elif t == "vara_switch":
+            await self._vara_switch(ws, m)
         elif t == "js8":
             if self.js8 is None:
                 self.notice("JS8 is not running on this station.", "warn", ws)
@@ -1117,6 +1121,47 @@ class Station:
         except Exception as e:                       # never the message text: it can't carry a value, but be sure
             log.error("logsync settings: %s failed: %s", do, type(e).__name__)
             reply["error"] = f"{do} failed ({type(e).__name__})"
+        await ws.send_str(json.dumps(reply))
+
+    # --- the Winlink page's VARA HF modem switch (ranch_radio/vara_switch.py)
+
+    async def _vara_switch(self, ws, m):
+        """{"t": "vara_switch", "do": status|plan|apply, "to", "id"} ->
+        {"t": "vara_switch", "do", "view"|"plan"|"status"|"error"} to that page.
+        The switch restarts this process, so apply only starts the one-shot
+        agent; progress is read back from disk (status), after a restart too.
+        A final state is announced once (every page's bell, this log)."""
+        from ranch_radio import vara_switch as V
+        do = m.get("do")
+        reply = {"t": "vara_switch", "do": do}
+        try:
+            if self.modules is None and do == "status":
+                reply["view"] = {"available": False}       # no host file: no switch, and nothing to say
+            elif self.modules is None:
+                raise V.SwitchError("this station's config names no host file; run ranch-radio install")
+            elif do == "status":
+                path = str(self.modules.path)
+                reply["view"] = v = await asyncio.to_thread(V.view, path, None, True)
+                if v.get("announce"):
+                    log.info("vara switch: %s", v["announce"]["msg"])
+                    self.notice(v["announce"]["msg"], v["announce"]["level"])
+            elif do in ("plan", "apply"):
+                path = str(self.modules.path)
+                if self.vara_plans is None:
+                    self.vara_plans = V.Plans()
+                if do == "plan":
+                    reply["plan"] = await asyncio.to_thread(self.vara_plans.make, path, str(m.get("to")))
+                else:
+                    reply["status"] = await asyncio.to_thread(self.vara_plans.apply, str(m.get("id")))
+                    log.info("vara switch: plan %s approved from the page; the switch is %s", m.get("id"),
+                             (reply["status"] or {}).get("state"))
+            else:
+                raise V.SwitchError(f"unknown switch action {do!r}")
+        except V.SwitchError as e:
+            reply["error"] = str(e)
+        except Exception as e:
+            log.exception("vara switch: %s", do)
+            reply["error"] = f"{do} failed ({type(e).__name__}: {e})"
         await ws.send_str(json.dumps(reply))
 
     CARD_ADDONS = ("roster", "map")     # the pages that show a call card
