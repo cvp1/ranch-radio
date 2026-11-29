@@ -175,6 +175,40 @@ try:
     check("a radio without CW sending: says so", "isn't wired" in b.js(f"({TEXT})('.cw-txstat')"), True)
     setup(f"(() => {{ ({Q})('.cw-rep').checked = false; ({Q})('.cw-macro').click(); }})()")
     check("  and sends nothing", sent(), [])
+
+    # --- whose call is whose, and what a key will send
+    labels = b.js("[...document.querySelectorAll('#j .cw-field > span')].map((e) => e.textContent)")
+    check("their station and mine, labelled apart",
+          [x for x in labels if "call" in x.lower() or "name" in x.lower()], ["Their call", "Their name", "Your call", "Your name"])
+    check("F1 shows what it will send", b.js(f"({TEXT})('.cw-macro .cw-prev')"), "CQ CQ DE N0CALL N0CALL K")
+    check("F2 names the gap where a field is empty (your name, not set)", "NAME ‹your name› QTH" in b.js(
+        "document.querySelectorAll('#j .cw-macro .cw-prev')[1].textContent"), True)
+
+    # --- the status card: frequency, mode, ready to send
+    setup("__impl.cw.event(" + json.dumps({"event": "radio_cw", "radio_cw": {"wired": True, "license_class": "general"}}) + ")")
+    setup("__impl.cw.event(" + json.dumps({"event": "list", "channels": [CH], "activity": [],
+                                             "dial": {"freq": 7_074_000, "mode": "USB", "tx": False}}) + ")")
+    hd = b.js(f"({TEXT})('.cw-headcard')")
+    check("status card: frequency, mode, why it won't send", all(w in hd for w in ("7.074.000", "USB", "sending needs CW", "General")), True)
+    setup(f"({Q})('.cw-tocw').click()")
+    check("Switch to CW: api.tune at the same frequency in CW", [(t["freq"], t["mode"]) for t in b.js("__tunes.splice(0)")],
+          [(7_074_000, "CW")])
+    setup("__impl.cw.event(" + json.dumps({"event": "list", "channels": [CH], "activity": [],
+                                             "dial": {"freq": 7_030_000, "mode": "CW", "tx": True}}) + ")")
+    check("on the air: the card says so", (b.js(f"({TEXT})('.cw-headcard')").count("ON THE AIR"),
+          b.js(f"({Q})('.cw-headcard').classList.contains('onair')")), (1, True))
+
+    # --- a radio server older than CW sending
+    setup("__impl.cw.event(" + json.dumps({"event": "radio_cw", "radio_cw": {}}) + ")")
+    check("an old radio server: says to update", "older than this tab" in b.js(f"({TEXT})('.cw-txstat')"), True)
+    setup(f"({Q})('.cw-macro').click()")
+    check("  and sends nothing", sent(), [])
+
+    # --- macros edited in place
+    setup(f"({Q})('.cw-edit').click()")
+    setup(f"(() => {{ ({Q})('.cw-mlabel[data-i=\"5\"]').value = 'Rig'; ({Q})('.cw-mtext[data-i=\"5\"]').value = 'RIG IC7300 PWR 100W'; ({Q})('.cw-msave').click(); }})()")
+    check("a macro edited in place and kept", b.js("JSON.parse(localStorage.getItem('cw.tx')).macros[5]"), ["Rig", "RIG IC7300 PWR 100W"])
+    check("  and shown", "Rig" in b.js("document.querySelectorAll('#j .cw-macro')[5].textContent"), True)
 finally:
     b.close()
     web.shutdown()

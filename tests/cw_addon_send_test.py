@@ -12,6 +12,10 @@ REFUSE). The gates themselves are the radio server's (tests/cw_send_test.py).
     station is decoded near our frequency between repeats (answered)
   - the control socket closing clears the queue and the repeat
   - read: the radio's cw snapshot from its hello (wired, license class)
+  - a radio server older than CW sending (no cw in its hello): Send is
+    refused with why, nothing goes to the radio
+  - no word back about a message in ASK_S: it's given up on, the queue
+    cleared, and cw_abort sent
 
     python3 tests/cw_addon_send_test.py
 """
@@ -71,8 +75,9 @@ class FakeRadio:
     """/ws: a hello with a cw snapshot; cw_send -> sending, done after `secs`;
     text with REFUSE -> refused; cw_abort -> stopped. Keeps what it got."""
 
-    def __init__(self, secs=0.4):
+    def __init__(self, secs=0.4, old=False, silent=False):
         self.got, self.secs, self.port, self.ws = [], secs, testkit.free_port(), None
+        self.old, self.silent = old, silent      # old: no cw in the hello; silent: never answers cw_send
         self._done = None
 
     async def start(self):
@@ -93,12 +98,17 @@ class FakeRadio:
     async def ctl(self, request):
         ws = self.ws = web.WebSocketResponse()
         await ws.prepare(request)
-        await ws.send_str(json.dumps({"t": "hello", "state": {}, "cw": {"wired": True, "license_class": "general"}}))
+        hello = {"t": "hello", "state": {}}
+        if not self.old:
+            hello["cw"] = {"wired": True, "license_class": "general"}
+        await ws.send_str(json.dumps(hello))
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
                 continue
             m = json.loads(msg.data)
             self.got.append(m)
+            if m["t"] == "cw_send" and self.silent:
+                continue
             if m["t"] == "cw_send":
                 if "REFUSE" in m["text"]:
                     await ws.send_str(json.dumps({"t": "cw", "state": "refused", "why": "Not sent: a test refusal."}))
@@ -107,14 +117,18 @@ class FakeRadio:
                                               "secs": self.secs}))
                 self._done = asyncio.ensure_future(self._finish(ws, m["text"]))
             elif m["t"] == "cw_abort":
-                if self._done is not None:
-                    self._done.cancel()
+                if self._done is None:          # cw_keyer.stop: says "stopped" only for a message it had
+                    continue
+                self._done.cancel()
+                self._done = None
                 await ws.send_str(json.dumps({"t": "cw", "state": "stopped", "why": "Stop pressed"}))
         return ws
 
     async def _finish(self, ws, text):
         await asyncio.sleep(self.secs)
-        await ws.send_str(json.dumps({"t": "cw", "state": "done", "text": text}))
+        self._done = None
+        if not ws.closed:
+            await ws.send_str(json.dumps({"t": "cw", "state": "done", "text": text}))
 
     def sends(self):
         return [m["text"] for m in self.got if m["t"] == "cw_send"]
@@ -132,8 +146,8 @@ async def until(pred, timeout=10):
     return bool(pred())
 
 
-async def setup(secs=0.4):
-    radio = FakeRadio(secs)
+async def setup(secs=0.4, **kw):
+    radio = FakeRadio(secs, **kw)
     await radio.start()
     host = Host(radio.port)
     reg = Addons(host, {"cw": {"enabled": True}}, state_path=None)
@@ -223,6 +237,33 @@ async def main():
     await say(reg, "send", text="TWO", wpm=24)
     await radio.ws.close()
     check("the control socket closes: the queue cleared", await until(lambda: not a.queue, 5), True)
+    check("  and the radio's cw snapshot forgotten", await until(lambda: a.radio_cw == {}, 5), True)
+    await reg.stop()
+    await radio.stop()
+
+    # --- a radio server older than CW sending
+    radio, host, reg, a = await setup(old=True)
+    await asyncio.sleep(0.3)
+    await say(reg, "send", text="CQ TEST", wpm=24)
+    await asyncio.sleep(0.3)
+    check("an old radio server (no cw in its hello): nothing goes to it", radio.sends(), [])
+    check("  and it says why", any("older than CW sending" in (m.get("notice") or "") for m in host.sent), True)
+    check("  never left asking", a.tx, None)
+    await reg.stop()
+    await radio.stop()
+
+    # --- no word back
+    cwmod.ASK_S = 1.0
+    radio, host, reg, a = await setup(silent=True)
+    await until(lambda: a.radio_cw.get("wired") is True)
+    await say(reg, "send", text="ONE", wpm=24)
+    await say(reg, "send", text="TWO", wpm=24)
+    check("no answer: asking at first, one waits", (a.tx["state"], list(t for t, _ in a.queue)), ("asked", ["TWO"]))
+    check("  given up on after ASK_S", await until(lambda: a.tx and a.tx["state"] == "stopped", 5), True)
+    check("  says why", "no answer" in (a.tx.get("why") or ""), True)
+    check("  Stop sent to the radio, nothing waits",
+          (await until(lambda: any(m["t"] == "cw_abort" for m in radio.got), 5), list(a.queue)), (True, []))
+    check("  TWO never went out", radio.sends(), ["ONE"])
     await reg.stop()
     await radio.stop()
 

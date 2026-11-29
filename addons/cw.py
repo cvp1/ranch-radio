@@ -74,6 +74,7 @@ QUEUE_MAX = 10                  # messages typed ahead
 REPEAT_MAX = 10                 # a repeated CQ goes out at most this many times
 REPEAT_GAP = (3, 60)            # seconds listened between repeats
 ANSWER_HZ = 200                 # a decoded signal this close to our frequency answered the CQ
+ASK_S = 8.0                     # a cw_send with no word back in this long: given up on, and Stop sent
 
 
 class Cw(Addon):
@@ -272,7 +273,13 @@ class Cw(Addon):
                        "channels": [chans[k] for k in texts if k in chans]})
         if now - self._last_list >= LIST_S:
             self._last_list = now
-            self.emit({"event": "list", "channels": self._channels(), "activity": self._activity()})
+            self.emit({"event": "list", "channels": self._channels(), "activity": self._activity(),
+                       "dial": self._dial_now()})
+
+    def _dial_now(self):
+        """The radio's frequency, mode and whether it's on the air, for the page."""
+        rig = self._rig(self._radio())
+        return {"freq": rig.get("freq"), "mode": rig.get("mode"), "tx": bool(rig.get("tx"))}
 
     # --- channels and the log
 
@@ -341,6 +348,8 @@ class Cw(Addon):
                                 break
                     finally:
                         self._ctl = None
+                        self.radio_cw = {}             # the next server says for itself (it may be older)
+                        self.emit({"event": "radio_cw", "radio_cw": {}})
                         self._stop_auto("lost the radio's control socket")
                         if self._busy():
                             self.tx = {"state": "unknown", "why": "lost the radio's control socket mid-message"}
@@ -378,7 +387,7 @@ class Cw(Addon):
         r = self._radio()
         return {"radio": r.name if r is not None else None, "radio_id": r.id if r is not None else None,
                 "listening": self.listening, "error": self.error, "scope_error": self.scope_error,
-                "scope": self.use_scope, "cw_pitch": self.cw_pitch,
+                "scope": self.use_scope, "cw_pitch": self.cw_pitch, "dial": self._dial_now(),
                 "channels": self._channels(), "activity": self._activity(), "log": self.log[:100],
                 "tx": self.tx, "queue": [t for t, _ in self.queue], "radio_cw": self.radio_cw,
                 "repeat": None if self.repeat is None else {k: self.repeat[k] for k in ("text", "wpm", "left", "gap")}}
@@ -405,9 +414,26 @@ class Cw(Addon):
     # this keeps the typed-ahead queue and a repeated CQ, and stops both the
     # moment the radio refuses or stops anything.
 
+    def send_refusal(self):
+        """Why this radio can't take a CW message now, or None. A radio
+        server older than CW sending says nothing about cw in its hello and
+        would ignore cw_send, leaving the page on "Asking the radio"."""
+        if self._ctl is None or self._ctl.closed:
+            return "not connected to the radio's server; nothing sent."
+        if "wired" not in self.radio_cw:
+            return ("this radio's server is older than CW sending; nothing sent. "
+                    "Run ranch-radio update while the radio is idle.")
+        if not self.radio_cw.get("wired"):
+            return "this radio can't send CW through its server; nothing sent."
+        return None
+
     async def _page_send(self, ws, text, wpm, repeat=None, gap=None):
         text = " ".join(str(text or "").split())
         if not text:
+            return
+        why = self.send_refusal()
+        if why:
+            self.notice(f"CW: {why}", "warn", ws)
             return
         if not isinstance(wpm, int) or isinstance(wpm, bool):
             self.notice("CW: the speed must be a whole number of WPM.", "warn", ws)
@@ -445,8 +471,23 @@ class Cw(Addon):
         if m.get("t") == "cw_send":
             self.tx = {"state": "asked", "text": m["text"], "wpm": m["wpm"]}
             self._emit_tx()
+            asyncio.ensure_future(self._ask_expires(self.tx))
         await ws.send_str(json.dumps(m))
         return True
+
+    async def _ask_expires(self, asked):
+        """No word from the radio about a message: say so, forget what waits,
+        and send Stop (the safe direction if it did start)."""
+        await asyncio.sleep(ASK_S)
+        if self.tx is not asked:
+            return
+        self.tx = {"state": "stopped", "text": asked["text"], "wpm": asked["wpm"], "secs": None,
+                   "why": f"no answer from the radio's server in {ASK_S:.0f} s; Stop sent, nothing more goes out"}
+        self._stop_auto("no answer")
+        self._emit_tx()
+        ws = self._ctl
+        if ws is not None and not ws.closed:
+            await ws.send_str(json.dumps({"t": "cw_abort"}))
 
     def _radio_text(self, data):
         try:
