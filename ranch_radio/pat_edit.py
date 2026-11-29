@@ -144,8 +144,8 @@ def owns_mercury(home, path, raw):
     m = _marker(home)
     if not m or not m.get("added") or m.get("path") != path:
         return False
-    if m.get("state", "owned") == "owned":
-        return True
+    if m.get("state") == "owned":
+        return True         # an untagged (older-format) marker is unconfirmed: below
     return m.get("new_sha") == sha(raw)
 
 
@@ -231,7 +231,8 @@ def backup_path(path, today=None):
     return b
 
 
-_before_replace = None          # a test seam: called right before the replace (tests/vara_switch_test.py)
+_before_replace = None          # test seams (tests/vara_switch_test.py): right before the replace,
+_after_capture = None           # and between capturing the old file and putting ours in
 
 
 def _write(path, data, mode, expect=None, aside=None):
@@ -263,17 +264,32 @@ def _write(path, data, mode, expect=None, aside=None):
     if expect is None:
         os.replace(tmp, path)
         return
-    held = f"{tmp}.displaced"
-    os.link(path, held)                 # the version about to be displaced, whatever it is by now
-    os.replace(tmp, path)
-    if Path(held).read_bytes() == expect:
-        os.unlink(held)                 # our own second name for bytes the dated backup already holds
-        return
+    # The capture IS the replace's first half: rename takes whatever is at
+    # path now (no window for it to change after we look), and link puts ours
+    # in only if nothing new appeared there (link never overwrites).
     kept = aside or f"{tmp}.unapplied"
-    os.link(path, kept)                 # ours, kept
-    os.replace(held, path)              # theirs, back
-    raise Conflict(f"Pat's config {path} was saved by someone else during the edit; their version was put "
-                   f"back and nothing was written (the edit is kept in {kept})")
+    held = f"{tmp}.displaced"
+    os.rename(path, held)
+    if _after_capture:
+        _after_capture(path)
+    if Path(held).read_bytes() != expect:           # saved after our compare: theirs goes back
+        os.rename(tmp, kept)
+        try:
+            os.link(held, path)
+            os.unlink(held)             # our second name for their file, now back at path
+            where = "their version was put back"
+        except FileExistsError:
+            where = f"a newer save is in place; the one before it is kept in {held}"
+        raise Conflict(f"Pat's config {path} was saved by someone else during the edit; {where}; nothing was "
+                       f"written (the edit is kept in {kept})")
+    try:
+        os.link(tmp, path)
+    except FileExistsError:                         # an editor's rename landed after our capture: it stays
+        os.rename(tmp, kept)
+        raise Conflict(f"Pat's config {path} was saved by someone else during the edit; their version stays, "
+                       f"nothing was written (the edit is kept in {kept}; the version before it in {held})") from None
+    os.unlink(tmp)                      # our second name for what is now path
+    os.unlink(held)                     # the version we compared: the dated backup holds the same bytes
 
 
 def _set_marker(home, mark):
