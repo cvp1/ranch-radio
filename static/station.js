@@ -353,7 +353,7 @@ const station = (() => {
   // itself sends nothing for it. A decode tunes the dial it was decoded on
   // (row.dial), never the tone's RF, and sends no mode: JTDX keeps its own
   // mode and offset. A POTA spot tunes khz * 1000 with potaTune()'s mode.
-  const spotSrc = { roster: [], pota: [] };
+  const spotSrc = { roster: [], pota: [], cw: { channels: [], activity: [] } };
   const spotTune = {};            // radio id -> Map(key -> what a click on that label tunes)
   const spotHook = {};            // radio id -> the onspot this page gave its rrFrame
   let spotSeq = 0;                // keys never repeat: a click on a label from an older push finds nothing
@@ -385,6 +385,25 @@ const station = (() => {
       if (!Number.isFinite(f) || f <= 0 || (Array.isArray(range) && (f < range[0] || f > range[1]))) continue;
       out.push({ key: key({ f, mode: p.mode }), f, label: String(p.call || ""), kind: "POTA", need: null,
         tip: [`${p.call} · POTA ${p.ref || ""}${p.name ? ` ${p.name}` : ""}`, `${p.mode || ""} ${khz} kHz`.trim()].join("\n") });
+    }
+    // The CW tab (2026-11-29): its decoded signals by their radio frequency
+    // (labelled with who is sending, once heard), then what the scope shows
+    // keyed that no decoder has; a click tunes there in CW (potaTune's "CW").
+    const cw = spotSrc.cw, inRange = (f) => Number.isFinite(f) && f > 0 && (!Array.isArray(range) || (f >= range[0] && f <= range[1]));
+    const decoded = [];
+    for (const c of cw.channels) {
+      const f = Math.round(Number(c?.rf));
+      if (!inRange(f) || bandName(f) !== band) continue;
+      decoded.push(f);
+      const who = c.de || (c.calls || [])[0] || "CW";
+      out.push({ key: key({ f, mode: "CW" }), f, label: String(who) + (c.cq ? " CQ" : ""), kind: "CW", need: null,
+        tip: [`${who}${c.wpm ? ` · ${c.wpm} WPM` : ""} · ${c.snr_db} dB`, String(c.text || "").slice(-120)].filter(Boolean).join("\n") });
+    }
+    for (const e of cw.activity) {
+      const f = Math.round(Number(e?.hz));
+      if (!e?.keyed || !inRange(f) || bandName(f) !== band || decoded.some((d) => Math.abs(d - f) < 150)) continue;
+      out.push({ key: key({ f, mode: "CW" }), f, label: "CW", kind: "CW", need: null,
+        tip: `CW keyed here · ${e.db} over the floor · busy ${Math.round(e.busy_s)} s of the last minute` });
     }
     return out;
   }
@@ -439,6 +458,17 @@ const station = (() => {
   // The Roster's and the Map's messages: a hello snapshot (it says "on" too),
   // a part, or switched on (with a snapshot) or off (its spots go).
   function spotsTake(name, d) {
+    if (name === "cw" && d) {
+      if (d.on === false) spotSrc.cw = { channels: [], activity: [] };
+      else if (d.snapshot) { spotsTake(name, d.snapshot); return; }
+      // Whole lists only: a "text" event carries just the channels it changed.
+      else if ((d.event === "list" || d.event === undefined) && (Array.isArray(d.channels) || Array.isArray(d.activity))) {
+        spotSrc.cw = { channels: Array.isArray(d.channels) ? d.channels : spotSrc.cw.channels,
+          activity: Array.isArray(d.activity) ? d.activity : spotSrc.cw.activity };
+      } else return;
+      pushSpots();
+      return;
+    }
     if ((name !== "roster" && name !== "map") || !d) return;
     if (d.on === false) spotSrc[name === "roster" ? "roster" : "pota"] = [];
     else if (d.snapshot) { spotsTake(name, d.snapshot); return; }
@@ -1646,7 +1676,7 @@ const station = (() => {
         mesh.hello(m.mesh, cfg);
         meshLinks();
         addons.hello(cfg.addons, m.addons);
-        for (const n of ["roster", "map"]) spotsTake(n, m.addons?.[n]);
+        for (const n of ["roster", "map", "cw"]) spotsTake(n, m.addons?.[n]);
         modules.hello(cfg);
         applyRadios(m);
       } else if (m.t === "radios") {

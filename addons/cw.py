@@ -1,0 +1,379 @@
+"""CW add-on: Morse on the air, read for you. Every CW signal in one radio's
+receive audio decoded at once (a skimmer), and where CW is keyed across the
+radio's scope; a click on either tunes the focus radio to it in CW mode.
+
+Receive only. It listens to the radio's /audio and its control socket's
+scope lines exactly as a page does (127.0.0.1, the station's token and
+credential) and sends nothing back: no audio, no CAT. Tuning is the page's
+(api.tune -> the station's tuneFocus, which refuses as the page does:
+locked, Winlink armed, not the focus radio). While the radio transmits,
+nothing is decoded and the decoders start over after (our own signal and
+the muted receiver are nobody's CW).
+
+Decoding is cw_skimmer.py (numpy) on the audio and cw_activity.py on the
+scope, both pure. A channel reaches the page only once its keying has CW's
+shape (dits and dahs of steady lengths, keyed independently of the signals
+beside it: cw_skimmer's quality gate), so SSB phone in the passband shows
+nothing. What a channel
+heard is read by cw_morse.heard(): the callsigns, who is sending (after DE),
+and whether that is a CQ.
+
+A channel's radio frequency comes from its audio pitch and the dial: USB
+dial + pitch, LSB dial - pitch, CW dial + (pitch - cw_pitch), CW-R dial -
+(pitch - cw_pitch); cw_pitch is the radio's CW pitch setting (the
+IC-7300's default, 600 Hz). Tuning a channel in CW puts it on that pitch:
+zero-beat. A retune moves every pitch, so the channels start over; what
+they had said goes to the log first.
+
+The panel's log keeps each finished channel (gone quiet, or cleared by a
+retune or our own transmission): its frequency, speed, callsigns and text,
+the newest `log_keep`.
+
+Needs numpy in the station's Python (`ranch-radio doctor --fix` installs
+it). Without it the add-on shows "not loaded" with that reason, and the
+station runs on.
+
+Options (the host file's addons block):
+
+    "cw": {"enabled": true,
+           "radio": "ic7300",        # which radio to listen to (default: the first)
+           "cw_pitch": 600,          # the radio's CW pitch, Hz (300..900)
+           "lo_hz": 200, "hi_hz": 3000,   # the audio searched for signals
+           "max_channels": 12,       # decoded at once
+           "scope": true,            # also find CW on the scope
+           "segments": "cw",         # ... at the CW end of each band ("all": everywhere)
+           "log_keep": 200}          # finished channels kept in the log
+"""
+import asyncio
+import logging
+import struct
+import time
+
+import aiohttp
+
+from . import Addon
+
+log = logging.getLogger("addons.cw")
+
+RETRY_S = 5
+EMIT_S = 0.25                   # text goes to the pages at most this often
+LIST_S = 1.0                    # channels and activity at most this often
+RETUNE_HZ = 50                  # a dial move bigger than this starts the channels over
+SCOPE_FRAME = 0x01              # server.py: <B kind, <d start, <d end, levels
+SCOPE_HEAD = struct.calcsize("<Bdd")
+MIN_TEXT = 3                    # a finished channel with less than this said is not logged
+
+
+class Cw(Addon):
+    name = "cw"
+    label = "CW"
+    title = "Morse on the air: every CW signal decoded at once, and where CW is keyed on the scope"
+    group = "tools"
+    css = True
+
+    def __init__(self, host, opts):
+        super().__init__(host, opts)
+        try:
+            import cw_activity
+            import cw_morse
+            import cw_skimmer
+        except ImportError as e:
+            raise ValueError(f"needs numpy in the station's Python ({e}); ranch-radio doctor --fix installs it") from e
+        self._skimmer_mod, self._activity_mod, self._morse = cw_skimmer, cw_activity, cw_morse
+        o = dict(opts)
+        self.radio_id = o.pop("radio", None)
+        if self.radio_id is not None and not isinstance(self.radio_id, str):
+            raise ValueError("radio: a radio's id, as a string")
+        ids = [r.id for r in getattr(host, "radios", [])]
+        if self.radio_id is not None and ids and self.radio_id not in ids:
+            raise ValueError(f"radio: {self.radio_id!r} is not one of this station's radios ({', '.join(ids)})")
+        self.cw_pitch = _int(o.pop("cw_pitch", 600), "cw_pitch", 300, 900)
+        self.lo_hz = _int(o.pop("lo_hz", 200), "lo_hz", 100, 3000)
+        self.hi_hz = _int(o.pop("hi_hz", 3000), "hi_hz", 300, 7900)
+        if self.lo_hz >= self.hi_hz:
+            raise ValueError("lo_hz, hi_hz: lo_hz must be below hi_hz")
+        self.max_channels = _int(o.pop("max_channels", 12), "max_channels", 1, 32)
+        self.use_scope = o.pop("scope", True)
+        if not isinstance(self.use_scope, bool):
+            raise ValueError("scope: true or false")
+        self.log_keep = _int(o.pop("log_keep", 200), "log_keep", 1, 5000)
+        self.segments = o.pop("segments", "cw")
+        if self.segments not in ("cw", "all"):
+            raise ValueError('segments: "cw" (the scope looks at the CW end of each band) or "all"')
+        if o:
+            raise ValueError(f"{', '.join(sorted(o))}: not a CW option")
+        self._tasks = []
+        self.error = None
+        self.scope_error = None
+        self.listening = False
+        self.log = []                  # finished channels, newest first
+        self._new_skimmer()
+        self.activity = self._activity_mod.Activity(segments=self.segments)
+        self._dial = None              # (freq, mode) the channels' pitches were heard at
+        self._pending = bytearray()
+        self._dirty_text = {}          # channel id -> text not yet sent to the pages
+        self._last_emit = self._last_list = 0.0
+
+    def _new_skimmer(self):
+        self.sk = self._skimmer_mod.Skimmer(lo_hz=self.lo_hz, hi_hz=self.hi_hz, max_channels=self.max_channels)
+        self.meta = {}                 # channel id -> {"first": t, "dial": (freq, mode)}
+
+    # --- where things are
+
+    def _radio(self):
+        radios = list(getattr(self.host, "radios", []))
+        if self.radio_id:
+            return next((r for r in radios if r.id == self.radio_id), None)
+        return radios[0] if radios else None
+
+    def _rig(self, r):
+        w = getattr(self.host, "watches", {}).get(r.id) if r is not None else None
+        return getattr(w, "rig", {}) or {}
+
+    def rf(self, pitch, dial, mode):
+        """The radio frequency a tone at `pitch` Hz comes from, or None when
+        the dial or mode is unknown (a mode with no single answer: AM, FM)."""
+        if not isinstance(dial, (int, float)) or dial <= 0:
+            return None
+        if mode == "USB":
+            return round(dial + pitch)
+        if mode == "LSB":
+            return round(dial - pitch)
+        if mode == "CW":
+            return round(dial + pitch - self.cw_pitch)
+        if mode == "CW-R":
+            return round(dial - (pitch - self.cw_pitch))
+        return None
+
+    # --- on / off
+
+    async def start(self):
+        self._new_skimmer()
+        self.activity = self._activity_mod.Activity(segments=self.segments)
+        self._dial = None
+        self._tasks = [asyncio.ensure_future(self._audio_loop())]
+        if self.use_scope:
+            self._tasks.append(asyncio.ensure_future(self._scope_loop()))
+
+    async def stop(self):
+        tasks, self._tasks = self._tasks, []
+        for t in tasks:
+            t.cancel()
+        for t in tasks:
+            try:
+                await t
+            except (asyncio.CancelledError, Exception):     # noqa: BLE001 (stopping must not raise)
+                pass
+        self._finish_all("switched off")
+        self.listening = False
+
+    def degraded(self):
+        return [f"cw: {e}" for e in (self.error, self.scope_error) if e]
+
+    # --- audio in, text out
+
+    def _url(self, r, path):
+        url = f"http://127.0.0.1:{r.web}/{path}"
+        if getattr(self.host, "token", None):
+            url += f"?token={self.host.token}"
+        return url
+
+    def _headers(self):
+        auth = getattr(self.host, "auth", None)
+        return auth.bearer_headers() if auth is not None else {}
+
+    async def _audio_loop(self):
+        while True:
+            r = self._radio()
+            try:
+                if r is None:
+                    raise ConnectionError("this station has no radio to listen to")
+                if not r.present:
+                    raise ConnectionError(f"{r.name} isn't up")
+                async with aiohttp.ClientSession() as s, \
+                        s.ws_connect(self._url(r, "audio"), heartbeat=5, headers=self._headers(),
+                                     max_msg_size=1 << 16) as ws:
+                    self._set(None, True)
+                    async for msg in ws:
+                        if msg.type == aiohttp.WSMsgType.BINARY:
+                            self._audio(msg.data, r)
+                        elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.ERROR):
+                            break
+                raise ConnectionError(f"{r.name}'s audio closed")
+            except asyncio.CancelledError:
+                raise
+            except (aiohttp.ClientError, ConnectionError, OSError, asyncio.TimeoutError) as e:
+                self._set(str(e) or type(e).__name__, False)
+            except Exception as e:                               # noqa: BLE001 (a decoder bug must not kill the loop silently)
+                log.exception("cw: %s", e)
+                self._set(f"decoder error: {type(e).__name__}: {e}", False)
+                self._new_skimmer()
+            await asyncio.sleep(RETRY_S)
+
+    def _set(self, error, listening):
+        if (error, listening) != (self.error, self.listening):
+            self.error, self.listening = error, listening
+            self.emit({"event": "status", "error": error, "listening": listening, "scope_error": self.scope_error})
+
+    def _audio(self, data, r, now=None):
+        now = time.time() if now is None else now
+        rig = self._rig(r)
+        if rig.get("tx"):
+            # Our own transmission: drop what the decoders hold and start over after.
+            if self.sk.channels:
+                self._finish_all("we transmitted")
+            self._pending.clear()
+            return
+        dial = (rig.get("freq"), rig.get("mode"))
+        if self._dial is None or dial[1] != self._dial[1] or not _near(dial[0], self._dial[0], RETUNE_HZ):
+            if self.sk.channels:
+                self._finish_all("retuned")
+            self._dial = dial
+        self._pending += data
+        if len(self._pending) < 3200:              # 100 ms
+            return
+        n = len(self._pending) // 2 * 2
+        chunk = bytes(self._pending[:n])
+        del self._pending[:n]
+        for ev in self.sk.feed(chunk):
+            e = ev["event"]
+            if e == "new":
+                self.meta[ev["id"]] = {"first": now, "dial": self._dial}
+            elif e == "text":
+                self._dirty_text[ev["id"]] = self._dirty_text.get(ev["id"], "") + ev["text"]
+            elif e == "gone":
+                self._dirty_text.pop(ev["id"], None)
+                self._finish(ev["id"], "went quiet", now, ended=ev)
+        self._flush(now)
+
+    def _flush(self, now):
+        if self._dirty_text and now - self._last_emit >= EMIT_S:
+            self._last_emit = now
+            texts, self._dirty_text = self._dirty_text, {}
+            chans = {c["id"]: c for c in self._channels()}
+            self.emit({"event": "text", "text": {str(k): v for k, v in texts.items()},
+                       "channels": [chans[k] for k in texts if k in chans]})
+        if now - self._last_list >= LIST_S:
+            self._last_list = now
+            self.emit({"event": "list", "channels": self._channels(), "activity": self._activity()})
+
+    # --- channels and the log
+
+    def _channels(self):
+        out = []
+        for st in self.sk.status(credible_only=True):     # voice and noise never reach the page
+            meta = self.meta.get(st["id"]) or {}
+            dial = meta.get("dial") or self._dial or (None, None)
+            h = self._morse.heard(st["text"])
+            out.append({**st, "rf": self.rf(st["hz"], *dial), "calls": h["calls"], "de": h["de"], "cq": h["cq"]})
+        return out
+
+    def _finish(self, cid, why, now=None, ended=None):
+        """A channel is done: into the log if it said anything. ended: the
+        skimmer's "gone" event (the channel is already out of sk.channels)."""
+        now = time.time() if now is None else now
+        meta = self.meta.pop(cid, {})
+        if ended is not None:
+            if not ended.get("credible"):
+                return                          # never read as CW: voice or noise, not logged
+            hz, wpm, text = ended["hz"], ended.get("wpm"), ended.get("text") or ""
+        else:
+            ch = self.sk.channels.get(cid)
+            if ch is None or not ch.ever_credible:
+                return
+            hz, wpm, text = ch.hz, (ch.wpm if ch.locked else None), ch.text
+        text = text.strip()
+        if len(text.replace(" ", "")) < MIN_TEXT:
+            return
+        dial = meta.get("dial") or self._dial or (None, None)
+        h = self._morse.heard(text)
+        self.log.insert(0, {"at": round(meta.get("first", now)), "end": round(now), "why": why,
+                            "rf": self.rf(hz, *dial), "wpm": wpm,
+                            "calls": h["calls"], "de": h["de"], "cq": h["cq"], "text": text[-2000:]})
+        del self.log[self.log_keep:]
+        self.emit({"event": "logged", "entry": self.log[0]})
+
+    def _finish_all(self, why):
+        for cid in list(self.sk.channels):
+            self._finish(cid, why)
+        self._new_skimmer()
+        self._dirty_text = {}
+        self.emit({"event": "list", "channels": [], "activity": self._activity()})
+
+    # --- the scope
+
+    async def _scope_loop(self):
+        while True:
+            r = self._radio()
+            try:
+                if r is None or not r.present:
+                    raise ConnectionError("no radio up to read the scope of")
+                async with aiohttp.ClientSession() as s, \
+                        s.ws_connect(self._url(r, "ws"), heartbeat=5, headers=self._headers(),
+                                     max_msg_size=1 << 20) as ws:
+                    self._scope_set(None)
+                    async for msg in ws:
+                        if msg.type == aiohttp.WSMsgType.BINARY:
+                            self._scope(msg.data, r)
+                        elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.ERROR):
+                            break
+                raise ConnectionError(f"{r.name}'s control socket closed")
+            except asyncio.CancelledError:
+                raise
+            except (aiohttp.ClientError, ConnectionError, OSError, asyncio.TimeoutError) as e:
+                self._scope_set(str(e) or type(e).__name__)
+            except Exception as e:                               # noqa: BLE001
+                log.exception("cw scope: %s", e)
+                self._scope_set(f"scope error: {type(e).__name__}: {e}")
+                self.activity = self._activity_mod.Activity(segments=self.segments)
+            await asyncio.sleep(RETRY_S)
+
+    def _scope_set(self, error):
+        if error != self.scope_error:
+            self.scope_error = error
+            self.emit({"event": "status", "error": self.error, "listening": self.listening, "scope_error": error})
+
+    def _scope(self, data, r, now=None):
+        if len(data) <= SCOPE_HEAD or data[0] != SCOPE_FRAME:
+            return
+        if self._rig(r).get("tx"):
+            return                          # the scope shows our own signal while we transmit
+        _kind, start, end = struct.unpack_from("<Bdd", data)
+        self.activity.feed(start, end, data[SCOPE_HEAD:], time.monotonic() if now is None else now)
+
+    def _activity(self):
+        return self.activity.entries() if self.use_scope else []
+
+    # --- the page
+
+    def snapshot(self):
+        r = self._radio()
+        return {"radio": r.name if r is not None else None, "radio_id": r.id if r is not None else None,
+                "listening": self.listening, "error": self.error, "scope_error": self.scope_error,
+                "scope": self.use_scope, "cw_pitch": self.cw_pitch,
+                "channels": self._channels(), "activity": self._activity(), "log": self.log[:100]}
+
+    async def command(self, ws, verb, m):
+        if verb == "clear":
+            self._finish_all("cleared")
+            self.notice("CW: decoders cleared; listening again.", "info", ws)
+            return
+        if verb == "log_clear":
+            self.log = []
+            self.emit({"event": "log", "log": []})
+            return
+        await super().command(ws, verb, m)
+
+
+def _int(v, name, lo, hi):
+    if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
+        raise ValueError(f"{name}: a whole number, {lo}..{hi}")
+    return v
+
+
+def _near(a, b, tol):
+    return isinstance(a, (int, float)) and isinstance(b, (int, float)) and abs(a - b) <= tol
+
+
+ADDON = Cw
+

@@ -135,6 +135,12 @@ MODULES = [
      "code": "addons/halow.py, halow_ap.py, halow_mesh.py, static/addons/halow.js (over SSH; nothing installed on the bridge)",
      "platforms": ["macos", "linux"],
      "ships": "the host file's addons block: \"host\" and \"key\"; \"position\" and \"places\" for the map; \"mesh\" (gate, nodes) for an OpenMANET mesh"},
+    {"name": "cw", "kind": "addon", "title": "Morse on the air: every CW signal in a radio's receive audio decoded at once "
+                                            "(speed, SNR, callsigns, CQ), where CW is keyed on its scope, a click to tune; "
+                                            "receive only",
+     "code": "addons/cw.py, static/addons/cw.js; cw_skimmer.py (numpy), cw_activity.py and cw_morse.py",
+     "platforms": ["macos", "linux"],
+     "ships": "the host file's addons block; numpy in the station's Python"},
     {"name": "imaging", "kind": "addon", "title": "Pictures off the air: SSTV (hams, the ISS) and HF weather fax, "
                                                   "decoded from a radio's receive audio; receive only",
      "code": "addons/imaging.py, static/addons/imaging.js; sstv.py, wefax.py and picture.py (the decoders, numpy)",

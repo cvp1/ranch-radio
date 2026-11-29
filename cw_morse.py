@@ -8,7 +8,10 @@ Prosigns are written in angle brackets, the way CW programs show them:
 Where a prosign and a character share a sound, decode picks what is sent
 on the air: <AR> (not '+'), <KN> (not '('), <AS> (not '&'), but '=' for
 <BT>, the way CW programs show a break.
+
+heard() reads callsigns, the sender (after DE) and a CQ out of decoded text.
 """
+import re
 
 CHARS = {
     "A": ".-", "B": "-...", "C": "-.-.", "D": "-..", "E": ".", "F": "..-.", "G": "--.",
@@ -97,3 +100,38 @@ def units(text):
         n += sum(1 if e == "." else 3 for e in code) + len(code) - 1
         prev = t
     return n
+
+
+# --- what was said: calls, who is sending, a CQ ------------------------------
+
+
+# A callsign: an optional country prefix and '/', 1-2 letters (or a digit and
+# a letter, or a letter and a digit), a digit, 1-4 letters, an optional
+# '/P', '/QRP', '/7' ... Not 5NN, 599, TU or QRZ (no letter-digit-letter shape).
+CALL = re.compile(r"(?<![A-Z0-9/])(?:[A-Z0-9]{1,4}/)?(?:[A-Z]{1,2}|[0-9][A-Z]|[A-Z][0-9])[0-9][A-Z]{1,4}"
+                  r"(?:/[A-Z0-9]{1,4})?(?![A-Z0-9/])")
+DE = re.compile(r"\bDE\s+(" + CALL.pattern + r")")
+NOT_CALLS = {"QRP", "QRZ", "QRL"}
+
+
+def heard(text, tail=200):
+    """What the last `tail` characters say: {"calls": every callsign, first
+    heard first; "de": the last call sent after DE (the sender); "cq": that
+    sender was calling CQ (a CQ before its DE, with no other DE between)}."""
+    t = str(text or "")[-tail:].upper()
+    calls = []
+    for m in CALL.finditer(t):
+        c = m.group(0)
+        if c not in calls and c not in NOT_CALLS:
+            calls.append(c)
+    de = None
+    cq = False
+    last = None
+    for m in DE.finditer(t):
+        last = m
+    if last is not None:
+        de = last.group(1)
+        before = t[:last.start()]
+        prev_de = before.rfind(" DE ")
+        cq = "CQ" in before[prev_de + 1 if prev_de >= 0 else 0:].split()
+    return {"calls": calls, "de": de, "cq": cq}

@@ -108,3 +108,44 @@ def cer(got, want):
             d[j] = min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] != b[j - 1]))
             prev = cur
     return d[len(b)] / max(1, len(b))
+
+
+def voice(seconds, f0=140.0, amp=0.3, seed=1, top_hz=3000.0):
+    """Voice-like audio (the negative case a skimmer must not read): a
+    harmonic series on a wandering pitch, shaped by two moving formants and
+    switched on and off in syllables of random length, as SSB phone sounds
+    in a receiver's passband (2026-11-29: real 40 m LSB audio read as CW)."""
+    rng = np.random.default_rng(seed + 2000)
+    n = int(seconds * RATE)
+    t = np.arange(n) / RATE
+    pitch = f0 * (1 + 0.08 * np.sin(2 * np.pi * 0.7 * t) + 0.03 * rng.standard_normal(n).cumsum() / np.sqrt(n))
+    phase = 2 * np.pi * np.cumsum(pitch) / RATE
+    f1 = 600 + 250 * np.sin(2 * np.pi * 1.3 * t)
+    f2 = 1700 + 500 * np.sin(2 * np.pi * 0.9 * t + 1)
+    x = np.zeros(n)
+    for k in range(1, int(top_hz / f0) + 1):
+        fk = k * pitch
+        w = np.exp(-((fk - f1) / 300) ** 2) + 0.6 * np.exp(-((fk - f2) / 400) ** 2) + 0.05
+        x += w * np.sin(k * phase)
+    env = np.zeros(n)
+    i = 0
+    while i < n:
+        on = int(rng.lognormal(np.log(0.18), 0.5) * RATE)
+        off = int(rng.lognormal(np.log(0.12), 0.6) * RATE)
+        env[i:i + on] = 1.0
+        i += on + off
+    edge = int(0.01 * RATE)
+    env = np.convolve(env, np.ones(edge) / edge, mode="same")
+    x *= env
+    return amp * x / (np.abs(x).max() or 1)
+
+
+def random_keying(seconds, pitch=700.0, amp=0.3, seed=1, lo_s=0.02, hi_s=0.40):
+    """A tone switched on and off at random lengths: keyed, but not Morse."""
+    rng = np.random.default_rng(seed + 3000)
+    parts, t = [], 0.0
+    while t < seconds:
+        on, off = rng.uniform(lo_s, hi_s), rng.uniform(lo_s, hi_s)
+        parts += [(True, on), (False, off)]
+        t += on + off
+    return audio(parts, pitch=pitch, amp=amp, lead_s=0.5, tail_s=0.5, seed=seed)

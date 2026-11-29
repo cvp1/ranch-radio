@@ -62,6 +62,22 @@ RANGE_DB = 50                         # and nothing this far below the strongest
 SQUELCH = 2.8
 SQUELCH_SEEN = 2.3
 SEEN_S = 1.0                          # "still found": by a search this recent
+# Keying quality: the share of recent key-downs that are a dit or a dah long
+# and gaps inside characters a dit long, at the channel's measured speed. CW
+# is built of those two lengths; voice harmonics and noise switch on and off
+# at every length. A channel's text is shown only while it reads as keyed
+# (2026-11-29, live on 40 m LSB phone: twelve voice "channels" of E T I junk).
+# Measured on tests/cw_synth.py (2026-11-29), share within the tight windows
+# below: CW 0.80+ at its 5th percentile (clean, a 15 % fist, 3 dB SNR,
+# fading); voice 0.73 and random keying 0.64 at their 95th. The spread of
+# the dit and dah groups (coefficient of variation) is CW's 0.29 at its
+# 95th percentile, voice's 0.22..0.50.
+QUALITY_ON, QUALITY_OFF, QUALITY_MIN_MARKS, SPREAD_MAX = 0.78, 0.62, 8, 0.32
+QUALITY_HOLD = 3                      # judgements in a row over QUALITY_ON before text shows
+# Voice: every harmonic of one voice keys on the same syllables; separate CW
+# stations key independently. Channels whose key state over the last 2 s
+# correlates at SYNC_CORR or more are voice (not shown) for SYNC_HOLD_S.
+SYNC_CORR, SYNC_HOLD_S, HIST_STEP = 0.6, 3.0, 4
 FLOOR_MIN = 1e-8                      # a silent (digital zero) band's floor: about 16-bit quantisation
 
 
@@ -88,6 +104,12 @@ class Channel:
         self.text = ""
         self.born = self.seen = self.last_mark = frame
         self.chars = 0
+        self.credible = False                 # reads as keyed CW now (QUALITY_*)
+        self.good_run = 0                     # judgements in a row over QUALITY_ON
+        self.hist = deque(maxlen=int(2.0 / FRAME_S / HIST_STEP))   # key state, every HIST_STEP frames
+        self.sync_until = -1                  # moving in step with another channel (voice) until this frame
+        self.ever_credible = False
+        self.shown = 0                        # how much of text the pages have been given
         self.box = deque(maxlen=1)
         self.recent = deque(maxlen=250)       # smoothed levels, the last 25 dits (at least 1 s)
         self.frame = frame
@@ -108,7 +130,50 @@ class Channel:
 
     def status(self):
         return {"id": self.id, "hz": round(self.hz, 1), "wpm": self.wpm if self.locked else None,
-                "snr_db": self.snr_db, "keyed": self.on, "text": self.text[-200:]}
+                "snr_db": self.snr_db, "keyed": self.on, "credible": self.credible,
+                "quality": round(self.quality(), 2), "text": self.text[-200:]}
+
+    def quality(self):
+        """0..1: the share of recent key-downs within 30 % of a dit or 25 %
+        of a dah, and gaps inside characters within 35 % of a dit, at the
+        measured speed; 0 when the dits and dahs spread wider than CW's
+        (SPREAD_MAX) or too few have been heard (QUALITY_*)."""
+        if len(self.marks) < QUALITY_MIN_MARKS or not self.locked:
+            return 0.0
+        d = self.dit
+        good = sum(1 for m in self.marks if abs(m / d - 1) <= 0.30 or abs(m / (3 * d) - 1) <= 0.25)
+        good += sum(1 for g in self.elem_gaps if abs(g / d - 1) <= 0.35)
+        q = good / (len(self.marks) + len(self.elem_gaps))
+        split = _two_groups(self.marks, 2.0, 4.5)
+        if split:
+            a = np.sort(np.asarray(self.marks, dtype=float))
+            ns = split[2]
+            spread = max(a[:ns].std() / a[:ns].mean(), a[ns:].std() / a[ns:].mean())
+            if spread > SPREAD_MAX:
+                return 0.0
+        return q
+
+    def judge(self):
+        """Update credible from quality(), with hysteresis: QUALITY_HOLD
+        judgements in a row over QUALITY_ON to show, under QUALITY_OFF (or in
+        step with another channel: voice) to stop."""
+        q = self.quality()
+        voice = self.frame <= self.sync_until
+        self.good_run = self.good_run + 1 if q >= QUALITY_ON and not voice else 0
+        if not self.credible and self.good_run >= QUALITY_HOLD:
+            self.credible = self.ever_credible = True
+        elif self.credible and (q < QUALITY_OFF or voice):
+            self.credible = False
+        return self.credible
+
+    def unshown(self):
+        """Text the pages have not had, once it reads as CW ('' otherwise)."""
+        if not self.judge() or self.shown >= len(self.text):
+            # Text trims from the front at TEXT_MAX: keep the mark in range.
+            self.shown = min(self.shown, len(self.text))
+            return ""
+        s, self.shown = self.text[self.shown:], len(self.text)
+        return s
 
     # --- one frame
 
@@ -141,6 +206,8 @@ class Channel:
         span = self.hi - self.lo
         open_ = self.hi >= self.lo * (SQUELCH_SEEN if present else SQUELCH)
         raw = open_ and x > (self.lo + (0.4 if self.on else 0.6) * span)
+        if frame % HIST_STEP == 0:
+            self.hist.append(1.0 if self.on else 0.0)
         out = ""
         glitch = max(2, int(self.dit / 3))
         if raw != self.on:
@@ -312,8 +379,10 @@ def _two_groups(values, lo_ratio, hi_ratio):
 class Skimmer:
     """Feed it audio; it returns events:
        {"event": "new",  "id", "hz"}      a signal found
-       {"event": "text", "id", "hz", "text", "wpm", "snr_db"}   decoded text
-       {"event": "gone", "id"}            nothing keyed on it for idle_s
+       {"event": "text", "id", "hz", "text", "wpm", "snr_db"}   decoded text, once
+           the channel reads as keyed CW (Channel.quality: voice and noise don't)
+       {"event": "gone", "id", "hz", "wpm", "text", "credible"}   nothing keyed on
+           it for idle_s: what it said, and whether it ever read as CW
     """
 
     def __init__(self, lo_hz=200, hi_hz=3000, max_channels=12, detect_db=10.0,
@@ -375,12 +444,20 @@ class Skimmer:
             amps = np.sqrt(spec[:, ch.k - 1:ch.k + 2].sum(axis=1))
             present = self.frame - ch.seen <= recent
             for i, x in enumerate(amps):
-                s = ch.feed(float(x), self.frame + i, present)
-                if s:
-                    events.append({"event": "text", "id": ch.id, "hz": round(ch.hz, 1), "text": s,
-                                   "wpm": ch.wpm if ch.locked else None, "snr_db": ch.snr_db})
+                ch.feed(float(x), self.frame + i, present)
+            events += self._text(ch)
         self.frame += m
         return events
+
+    @staticmethod
+    def _text(ch):
+        """A text event for what the channel has said since the last one,
+        if it reads as keyed CW (Channel.unshown)."""
+        s = ch.unshown()
+        if not s:
+            return []
+        return [{"event": "text", "id": ch.id, "hz": round(ch.hz, 1), "text": s,
+                 "wpm": ch.wpm if ch.locked else None, "snr_db": ch.snr_db}]
 
     # --- finding signals
 
@@ -400,6 +477,7 @@ class Skimmer:
                     and hi[j] > lo[j] * self.contrast):
                 cands.append((float(hi[j]), j + self.k_lo, j))
         cands.sort(reverse=True)
+        evicted = 0
         kept = []
         mask = 10 ** (MASK_DB / 10)
         for c in cands:
@@ -425,10 +503,23 @@ class Skimmer:
                 if abs(k - near.k0) <= 1:
                     near.hz += 0.3 * (hz - near.hz)   # click-to-tune wants a steady figure
                 continue
-            if len(self.channels) >= self.max_channels:
-                continue
             if np.percentile(p[-DETECT_EVERY:, k], 90) <= floor * self.detect:
                 continue        # loud only earlier: the band went quiet (our own TX mutes it), not a signal
+            if len(self.channels) >= self.max_channels:
+                # Full: a channel that has never read as CW and is voice (in
+                # step with others) or keyed at no CW lengths gives its place
+                # up, at most two a search. Voice harmonics filled all twelve
+                # and the CW beside them never got one (2026-11-29).
+                spare = [c for c in self.channels.values() if not c.ever_credible
+                         and self.frame - c.born > HISTORY
+                         and (self.frame <= c.sync_until or c.quality() < QUALITY_OFF)]
+                if not spare or evicted >= 2:
+                    continue
+                worst = min(spare, key=lambda c: (self.frame > c.sync_until, c.quality()))
+                del self.channels[worst.id]
+                events.append({"event": "gone", "id": worst.id, "hz": round(worst.hz, 1), "wpm": None,
+                               "text": worst.text, "credible": False})
+                evicted += 1
             amp = np.sqrt(p[:, k - 1:k + 2].sum(axis=1))
             first = self.frame - len(p)
             ch = Channel(self._next_id, k, hz, *_levels(amp, START_DIT), first)
@@ -436,16 +527,42 @@ class Skimmer:
             self.channels[ch.id] = ch
             events.append({"event": "new", "id": ch.id, "hz": round(hz, 1)})
             # Replay the 2 s that found it: the start of a CQ is the part that matters.
-            text = "".join(ch.feed(float(x), first + i) for i, x in enumerate(amp))
+            for i, x in enumerate(amp):
+                ch.feed(float(x), first + i)
             ch.seen = self.frame
-            if text:
-                events.append({"event": "text", "id": ch.id, "hz": round(ch.hz, 1), "text": text,
-                               "wpm": ch.wpm if ch.locked else None, "snr_db": ch.snr_db})
+            events += self._text(ch)
+        self._sync()
         for cid, ch in list(self.channels.items()):
             if self.frame - max(ch.seen, ch.last_mark) > self.idle:
                 del self.channels[cid]
-                events.append({"event": "gone", "id": cid})
+                events.append({"event": "gone", "id": cid, "hz": round(ch.hz, 1),
+                               "wpm": ch.wpm if ch.locked else None, "text": ch.text,
+                               "credible": ch.ever_credible})
         return events
+
+    def _sync(self):
+        """Mark channels whose keying moves in step with another's: voice."""
+        chans = [c for c in self.channels.values() if len(c.hist) >= c.hist.maxlen // 2]
+        if len(chans) < 2:
+            return
+        n = min(len(c.hist) for c in chans)
+        h = np.array([list(c.hist)[-n:] for c in chans])
+        active = h.std(axis=1) > 0.1
+        if active.sum() < 2:
+            return
+        corr = np.corrcoef(h[active])
+        idx = np.flatnonzero(active)
+        hold = self.frame + int(SYNC_HOLD_S / FRAME_S)
+        for a in range(len(idx)):
+            for b in range(a + 1, len(idx)):
+                ca, cb = chans[idx[a]], chans[idx[b]]
+                if corr[a, b] >= SYNC_CORR and abs(ca.k - cb.k) >= 2:
+                    # 20 dB apart: the weak one is the strong one's ghost (its
+                    # clicks), not a second harmonic; only it goes dark.
+                    weak, strong = (ca, cb) if ca.hi < cb.hi else (cb, ca)
+                    weak.sync_until = hold
+                    if strong.hi < 10 * weak.hi:
+                        strong.sync_until = hold
 
     def _refine(self, hi, j):
         """The peak's frequency between bins (parabolic, on log power)."""
@@ -456,8 +573,9 @@ class Skimmer:
 
     # --- the panel
 
-    def status(self):
-        return [ch.status() for ch in sorted(self.channels.values(), key=lambda c: c.hz)]
+    def status(self, credible_only=False):
+        return [ch.status() for ch in sorted(self.channels.values(), key=lambda c: c.hz)
+                if ch.credible or not credible_only]
 
     def reset(self):
         """Forget every channel (our own transmission, a retune)."""

@@ -11,7 +11,8 @@ only (cw_activity is stdlib).
   - the dial moving under it (centre mode): one entry, at its own frequency
   - a station keyed again and again: its busy time and spells
   Not found
-  - band noise alone; a steady carrier; an FT8 tone (on 12.6 s of 15);
+  - outside the CW end of the band (live, a phone signal at a 250 kHz span
+    keyed like CW); band noise alone; a steady carrier; an FT8 tone (on 12.6 s of 15);
     a 2.4 kHz voice signal
   - a signal last keyed longer ago than forget_s: dropped
   Shape
@@ -90,6 +91,19 @@ check("an FT8 tone: nothing", go(46, [{"kind": "ft8", "hz": 14_036_000, "level":
                                 span_hz=10_000), [])
 check("a voice signal: nothing", go(30, [{"kind": "ssb", "hz": 14_036_000, "width": 2400, "level": 30}]), [])
 
+# The live case (2026-11-29, 40 m, a 250 kHz span: 527 Hz a scope point):
+# a phone signal is a few points wide and its syllables key it, so outside
+# the CW end of the band nothing is listed; inside, CW is.
+wide40 = [cw(CQ, 22, 7_030_000, every=6), {"kind": "ssb", "hz": 7_197_000, "width": 2400, "level": 35}]
+e = go(30, wide40, center=7_125_000, span_hz=250_000)
+check("250 kHz span on 40 m: the CW at 7.030 listed, the phone at 7.197 not",
+      [(x["keyed"], abs(x["hz"] - 7_030_000) <= 527) for x in e], [(True, True)])
+# No control here with segments="all": this synthetic phone flickers point
+# by point (filtered as noise), where real phone at that span keyed as CW
+# live; that run, not a synthetic signal shaped to agree, is the evidence.
+e = go(30, wide40, center=7_125_000, span_hz=250_000, act=A.Activity(segments="all"))
+check("  segments all: the CW still listed", any(x["keyed"] and abs(x["hz"] - 7_030_000) <= 527 for x in e), True)
+
 act = A.Activity(forget_s=20)
 go(40, [cw("CQ DE N9ABC K", 20, 14_036_000)], act=act)
 check("keyed once, 35 s ago, forget_s 20: dropped", act.entries(), [])
@@ -105,7 +119,8 @@ a.feed(14_000_000, 14_050_000, b"\x10" * 8, 0.0)
 a.feed(14_050_000, 14_000_000, b"\x10" * 475, 0.1)
 check("a short line, a backwards span: ignored", (a.cells, a.entries()), ({}, []))
 
-for kw, word in (({"res_hz": 1}, "res_hz"), ({"window_s": 0}, "window_s"), ({"duty": (0.9, 0.1)}, "duty")):
+for kw, word in (({"res_hz": 1}, "res_hz"), ({"window_s": 0}, "window_s"), ({"duty": (0.9, 0.1)}, "duty"),
+                 ({"segments": "ssb"}, "segments")):
     try:
         A.Activity(**kw)
         check(f"refused: {kw}", False, True)

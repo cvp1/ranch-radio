@@ -27,18 +27,37 @@ under 3 s. The decoded text says that (the add-on reads "CQ" there).
 from collections import deque
 
 LEVEL_MAX = 160              # the IC-7300's scope scale (0xA0)
+# Where CW is sent: the CW end of each band (the US band plan's CW and data
+# portions, approximately). CW is allowed anywhere a licence allows it; this
+# only says where to look. Outside these, at the wide spans (250 kHz: 527 Hz
+# a point) a phone signal is a few points and reads as keyed (2026-11-29,
+# live on 40 m: 7.197, 7.255, 7.265 MHz listed as CW). segments="all" looks
+# everywhere.
+CW_SEGMENTS = (
+    (1_800_000, 1_840_000), (3_500_000, 3_600_000), (7_000_000, 7_125_000), (10_100_000, 10_150_000),
+    (14_000_000, 14_150_000), (18_068_000, 18_110_000), (21_000_000, 21_200_000), (24_890_000, 24_930_000),
+    (28_000_000, 28_300_000), (50_000_000, 50_100_000), (144_000_000, 144_100_000),
+)
+
+
+def in_cw_segment(hz):
+    return any(a <= hz <= b for a, b in CW_SEGMENTS)
 EVAL_S = 0.5                 # how often cells are judged (and spells counted)
 
 
 class Activity:
     def __init__(self, res_hz=50.0, window_s=4.0, min_toggles_per_s=1.0, duty=(0.12, 0.92),
-                 on_over=8.0, max_width_hz=400.0, busy_s=60.0, forget_s=90.0, max_entries=60):
+                 on_over=8.0, max_width_hz=400.0, busy_s=60.0, forget_s=90.0, max_entries=60,
+                 segments="cw"):
         if not 5 <= res_hz <= 500:
             raise ValueError("res_hz: 5..500")
         if not 1 <= window_s <= 30:
             raise ValueError("window_s: 1..30")
         if not (isinstance(duty, (tuple, list)) and len(duty) == 2 and 0 <= duty[0] < duty[1] <= 1):
             raise ValueError("duty: (low, high) within 0..1")
+        if segments not in ("cw", "all"):
+            raise ValueError('segments: "cw" (the CW end of each band) or "all"')
+        self.segments = segments
         self.res = float(res_hz)
         self.window = float(window_s)
         self.min_toggles = float(min_toggles_per_s)
@@ -98,7 +117,7 @@ class Activity:
             cell = self.cells.get(c)
             is_on = c in on
             if cell is None:
-                if not is_on:
+                if not is_on or (self.segments == "cw" and not in_cw_segment(c * self.res)):
                     continue
                 cell = self.cells[c] = Cell()
             cell.add(t, is_on, seen.get(c, floor) - floor, c in wide)

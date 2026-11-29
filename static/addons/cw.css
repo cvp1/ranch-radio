@@ -1,0 +1,15 @@
+/* The CW panel (static/addons/cw.js). */
+.cw .cw-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 6px 0 10px; }
+.cw .cw-sec { margin: 10px 0; }
+.cw .cw-sec > b { display: block; margin-bottom: 4px; }
+.cw .cw-warn { color: var(--warn, #d08a2e); }
+.cw .cw-act, .cw .cw-ch-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 3px 0; }
+.cw .cw-fade { opacity: 0.6; }
+.cw .cw-f { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 6.5em; }
+.cw .cw-meta { color: var(--dim, #8a8f98); font-size: 0.9em; }
+.cw .cw-ch { border-top: 1px solid var(--line, rgba(128, 128, 128, 0.25)); padding: 6px 0; }
+.cw .cw-text { font-family: ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; line-height: 1.35; }
+.cw .cw-cqtag { color: var(--accent, #d9a441); }
+.cw .cw-call { font: inherit; font-family: ui-monospace, Menlo, monospace; background: none; border: 1px solid var(--line, rgba(128, 128, 128, 0.35));
+  border-radius: 4px; padding: 0 5px; color: inherit; cursor: pointer; }
+.cw .cw-log { border-top: 1px dashed var(--line, rgba(128, 128, 128, 0.25)); padding: 5px 0; }
