@@ -79,5 +79,20 @@ check("  a live thread is never the one dropped", 999 in {t.ch for t in q.thread
 q.clear()
 check("clear: nothing kept", (q.snapshot(), q.live()), ([], []))
 
+# tidy: finished words rewritten (the add-on passes cw_heard.split_text), the
+# word still arriving left alone, and each update carries the whole over.
+import cw_heard  # noqa: E402
+q = cw_received.Received(tidy=cw_heard.split_text)
+u1 = q.add(1, 7_057_000, 930, "CQTESTK7", now=1)
+check("tidy: the word still arriving is left alone", (u1["over"], u1["text"]), ("CQTESTK7", "CQTESTK7"))
+u2 = q.add(1, 7_057_000, 930, "GM TESTED7W 5NN", now=2)
+check("  finished words split, the update carries the whole over",
+      (u2["over"], u2["text"]), ("CQ TEST K7GM TEST ED7W 5NN", "GM TESTED7W 5NN"))
+u3 = q.add(1, 7_057_000, 930, "5 ", now=3)
+check("  a word finished across two adds is split once whole (5NN + 5)",
+      (u3["over"], q.snapshot()[0]["overs"][-1]["text"]),
+      ("CQ TEST K7GM TEST ED7W 5NN 5 ", "CQ TEST K7GM TEST ED7W 5NN 5 "))
+check("no tidy: text as decoded", cw_received.Received().add(1, None, 700, "CQTEST K7GM", now=1)["over"], "CQTEST K7GM")
+
 print(f"\n{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

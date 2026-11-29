@@ -236,10 +236,14 @@
   function applyRx(ups) {
     for (const u of ups || []) {
       const t = thread(u.id);
-      const { n, at, text: said, ...facts } = u;
+      // over: the whole over as the station has it (its finished words can be
+      // tidied behind the end, CQTESTK7GM -> CQ TEST K7GM); said: just what's new.
+      const { n, at, text: said, over, ...facts } = u;
       Object.assign(t, facts);
-      if (n === t.overs.length && t.overs.length) t.overs[t.overs.length - 1].text += said;
-      else { t.overs.push({ at, text: said }); if (t.overs.length > 40) t.overs.splice(0, t.overs.length - 40); }
+      if (n === t.overs.length && t.overs.length) {
+        const o = t.overs[t.overs.length - 1];
+        o.text = typeof over === "string" ? over : o.text + said;
+      } else { t.overs.push({ at, text: typeof over === "string" ? over : said }); if (t.overs.length > 40) t.overs.splice(0, t.overs.length - 40); }
     }
   }
 

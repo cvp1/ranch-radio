@@ -9,14 +9,18 @@ MATCH_HZ of a thread nobody else is feeding carries on that thread as a new
 over; a thread stays (quiet) after its signal stops, until it is the oldest
 of more than MAX_THREADS or cleared.
 
-    r = Received()
-    up = r.add(ch_id, rf, hz, text, wpm, snr_db, now)   # -> the thread's update for the pages
+    r = Received(tidy=cw_heard.split_text)               # tidy: optional, for finished words
+    up = r.add(ch_id, rf, hz, text, wpm, snr_db, now)   # -> the thread's update for the pages (over: its whole text)
     r.end(ch_id)                                         # that channel is gone
     r.forget_channels()                                  # a new skimmer: its ids start over
     r.snapshot()                                         # every thread, by frequency
 
 rf is the radio frequency (None while the dial is unknown; then hz, the
-audio pitch, is matched instead)."""
+audio pitch, is matched instead). tidy, if given, rewrites an over's
+finished words (all but the one still arriving) each time text is added;
+it must leave tidied text as it is (the add-on passes cw_heard.split_text:
+contest code run together, CQTESTK7GM, split into its words). So an over's
+text can change behind its end, and each update carries the whole over."""
 
 MATCH_HZ = 60          # a new channel this close to a thread carries it on
 MAX_THREADS = 30       # frequencies kept; the longest quiet goes first
@@ -42,7 +46,8 @@ class Thread:
 
 
 class Received:
-    def __init__(self):
+    def __init__(self, tidy=None):
+        self.tidy = tidy
         self.threads = {}                   # id -> Thread
         self._by_ch = {}                    # live channel id -> thread id
         self._next = 1
@@ -82,7 +87,7 @@ class Received:
             del t.overs[:-MAX_OVERS]
             text = text.lstrip(" ")
         o = t.overs[-1]
-        o["text"] = (o["text"] + text)[-OVER_MAX:]
+        o["text"] = self._tidied((o["text"] + text)[-OVER_MAX:])
         if rf is not None:
             t.rf = rf if t.rf is None else round(t.rf + 0.3 * (rf - t.rf), 1)
         t.hz, t.last = hz, now
@@ -92,8 +97,15 @@ class Received:
             t.snr_db = snr_db
         up = t.view()
         del up["overs"]
-        up.update(n=len(t.overs), at=o["at"], text=text)
+        up.update(n=len(t.overs), at=o["at"], text=text, over=o["text"])
         return up
+
+    def _tidied(self, s):
+        """s with its finished words (up to the last space) through tidy."""
+        i = s.rfind(" ")
+        if self.tidy is None or i <= 0:
+            return s
+        return self.tidy(s[:i]) + s[i:]
 
     def end(self, ch_id):
         tid = self._by_ch.pop(ch_id, None)

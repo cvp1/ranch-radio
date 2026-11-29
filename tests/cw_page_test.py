@@ -215,6 +215,15 @@ try:
                                              "received": [{**up, "ch": 5, "n": 2, "at": 1060, "text": " K"}]}) + ")")
     check("  more of that over extends its line",
           b.js("[...document.querySelectorAll('#j .cw-ch .cw-said')].pop().textContent"), "N5QQ DE N9ABC K")
+    # The station tidies finished words (CQTESTK7GM -> CQ TEST K7GM): the line
+    # shows its whole over, not the raw piece appended.
+    setup("__impl.cw.event(" + json.dumps({"event": "text", "text": {"5": " CQTESTK7GM "}, "channels": [back],
+                                             "received": [{**up, "ch": 5, "n": 2, "at": 1060, "text": " CQTESTK7GM ",
+                                                           "over": "N5QQ DE N9ABC K CQ TEST K7GM "}]}) + ")")
+    check("  the station's tidied over replaces the line",
+          b.js("[...document.querySelectorAll('#j .cw-ch .cw-said')].pop().textContent"), "N5QQ DE N9ABC K CQ TEST K7GM ")
+    check("  and stays one line on the same card", (b.js("document.querySelectorAll('#j .cw-ch .cw-over').length"),
+                                                    b.js(f"({Q})('.cw-ch').__mark")), (2, 1))
     setup("__impl.cw.event(" + json.dumps({"event": "received", "received": [thr(CH)]}) + ")")
 
     # --- the status card: frequency, mode, ready to send

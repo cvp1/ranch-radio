@@ -126,7 +126,7 @@ class Cw(Addon):
         self.scope_error = None
         self.listening = False
         self.log = []                  # finished channels, newest first
-        self.received = cw_received.Received()   # what each frequency has said, over by over
+        self.received = cw_received.Received(tidy=cw_heard.split_text)   # what each frequency has said, over by over
         self._dirty_rx = []            # thread updates not yet sent to the pages
         self._new_skimmer()
         self.activity = self._activity_mod.Activity(segments=self.segments)
@@ -352,7 +352,7 @@ class Cw(Addon):
             if ch is None or not ch.ever_credible:
                 return
             hz, wpm, text = ch.hz, (ch.wpm if ch.locked else None), ch.text
-        text = text.strip()
+        text = self._heard.split_text(text.strip())
         if len(text.replace(" ", "")) < MIN_TEXT:
             return
         dial = meta.get("dial") or self._dial or (None, None)
