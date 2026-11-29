@@ -518,6 +518,13 @@ textarea.wl-intake-text { width: 100%; box-sizing: border-box; resize: vertical;
 .wl-cols3 .wl-stations { padding-left: 14px; border-left: 1px solid var(--line); }
 .wl-sec { font: 600 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
 .wl-sec-listen { margin-top: 10px; }
+/* The VARA HF modem switch (winlink.js renderVara): the plan, then its progress */
+.wl-vara { display: flex; flex-direction: column; gap: 6px; }
+.wl-vara-plan, .wl-vara-status { font-size: 12px; line-height: 1.4; }
+.wl-vara-steps, .wl-vara-pat { margin: 4px 0; padding-left: 18px; }
+.wl-vara-why.warn, .wl-vara-status.warn .wl-vara-head { color: var(--warm); }
+.wl-vara-status.ok .wl-vara-head { color: var(--accent); }
+.wl-vara-recipe, .wl-vara-status pre { white-space: pre-wrap; word-break: break-all; font: 11px var(--mono); margin: 4px 0; }
 .wl-session #wl-via, .wl-session .wl-url, .wl-session select { width: 100%; box-sizing: border-box; flex: none; }
 .wl-session .seg { align-self: flex-start; }
 .wl-peer { display: flex; flex-direction: column; gap: 6px; }

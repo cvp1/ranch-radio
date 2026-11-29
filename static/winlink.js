@@ -1297,6 +1297,7 @@ const winlink = (() => {
     renderSession();
     if (mode === "peer") viaChanged(false);   // the modems may have changed
     if (!off) loadBox(box);
+    varaAsk();                         // the modem switch's state, from disk (after a station restart too)
   }
 
   // {"t": "addon", "addon": "winlink", "on", "error", "snapshot"}: switched on or off
@@ -1397,6 +1398,106 @@ const winlink = (() => {
   fillBands();
   renderActions();
 
+  // ---------- the VARA HF modem: xara <-> Mercury HF (ranch_radio/vara_switch.py)
+  // Picking the other modem asks the station for a plan (its steps, Pat's two
+  // edits, anything busy right now); Switch sends that plan's id and nothing
+  // else. The switch runs outside the station (it restarts it), so progress
+  // is read back from disk: asked on every hello (a reconnect after the
+  // restart repaints the same) and every 2 s while it runs.
+  let vara = null, varaPlan = null, varaTimer = null, varaErr = "";
+  const VARA_POLL_MS = 2000;
+  const VARA_NAME = { xara: "VARA HF (xara)", mercury: "Mercury HF" };
+  const varaBox = () => $("#wl-vara");
+  function varaAsk() { if (varaBox()) send({ t: "vara_switch", do: "status" }); }
+  const varaRunning = () => ["queued", "running"].includes(vara?.status?.state);
+
+  function varaPick(to) {
+    varaErr = "";
+    varaPlan = { to, asking: true };
+    renderVara();
+    send({ t: "vara_switch", do: "plan", to });
+  }
+
+  function renderVara() {
+    const box = varaBox();
+    if (!box) return;
+    const on = !!vara?.available;
+    box.hidden = $("#wl-sec-vara").hidden = !on;
+    clearTimeout(varaTimer);
+    if (!on) return;
+    const pend = vara.pending?.to || null;
+    const seg = $("#wl-vara-seg");
+    seg.innerHTML = "";
+    for (const o of vara.options || []) {
+      const b = document.createElement("button");
+      const cur = o.v === vara.current;
+      b.className = "chip" + (cur ? " on" : "");
+      b.dataset.v = o.v;
+      b.textContent = o.label + (cur && pend === o.v ? " · finish" : "");
+      b.disabled = varaRunning() || (cur && pend !== o.v);
+      b.onclick = () => varaPick(o.v);
+      seg.append(b);
+    }
+    const plan = $("#wl-vara-plan");
+    plan.hidden = !varaPlan;
+    if (varaPlan) {
+      const p = varaPlan, why = $("#wl-vara-why");
+      const name = VARA_NAME[p.to] || p.to;
+      why.className = "wl-vara-why" + (p.refusal || p.blockers?.length || varaErr ? " warn" : "");
+      why.textContent = p.asking ? `Planning the switch to ${name}…`
+        : varaErr || (p.refusal ? `Can't switch: ${p.refusal}`
+          : p.blockers?.length ? `Not now: ${p.blockers.join("; ")}`
+            : `${p.finish ? "Finish the switch to" : "Switch to"} ${name}: these steps, stopping at the first that fails.`);
+      $("#wl-vara-steps").innerHTML = (p.steps || []).map((s) => `<li>${esc(s)}</li>`).join("");
+      const pat = p.pat || [];
+      $("#wl-vara-pat").innerHTML = !p.steps?.length ? "" : pat.length
+        ? pat.map((e) => `<li>Pat's config: ${esc(e.key)} ${esc(JSON.stringify(e.from))} → ${esc(JSON.stringify(e.to))}</li>`).join("") +
+          `<li>(a dated copy of ${esc(p.pat_path || "Pat's config")} is kept beside it first)</li>`
+        : `<li>Pat's config already fits ${esc(name)}: no change</li>`;
+      const rec = $("#wl-vara-recipe");
+      rec.hidden = !p.recipe;
+      rec.textContent = p.recipe || "";
+      const go = $("#wl-vara-go");
+      go.hidden = !p.id;
+      go.disabled = false;
+      go.textContent = `${p.finish ? "Finish" : "Switch to"} ${name}`;
+    }
+    const st = vara.status, el = $("#wl-vara-status");
+    const lines = (st?.lines || []).slice(-8);
+    let head = "";
+    if (st && varaRunning()) head = `Switching to ${VARA_NAME[st.to] || st.to}…` + (st.state === "queued" ? " (starting the switch agent)" : "");
+    else if (vara.bell) head = vara.bell.msg;
+    else if (pend) head = `VARA HF sessions are refused until the switch to ${VARA_NAME[pend] || pend} finishes (ARDOP still works)`;
+    else if (vara.fenced) head = "A VARA HF modem switch holds the radio (nothing arms, keys or tunes)";
+    el.hidden = !head;
+    el.className = "wl-vara-status" + (vara.bell?.level === "warn" || (pend && !varaRunning()) ? " warn" : vara.bell && !varaRunning() ? " ok" : "");
+    el.innerHTML = head ? `<div class="wl-vara-head">${esc(head)}</div>` +
+      (lines.length && (varaRunning() || vara.bell?.level === "warn") ? `<pre>${esc(lines.join("\n"))}</pre>` : "") : "";
+    if (varaRunning() || vara.fenced) varaTimer = setTimeout(varaAsk, VARA_POLL_MS);
+  }
+
+  // {"t": "vara_switch", "do", "view" | "plan" | "status" | "error"} from the station
+  function varaEvent(m) {
+    if (m.do === "status" && m.view) vara = m.view;
+    if (m.do === "plan") varaPlan = m.plan || (varaPlan && { ...varaPlan, asking: false });
+    if (m.do === "apply") {
+      if (m.status) { vara = { ...(vara || {}), status: m.status, bell: null }; varaPlan = null; }
+      varaAsk();
+    }
+    if (m.do !== "status") varaErr = m.error ? String(m.error) : "";
+    if (m.error && !varaPlan && m.do !== "status") toast(`VARA HF modem: ${m.error}`, "warn");
+    if (m.error && varaPlan) varaPlan.asking = false;
+    renderVara();
+  }
+  if (varaBox()) {
+    $("#wl-vara-cancel").onclick = () => { varaPlan = null; varaErr = ""; renderVara(); };
+    $("#wl-vara-go").onclick = () => {
+      if (!varaPlan?.id) return;
+      $("#wl-vara-go").disabled = true;
+      send({ t: "vara_switch", do: "apply", id: varaPlan.id });
+    };
+  }
+
   // _current and _api are test hooks (tests/winlink_page_test.py): the open
   // message, and what an API call would show the operator.
   const _current = () => (current ? { box: current.box, mid: current.mid } : null);
@@ -1419,5 +1520,5 @@ const winlink = (() => {
       return null;
     }
   }
-  return { hello, event, power, setVias, ownRadio, setPacket, summary, counts, _current, _api };
+  return { hello, event, power, setVias, ownRadio, setPacket, summary, counts, vara: varaEvent, _current, _api };
 })();

@@ -1705,6 +1705,8 @@ const station = (() => {
         addons.event(m);
         spotsTake(m.addon, m);
         if ("on" in m) modules.addonChanged();
+      } else if (m.t === "vara_switch") {
+        winlink.vara(m);                  // the Winlink page's VARA HF modem switch
       } else if (m.t === "logsync_settings") {
         addons.event({ ...m, t: "addon", addon: "logbook", settings: true });   // the Logbook tab's Settings
       } else if (m.t === "modules" || m.t === "module_plan" || m.t === "module_applied") {
