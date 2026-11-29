@@ -1,0 +1,3 @@
+### Added
+
+- VARA Chat (Mac, with the `vara` module): a chat mode that takes xara from Pat and talks keyboard-to-keyboard with one station over VARA HF. While it is on, Winlink's VARA HF connects and HF listen windows are refused, and turning it off gives VARA HF back to Pat. Chat transmits only through the radio's VARA lane, armed like a Winlink session (STOP TX, codec level, xara's station ID at the end) for a call, a listen window (up to 30 minutes) or a session (15 minutes by default; ended after 10 minutes with nothing typed), and only on the HF data sub-bands of your license class. This release has the mode switch and status; the chat screen follows.
