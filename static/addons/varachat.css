@@ -8,3 +8,8 @@
 .varachat .vc-rx .vc-who { color: var(--ok, #3a3); }
 .varachat .vc-row { display: flex; gap: 0.4em; flex-wrap: wrap; align-items: center; margin: 0.3em 0; }
 .varachat .vc-row input[type=text] { flex: 1; min-width: 8em; }
+.varachat .vc-ts { opacity: 0.55; font-size: 0.85em; }
+.varachat .vc-tx-on { color: #fff; background: var(--bad, #c33); border-radius: 3px; padding: 0 0.3em; }
+.varachat .vc-sep { opacity: 0.6; }
+.varachat .vc-hint { font-size: 0.85em; }
+.varachat .vc-call { width: 8em; flex: 0 0 auto !important; text-transform: uppercase; }
