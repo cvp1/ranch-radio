@@ -1114,7 +1114,7 @@ def r4_rename_race():
         src.write_bytes(theirs)
         os.rename(src, path)
     p = patcfg(d / "pat.json")
-    pat_edit._after_capture = editor_renames
+    pat_edit._before_replace = editor_renames
     try:
         try:
             pat_edit.apply(p, "mercury", 8340, d / "home", 4533, log=lambda s: None)
@@ -1122,14 +1122,14 @@ def r4_rename_race():
         except pat_edit.PatEditError as e:
             why = str(e)
     finally:
-        pat_edit._after_capture = None
+        pat_edit._before_replace = None
     check("r4-2 an editor's rename after the capture, at our write -> their bytes survive, conflict reported",
           (bool(why and "their version stays" in why), Path(p).read_bytes()), (True, theirs))
     p2 = patcfg(d / "pat2.json")
 
     def torn_then_rename(path, text, mode, **kw):
         Path(path).write_text(text[:20])
-        pat_edit._after_capture = editor_renames      # the editor saves while we restore
+        pat_edit._before_replace = editor_renames     # the editor saves while we restore
     try:
         try:
             pat_edit.apply(p2, "mercury", 8340, d / "home2", 4533, log=lambda s: None, writer=torn_then_rename)
@@ -1137,7 +1137,7 @@ def r4_rename_race():
         except pat_edit.PatEditError as e:
             why = str(e)
     finally:
-        pat_edit._after_capture = None
+        pat_edit._before_replace = None
     check("r4-2 an editor's rename after the capture, at our restore -> their bytes survive, conflict reported",
           (bool(why and "their version stays" in why), Path(p2).read_bytes()), (True, theirs))
     _ = shutil
@@ -1205,6 +1205,110 @@ section("r4 rename race", r4_rename_race)
 section("r4 update never used", r4_update_never_used)
 section("r4 ready target", r4_ready_target)
 section("r4 untagged marker", r4_untagged_marker)
+
+
+# ---------------------------------------------------------------- round 5 (panel on 0a1db41)
+
+def r5_real_swap():
+    import sys as _sys
+    d = tmpdir()
+    a, b = d / "a", d / "b"
+    a.write_bytes(b"A")
+    b.write_bytes(b"B")
+    ok = pat_edit._swap_syscall(str(a), str(b))
+    if _sys.platform == "darwin" or ok:
+        check("r5 a real atomic swap on a scratch file (renamex_np / renameat2)", (ok, a.read_bytes(), b.read_bytes()),
+              (True, b"B", b"A"))
+    else:
+        print("skip r5 real swap: this filesystem has no atomic exchange (the fallback is tested below)")
+
+
+def r5_death_at_publish():
+    class Died(BaseException):
+        pass
+    for seam, want in (("_before_replace", "old"), ("_after_swap", "new")):
+        d = tmpdir()
+        p = patcfg(d / "pat.json")
+        old = json.loads(Path(p).read_text())
+
+        def die(path):
+            raise Died()
+        # _after_capture: 0a1db41's seam between its rename-aside and its link (the gap
+        # with no live config); unused now, set so this check fails on that design.
+        seams = [seam] + (["_after_capture"] if seam == "_after_swap" else [])
+        for x in seams:
+            setattr(pat_edit, x, die)
+        try:
+            pat_edit.apply(p, "mercury", 8340, d / "home", 4533, log=lambda s: None)
+        except Died:
+            pass
+        finally:
+            for x in seams:
+                setattr(pat_edit, x, None)
+        try:
+            cfg = json.loads(Path(p).read_bytes())        # a fresh reader, as Pat at a restart
+        except (OSError, ValueError) as e:
+            cfg = f"{type(e).__name__}"
+        got = "old" if cfg == old else "new" if isinstance(cfg, dict) and cfg["varahf"]["addr"] == "localhost:8340" else cfg
+        check(f"r5 the process dies at publish ({seam}) -> a fresh reader opens a complete config ({want})", got, want)
+
+
+def r5_leftover_alias():
+    d = tmpdir()
+    p = patcfg(d / "pat.json")
+    left = Path(f"{p}.{os.getpid()}.rr-tmp")              # a prior crash's temp, at the name 0a1db41 would reuse
+    left.write_bytes(b"left by a crash")
+    said = []
+    pat_edit.apply(p, "mercury", 8340, d / "home", 4533, log=said.append)
+    check("r5 a leftover temp from a crash: never reused or overwritten; the retry edits the live file",
+          (left.read_bytes(), json.loads(Path(p).read_text())["varahf"]["addr"]), (b"left by a crash", "localhost:8340"))
+    check("r5 the backup path is logged before the write (a crash's status names it)",
+          (lambda b, t: bool(b and t and b[0] < t[0]))(
+              [i for i, x in enumerate(said) if x.startswith("Pat's config: backup")],
+              [i for i, x in enumerate(said) if x.startswith("Pat's config: temp file")]), True)
+
+
+def r5_fallback():
+    d = tmpdir()
+    real = pat_edit._swap
+    pat_edit._swap = lambda a, b: False                   # no renamex_np / renameat2 here
+    try:
+        p = patcfg(d / "pat.json")
+        pat_edit.apply(p, "mercury", 8340, d / "home", 4533, log=lambda s: None)
+        ok = json.loads(Path(p).read_text())["varahf"]["addr"]
+        p2 = patcfg(d / "pat2.json")
+        theirs = b'{"operator": "saved"}'
+        pat_edit._before_replace = lambda path: Path(path).write_bytes(theirs)
+        try:
+            pat_edit.apply(p2, "mercury", 8340, d / "home2", 4533, log=lambda s: None)
+            why = None
+        except pat_edit.PatEditError as e:
+            why = str(e)
+    finally:
+        pat_edit._swap, pat_edit._before_replace = real, None
+    check("r5 fallback (no atomic swap): the edit lands; a save before its final compare stays live, conflict said",
+          (ok, bool(why and "their version stays" in why), Path(p2).read_bytes()), ("localhost:8340", True, theirs))
+
+
+def r5_lost_names_files():
+    d = tmpdir()
+    home, h, hp, ops, P, st, kicks = queued(d)
+    s0 = vara_switch.read_status(home)
+    s0.update(state="running", pid=os.getpid(), started=time.time(),
+              lines=["Pat's config: backup /Users/you/pat.json.2026-11-29.bak (written and checked); now writing x",
+                     "Pat's config: temp file /Users/you/pat.json.rr-edit-abc.tmp"])
+    vara_switch._write_json(home / vara_switch.STATUS, s0)
+    v = vara_switch.view(hp, home)
+    msg = v["bell"]["msg"]
+    check("r5 a job that died mid-edit: the lost status names the dated backup and the leftover temp file",
+          (v["status"]["state"], "pat.json.2026-11-29.bak" in msg, "rr-edit-abc.tmp" in msg), ("lost", True, True))
+
+
+section("r5 real swap", r5_real_swap)
+section("r5 death at publish", r5_death_at_publish)
+section("r5 leftover alias", r5_leftover_alias)
+section("r5 fallback", r5_fallback)
+section("r5 lost names files", r5_lost_names_files)
 _ = (testkit, time)
 print(f"\n{'FAILED' if fails else 'passed'}: {fails} failure(s)")
 sys.exit(1 if fails else 0)

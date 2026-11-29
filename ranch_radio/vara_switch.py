@@ -176,7 +176,10 @@ def _reap_locked(home, now=None):
         st.update(state="expired", ended=now,
                   lost=f"the switch agent {LABEL} did not start within {QUEUED_S} s; nothing was changed")
     elif st.get("state") == "running" and not _worker_alive(home):
-        st.update(state="lost", ended=now, lost="the switch stopped without a last word; its log: " + LOG)
+        files = [x for x in st.get("lines", []) if x.startswith(("Pat's config: backup", "Pat's config: temp file"))]
+        st.update(state="lost", ended=now, lost="the switch stopped without a last word; its log: " + LOG +
+                  ("; " + "; ".join(files) + " (a temp file left there is not the live config; the backup is the version before the switch)"
+                   if files else ""))
     else:
         return st
     st["bell"] = bell(st)

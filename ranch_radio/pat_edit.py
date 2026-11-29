@@ -22,10 +22,12 @@ A symlinked config is resolved and its TARGET is edited (the link stays a
 link); the backup goes beside the target.
 
 The write: a dated copy beside the file first (never overwritten, never
-removed), checked equal; temp + replace with the file's own mode and indent,
-and right before the replace the live file must still be the bytes this
-read (an operator's save in between wins: nothing is written, the would-be
-file is kept as <backup>.unapplied). Then a re-read: it must parse to
+removed), checked equal and logged before anything else; then a fresh
+exclusive temp file with the file's own mode and indent, ATOMICALLY SWAPPED
+with the live one (the live path is never absent: see _write), and what the
+swap displaced must be the bytes this read (an operator's save in between
+wins: swapped back, nothing is written, the would-be file is kept as
+<backup>.unapplied). Then a re-read: it must parse to
 exactly what was meant AND pass vara_refusal; otherwise the original is put
 back (unless someone else wrote meanwhile: then it is left, and said).
 Stdlib only.
@@ -231,65 +233,129 @@ def backup_path(path, today=None):
     return b
 
 
-_before_replace = None          # test seams (tests/vara_switch_test.py): right before the replace,
-_after_capture = None           # and between capturing the old file and putting ours in
+_before_replace = None          # test seams (tests/vara_switch_test.py): between the last compare and the swap,
+_after_swap = None              # and right after it (a process dying there)
 
 
-def _write(path, data, mode, expect=None, aside=None):
-    """temp + replace, with the file's own mode (it holds a password). expect:
-    the bytes the live file must still be right before the replace; else the
-    temp file is moved to aside (kept) and Conflict is raised. The version
-    the replace displaces is held by a second link made just before it: if
-    that is not expect (a save that landed after the compare), it is put
-    back and Conflict is raised; nothing anyone wrote is lost."""
-    tmp = f"{path}.{os.getpid()}.rr-tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+def _libc():
+    import ctypes
+    import ctypes.util
+    return ctypes.CDLL(ctypes.util.find_library("c") or None, use_errno=True)
+
+
+def _swap_syscall(a, b):
+    """Atomically exchange the names a and b (both must exist): True when
+    done, False when this OS or filesystem can't (then the caller falls
+    back). macOS renamex_np(RENAME_SWAP); Linux renameat2(RENAME_EXCHANGE)."""
+    import ctypes
+    import errno
+    import sys
+    try:
+        libc = _libc()
+        if sys.platform == "darwin":
+            fn = libc.renamex_np
+            fn.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+            rc = fn(os.fsencode(a), os.fsencode(b), 0x2)                    # RENAME_SWAP
+        elif sys.platform.startswith("linux"):
+            fn = libc.renameat2
+            fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+            rc = fn(-100, os.fsencode(a), -100, os.fsencode(b), 0x2)         # AT_FDCWD, RENAME_EXCHANGE
+        else:
+            return False
+    except (AttributeError, OSError):
+        return False                                    # no such call in this libc
+    if rc == 0:
+        return True
+    e = ctypes.get_errno()
+    if e in (errno.ENOTSUP, errno.EINVAL, errno.ENOSYS, getattr(errno, "EOPNOTSUPP", errno.ENOTSUP)):
+        return False
+    raise OSError(e, os.strerror(e), a)
+
+
+_swap = _swap_syscall           # a test forces the fallback by replacing this
+
+
+def _temp(path, kind, mode):
+    """A fresh file beside path, created exclusively under a random name
+    (never a pid-reused name opened with O_TRUNC: a leftover from a crash
+    is never reused or overwritten). Returns (fd, name)."""
+    import tempfile
+    p = Path(path)
+    fd, name = tempfile.mkstemp(dir=str(p.parent), prefix=f"{p.name}.rr-{kind}-", suffix=".tmp")
+    os.fchmod(fd, mode)
+    return fd, name
+
+
+def _keep(src, want):
+    """Give src a kept name: want, or want-2, -3 ... (never one that exists)."""
+    n, dest = 1, want
+    while True:
+        try:
+            os.link(src, dest)
+            break
+        except FileExistsError:
+            n += 1
+            dest = f"{want}-{n}"
+    os.unlink(src)                     # the temp name; the bytes live on at dest
+    return dest
+
+
+def _write(path, data, mode, expect=None, aside=None, note=None):
+    """Publish data at path with the file's own mode (it holds a password).
+
+    The live path is never absent: Pat v1.0 writes its defaults over a
+    missing config at start or SIGHUP. With expect (the bytes we compared):
+    after a last compare, the new file is ATOMICALLY SWAPPED with the live
+    one, so the temp name then holds exactly what was displaced. If that is
+    not expect (a save that landed after the compare), it is swapped back:
+    the operator's bytes are live again, ours are kept aside, and Conflict
+    is raised. A process that dies at any point leaves a complete config at
+    path, old or new.
+
+    Where the swap can't be had (no renamex_np / renameat2, or the
+    filesystem refuses): a final compare, then os.replace. The race left is
+    a save landing between that compare and the replace, microseconds wide;
+    it would be lost (said here because it can't be closed without the swap)."""
+    fd, tmp = _temp(path, "edit", mode)
+    if note:
+        note(f"Pat's config: temp file {tmp}")
     with os.fdopen(fd, "wb") as f:
         f.write(data if isinstance(data, bytes) else data.encode())
         f.flush()
         os.fsync(f.fileno())
-    os.chmod(tmp, mode)
-    if expect is not None:
+    kept_name = aside or f"{path}.unapplied"
+
+    def live():
         try:
-            now = Path(path).read_bytes()
+            return Path(path).read_bytes()
         except OSError:
-            now = None
-        if now != expect:
-            kept = aside or f"{tmp}.unapplied"
-            os.replace(tmp, kept)
-            raise Conflict(f"Pat's config {path} changed while it was being edited; nothing was written "
-                           f"(the edit is kept in {kept})")
+            return None
+    if expect is not None and live() != expect:
+        kept = _keep(tmp, kept_name)
+        raise Conflict(f"Pat's config {path} changed while it was being edited; nothing was written "
+                       f"(the edit is kept in {kept})")
     if _before_replace:
         _before_replace(path)
     if expect is None:
         os.replace(tmp, path)
         return
-    # The capture IS the replace's first half: rename takes whatever is at
-    # path now (no window for it to change after we look), and link puts ours
-    # in only if nothing new appeared there (link never overwrites).
-    kept = aside or f"{tmp}.unapplied"
-    held = f"{tmp}.displaced"
-    os.rename(path, held)
-    if _after_capture:
-        _after_capture(path)
-    if Path(held).read_bytes() != expect:           # saved after our compare: theirs goes back
-        os.rename(tmp, kept)
-        try:
-            os.link(held, path)
-            os.unlink(held)             # our second name for their file, now back at path
-            where = "their version was put back"
-        except FileExistsError:
-            where = f"a newer save is in place; the one before it is kept in {held}"
-        raise Conflict(f"Pat's config {path} was saved by someone else during the edit; {where}; nothing was "
-                       f"written (the edit is kept in {kept})")
-    try:
-        os.link(tmp, path)
-    except FileExistsError:                         # an editor's rename landed after our capture: it stays
-        os.rename(tmp, kept)
-        raise Conflict(f"Pat's config {path} was saved by someone else during the edit; their version stays, "
-                       f"nothing was written (the edit is kept in {kept}; the version before it in {held})") from None
-    os.unlink(tmp)                      # our second name for what is now path
-    os.unlink(held)                     # the version we compared: the dated backup holds the same bytes
+    if not _swap(tmp, path):
+        # Fallback (see the docstring): one more compare, then the replace.
+        if live() != expect:
+            kept = _keep(tmp, kept_name)
+            raise Conflict(f"Pat's config {path} was saved by someone else during the edit; their version stays "
+                           f"live, nothing was written (the edit is kept in {kept})")
+        os.replace(tmp, path)
+        return
+    if _after_swap:
+        _after_swap(path)
+    if Path(tmp).read_bytes() != expect:            # what we displaced is not what we compared
+        if not _swap(tmp, path):
+            raise OSError("the swap back failed")
+        kept = _keep(tmp, kept_name)
+        raise Conflict(f"Pat's config {path} was saved by someone else during the edit; their version stays "
+                       f"live, nothing was written (the edit is kept in {kept})")
+    os.unlink(tmp)          # the displaced file: the bytes we compared, which the dated backup holds
 
 
 def _set_marker(home, mark):
@@ -346,7 +412,8 @@ def apply(path, to, port, home, lane, log=print, today=None, writer=None, expect
     try:
         if target(given) != path:
             raise PatEditError(f"Pat's config {given} was re-pointed during the edit; nothing was written")
-        (writer or _write)(path, text, mode, expect=raw, aside=f"{bak}.unapplied")
+        log(f"Pat's config: backup {bak} (written and checked); now writing {path}")
+        (writer or _write)(path, text, mode, expect=raw, aside=f"{bak}.unapplied", note=log)
     except PatEditError:
         undo_marker()
         raise
@@ -373,7 +440,7 @@ def apply(path, to, port, home, lane, log=print, today=None, writer=None, expect
             raise PatEditError(f"Pat's config {path}: {why}, and someone else has written it since; left as it "
                                f"is (the original is in {bak})")
         try:
-            _write(path, raw, mode, expect=now, aside=f"{bak}.unrestored")
+            _write(path, raw, mode, expect=now, aside=f"{bak}.unrestored", note=log)
             restored = Path(path).read_bytes() == raw
         except Conflict as e:
             raise PatEditError(f"Pat's config {path}: {why}; someone else saved it meanwhile, so their version "
