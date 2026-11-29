@@ -1,5 +1,6 @@
-"""winlink.check_url's band gate: HF for every radio transport, VHF/UHF for
-packet only. Pure; no servers. Run: python3 tests/winlink_bands_test.py"""
+"""winlink.check_url's band gate: HF for every radio transport (ARDOP and VARA
+HF: the General-class data sub-bands), VHF/UHF for packet only. Pure; no
+servers. Run: python3 tests/winlink_bands_test.py"""
 import os
 import sys
 
@@ -32,6 +33,23 @@ check("packet off-band (150.000, business): refused", refused("ax25:///W7XXX-10?
 check("packet off-band (462.5625, GMRS): refused", refused("ax25:///W7XXX-10?freq=462562.5"), True)
 check("ARDOP on 2 m: refused (HF rigs only)", refused("ardop:///W7XXX?freq=145010"), True)
 check("packet with no freq: allowed", refused("ax25:///N7RCC-10"), False)
+
+# HF ARDOP / VARA HF: freq= is the dial, the signal is centred 1.5 kHz above it,
+# and all of it (+-1.5 kHz) must sit in a data sub-band at General privileges.
+check("VARA HF on 20 m data (14105 dial): allowed", refused("varahf:///N9ABC?freq=14105"), False)
+check("VARA HF on 20 m phone (14200): refused", refused("varahf:///N9ABC?freq=14200"), True)
+check("ARDOP on 40 m phone (7200): refused", refused("ardop:///N9ABC?freq=7200"), True)
+check("ARDOP below General 80 m data (3523): refused", refused("ardop:///N9ABC?freq=3523"), True)
+check("VARA HF 80 m, top edge 3597 (to 3600): allowed", refused("varahf:///N9ABC?freq=3597"), False)
+check("VARA HF 80 m, over the edge 3598: refused", refused("varahf:///N9ABC?freq=3598"), True)
+check("VARA HF 17 m 18106 (to 18109): allowed", refused("varahf:///N9ABC?freq=18106"), False)
+check("VARA HF 17 m 18108 (into phone): refused", refused("varahf:///N9ABC?freq=18108"), True)
+check("VARA HF 12 m 24928 (into phone): refused", refused("varahf:///N9ABC?freq=24928"), True)
+check("ARDOP on 60 m (channelised): refused", refused("ardop:///N9ABC?freq=5357"), True)
+check("ARDOP on 30 m (10145): allowed", refused("ardop:///N9ABC?freq=10145"), False)
+check("VARA HF with no freq: allowed (Pat keeps the dial)", refused("varahf:///N9ABC"), False)
+check("the refusal names the sub-band rule",
+      "data sub-bands" in (check_url("varahf:///N9ABC?freq=14200", band_of) or ""), True)
 
 check("without_freq: drops freq only",
       without_freq("ardop:///N0DAJ?bw=2000MAX&freq=3588.5"), "ardop:///N0DAJ?bw=2000MAX")
