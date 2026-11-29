@@ -7,16 +7,31 @@ holds the Winlink password):
   varahf.addr     localhost:<the backend's control port>
   service_codes   MERCURY added when the target is Mercury HF (Mercury RMS
                   channels carry it); PUBLIC and the rest stay. Going back to
-                  xara removes MERCURY only when this tool added it (a marker
-                  file records that), so a code the operator set stays.
+                  xara removes MERCURY only when this tool added it: a marker
+                  file says so, written BEFORE Pat's file is replaced, so a
+                  run that dies between the two still owns what it added.
+
+Refused, with nothing written: a config that can't be read, is not an
+object, has a duplicate key anywhere, or has two spellings of a field Pat
+reads case-blind ("addr" and "Addr": Go's decoder takes the last, so an edit
+of the first would verify and not take effect); a varahf block or
+service_codes of an unexpected shape; and a proposed config that the real
+vara_refusal would still refuse (another field to fix by hand first).
+
+A symlinked config is resolved and its TARGET is edited (the link stays a
+link); the backup goes beside the target.
 
 The write: a dated copy beside the file first (never overwritten, never
-removed), then temp + replace with the file's own mode and indent, then a
-re-read: the file must parse to exactly what was meant (an ack is not
-adoption). A re-read that differs puts the backup back and refuses. A config
-that can't be read, or has an unexpected shape, changes nothing. Stdlib only.
+removed), checked equal; temp + replace with the file's own mode and indent,
+and right before the replace the live file must still be the bytes this
+read (an operator's save in between wins: nothing is written, the would-be
+file is kept as <backup>.unapplied). Then a re-read: it must parse to
+exactly what was meant AND pass vara_refusal; otherwise the original is put
+back (unless someone else wrote meanwhile: then it is left, and said).
+Stdlib only.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -25,18 +40,54 @@ from datetime import date
 from pathlib import Path
 
 MARKER = ".local/state/radio-remote/pat-mercury-code.json"   # {"added", "created", "path"}
+# Fields Pat matches case-blind that this tool or vara_refusal reads.
+TOP_FIELDS = ("varahf", "service_codes", "hamlib_rigs", "listen", "schedule", "ax25", "agwpe", "locator")
+VARA_FIELDS = ("addr", "rig", "ptt_ctrl")
 
 
 class PatEditError(Exception):
     """Why Pat's config was not (or must not be) changed."""
 
 
+class Conflict(PatEditError):
+    """Someone else wrote Pat's config while it was being edited."""
+
+
+class _Duplicate(Exception):
+    pass
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def _no_dupes(pairs):
+    seen = set()
+    for k, _ in pairs:
+        if k in seen:
+            raise _Duplicate(k)
+        seen.add(k)
+    return dict(pairs)
+
+
+def _aliases(d, names, where, path):
+    if not isinstance(d, dict):
+        return
+    for n in names:
+        ks = [k for k in d if isinstance(k, str) and k.lower() == n]
+        if len(ks) > 1:
+            raise PatEditError(f"{where}{n} is spelled more than one way in {path} ({len(ks)} keys; Pat would read "
+                               f"the last): keep one, by hand")
+
+
 def _find(d, name):
-    """The key Go's encoding/json would match for field `name` (exact first,
-    then case-insensitive), or None."""
-    if name in d:
-        return name
+    """The one key Pat would match for field `name` (case-blind), or None."""
     return next((k for k in d if isinstance(k, str) and k.lower() == name), None)
+
+
+def target(path):
+    """The file a write must replace: a symlink's target (the link stays)."""
+    return os.path.realpath(os.path.expanduser(str(path)))
 
 
 def _load(path):
@@ -47,11 +98,21 @@ def _load(path):
     except OSError as e:
         raise PatEditError(f"Pat's config file {path} can't be read ({type(e).__name__})") from None
     try:
-        cfg = json.loads(raw)
+        cfg = json.loads(raw, object_pairs_hook=_no_dupes)
+    except _Duplicate:
+        raise PatEditError(f"Pat's config file {path} has a key twice in one object; keep one, by hand") from None
     except ValueError as e:
         raise PatEditError(f"Pat's config file {path} can't be read ({type(e).__name__})") from None
     if not isinstance(cfg, dict):
         raise PatEditError(f"Pat's config file {path} is not a JSON object")
+    _aliases(cfg, TOP_FIELDS, "", path)
+    vk = _find(cfg, "varahf")
+    if vk is not None:
+        _aliases(cfg[vk], VARA_FIELDS, "varahf.", path)
+    rk = _find(cfg, "hamlib_rigs")
+    if rk is not None and isinstance(cfg[rk], dict):
+        for name, rig in cfg[rk].items():
+            _aliases(rig, ("address",), f"hamlib_rigs.{name}.", path)
     return raw, cfg
 
 
@@ -64,12 +125,26 @@ def _marker(home):
     return d if isinstance(d, dict) else None
 
 
-def edits_for(path, to, port, home):
-    """(raw bytes, the new config, [{"key", "from", "to"}], marker) for backend
-    `to` on control port `port`. Raises PatEditError for a config that can't
-    be read or has a shape this must not guess at; never returns another
+def proposed_refusal(path, cfg, to, port, lane):
+    """Why Pat would still refuse VARA HF on `to` with config cfg (None: it
+    would not): the station's own check (pat_config.vara_refusal), plus
+    MERCURY in service_codes for Mercury HF."""
+    import pat_config
+    f = pat_config.fields_of(cfg)
+    why = pat_config.vara_refusal(path, int(port), lane, fields=f, backend=to)
+    if why is None and to == "mercury":
+        why = pat_config.mercury_service_codes_refusal(f, path)
+    return why
+
+
+def edits_for(path, to, port, home, lane=None):
+    """(raw bytes, the new config, [{"key", "from", "to"}], marker, still)
+    for backend `to` on control port `port`; still: why Pat would refuse
+    even after the edit (not checked when lane is None). Raises
+    PatEditError for a config this must not guess at. Never returns another
     value from the file. An empty list: nothing to change."""
-    raw, cfg = _load(path)
+    path = target(path)
+    raw, _ = _load(path)
     new = json.loads(raw)
     vk = _find(new, "varahf")
     if vk is None or not isinstance(new[vk], dict):
@@ -95,10 +170,10 @@ def edits_for(path, to, port, home):
         new_codes = (["PUBLIC"] if created else list(codes)) + ["MERCURY"]   # unset means PUBLIC to Pat
         new[ck or "service_codes"] = new_codes
         out.append({"key": "service_codes", "from": codes, "to": new_codes})
-        mark = {"added": True, "created": created, "path": str(path)}
+        mark = {"added": True, "created": created, "path": path}
     elif to == "xara" and has:
         m = _marker(home)
-        if m and m.get("added") and m.get("path") == str(path):
+        if m and m.get("added") and m.get("path") == path:
             kept = [c for c in codes if c.upper() != "MERCURY"]
             if m.get("created") and kept == ["PUBLIC"]:
                 del new[ck]                                   # as it was: unset
@@ -107,7 +182,8 @@ def edits_for(path, to, port, home):
                 new[ck] = kept
                 out.append({"key": "service_codes", "from": codes, "to": kept})
             mark = {"added": False}
-    return raw, new, out, mark
+    still = proposed_refusal(path, new, to, port, lane) if lane is not None else None
+    return raw, new, out, mark, still
 
 
 def _indent(raw):
@@ -131,8 +207,10 @@ def backup_path(path, today=None):
     return b
 
 
-def _write(path, data, mode):
-    """temp + replace, with the file's own mode (it holds a password)."""
+def _write(path, data, mode, expect=None, aside=None):
+    """temp + replace, with the file's own mode (it holds a password). expect:
+    the bytes the live file must still be right before the replace; else the
+    temp file is moved to aside (kept) and Conflict is raised."""
     tmp = f"{path}.{os.getpid()}.rr-tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
     with os.fdopen(fd, "wb") as f:
@@ -140,15 +218,42 @@ def _write(path, data, mode):
         f.flush()
         os.fsync(f.fileno())
     os.chmod(tmp, mode)
+    if expect is not None:
+        try:
+            now = Path(path).read_bytes()
+        except OSError:
+            now = None
+        if now != expect:
+            kept = aside or f"{tmp}.unapplied"
+            os.replace(tmp, kept)
+            raise Conflict(f"Pat's config {path} changed while it was being edited; nothing was written "
+                           f"(the edit is kept in {kept})")
     os.replace(tmp, path)
 
 
-def apply(path, to, port, home, log=print, today=None, writer=None):
+def _set_marker(home, mark):
+    mp = Path(home) / MARKER
+    if mark.get("added"):
+        mp.parent.mkdir(parents=True, exist_ok=True)
+        tmp = mp.with_name(mp.name + ".tmp")
+        tmp.write_text(json.dumps(mark))
+        tmp.replace(mp)
+    elif mp.exists():
+        mp.replace(mp.with_name(mp.name + ".done"))       # moved aside, not removed
+
+
+def apply(path, to, port, home, lane, log=print, today=None, writer=None, expect_sha=None):
     """Make Pat's config fit backend `to`; returns the backup path (None when
-    nothing needed changing). Raises PatEditError with nothing changed (an
-    unreadable or odd config, a backup that did not copy), or with the backup
-    put back (a write that did not read back as meant)."""
-    raw, new, out, mark = edits_for(path, to, port, home)
+    nothing needed changing). expect_sha: the bytes the switch was approved
+    on (changed -> refused). Raises PatEditError with nothing changed, or
+    with the original put back (a write that did not read back as meant)."""
+    path = target(path)
+    raw, new, out, mark, still = edits_for(path, to, port, home, lane)
+    if expect_sha is not None and sha(raw) != expect_sha:
+        raise PatEditError(f"Pat's config {path} changed since the switch was approved; nothing was written. "
+                           f"Plan the switch again")
+    if still:
+        raise PatEditError(f"Pat's config would still be refused after the edit ({still}); nothing was written")
     if not out:
         log(f"Pat's config {path} already fits {to} (nothing to change)")
         return None
@@ -163,34 +268,49 @@ def apply(path, to, port, home, log=print, today=None, writer=None):
     if not ok:
         raise PatEditError(f"the backup {bak} does not match Pat's config; Pat's config was not changed")
     text = json.dumps(new, indent=_indent(raw), ensure_ascii=False) + ("\n" if raw.endswith(b"\n") else "")
+    old_mark = _marker(home)
+    adding = bool(mark and mark.get("added"))
+    if adding:
+        _set_marker(home, mark)          # intent first: a run that dies after the replace still owns MERCURY
+
+    def undo_marker():
+        if adding:
+            _set_marker(home, old_mark or {"added": False})
     try:
-        (writer or _write)(path, text, mode)
+        (writer or _write)(path, text, mode, expect=raw, aside=f"{bak}.unapplied")
+    except PatEditError:
+        undo_marker()
+        raise
     except OSError as e:
+        undo_marker()
         raise PatEditError(f"Pat's config {path} could not be written ({type(e).__name__}); "
                            f"the original is in {bak}") from None
     try:
-        back = json.loads(Path(path).read_bytes())
+        now = Path(path).read_bytes()
+        back = json.loads(now)
     except (OSError, ValueError):
-        back = None
+        now, back = None, None
     if back != new:
+        why = "it did not read back as written"
+    else:
+        w = proposed_refusal(path, back, to, port, lane)
+        why = f"Pat would still refuse it ({w})" if w else None
+    if why:
+        undo_marker()
+        if back is not None and now != text.encode():
+            raise PatEditError(f"Pat's config {path}: {why}, and someone else has written it since; left as it "
+                               f"is (the original is in {bak})")
         try:
             _write(path, raw, mode)
             restored = Path(path).read_bytes() == raw
         except OSError:
             restored = False
-        raise PatEditError(f"Pat's config {path} did not read back as written; "
+        raise PatEditError(f"Pat's config {path}: {why}; "
                            + (f"the original was put back (copy kept in {bak})" if restored else
                               f"PUT IT BACK BY HAND: cp {bak} {path}"))
     for e in out:
         log(f"Pat's config: {e['key']} {json.dumps(e['from'])} -> {json.dumps(e['to'])}")
     log(f"Pat's config backed up to {bak}")
-    if mark is not None:
-        mp = Path(home) / MARKER
-        if mark.get("added"):
-            mp.parent.mkdir(parents=True, exist_ok=True)
-            tmp = mp.with_name(mp.name + ".tmp")
-            tmp.write_text(json.dumps(mark))
-            tmp.replace(mp)
-        elif mp.exists():
-            mp.replace(mp.with_name(mp.name + ".done"))       # moved aside, not removed
+    if mark is not None and not adding:
+        _set_marker(home, mark)
     return bak
