@@ -613,19 +613,55 @@
         + (sk.length ? ` · ${sk.join(" + ")} on: transmits by itself` : "") };
   }
 
+  // The channel the radio is on now (dual watch: the side it is on), in Hz.
+  function onAir() {
+    const st = S.state || {}, set = S.settings || {};
+    const c = chById(st.curr_ch_id ?? set.channel_a);
+    const hz = c ? Math.round(parseFloat(c.Frequency) * 1e6) : 0;
+    return { st, c, hz: Number.isFinite(hz) && hz > 0 ? hz : 0 };
+  }
+
+  // RSSI as the radio reports it (benlink: 0..100); no meter without one.
+  const rssi = (st) => (typeof st.rssi === "number" ? Math.max(0, Math.min(100, st.rssi)) : null);
+
+  // The rig bar's chip on the station (2026-11-28): what the HF radios show,
+  // for a radio with no CAT: its channel, frequency, RX/TX and RSSI.
+  // Shown only; the bar can't tune it or STOP TX it.
+  function rig() {
+    if (!connected()) {
+      const was = usable() ? onAir() : null;
+      return { state: usable() ? "ok" : "off", hz: was?.hz || 0, chan: was?.c ? chName(was.c) : "",
+        lvl: usable() ? "with packet" : "", mode: "",
+        title: usable() ? `With the packet hub; last read ${S.status?.read_at ? hhmm(S.status.read_at) : "?"}`
+          : (S.status?.error || "Not connected") };
+    }
+    const { st, c, hz } = onAir(), r = rssi(st), tx = !!st.is_in_tx;
+    const sk = selfKeying(S.settings);
+    return { state: st.is_power_on === false ? "off" : tx ? "tx" : "ok", hz, chan: c ? chName(c) : "",
+      mode: c?.Mode || "", pct: tx ? 100 : r ?? 0,
+      lvl: st.is_power_on === false ? "powered off" : tx ? "TX" : st.is_in_rx ? `RX${r != null ? ` ${Math.round(r)}` : ""}`
+        : r != null ? `RSSI ${Math.round(r)}` : "",
+      title: `${c ? chName(c) : "?"}${st.is_scan ? " · scanning" : ""}${sk.length ? ` · ${sk.join(" + ")} on: transmits by itself` : ""}` };
+  }
+
   function card() {
     if (!connected() && usable()) {
       return { state: "ok", lines: [`With packet · read ${S.status?.read_at ? hhmm(S.status.read_at) : "?"}`,
         `${(S.memories || []).length} channels`, "Open →"] };
     }
     if (!connected()) return { state: "off", lines: [esc(S.status?.error || "Not connected"), "Open →"] };
-    const st = S.state || {}, c = chById(st.curr_ch_id), b = S.battery || {};
-    return { state: st.is_in_tx ? "tx" : "ok", lines: [
-      c ? `${esc(chName(c))} <code>${esc(c.Frequency)}</code>` : "Connected",
+    const { st, c, hz } = onAir(), b = S.battery || {}, r = rssi(st), tx = !!st.is_in_tx;
+    const out = { state: tx ? "tx" : "ok", tag: tx ? "ON AIR" : "", lines: [
       b.percent != null ? `Battery ${b.percent}%` : "",
       selfKeying(S.settings).length ? `⚠ ${esc(selfKeying(S.settings).join(" + "))} on` : "",
       "Open →"].filter(Boolean) };
+    if (!hz) return { ...out, lines: [c ? esc(chName(c)) : "Connected", ...out.lines] };
+    // The HF radios' card (station.js radioCard): frequency big, then the
+    // channel and mode, and a meter: RSSI on receive, full red on transmit.
+    return { ...out, big: `<span class="mc-f">${esc(fmtFreq(hz))}</span>`,
+      sub: esc([chName(c), c.Mode].filter(Boolean).join(" · ")),
+      meter: tx ? { pct: 100, text: "TX", tx: true } : { pct: r ?? 0, text: r != null ? `RSSI ${Math.round(r)}` : "RSSI ?" } };
   }
 
-  addons.register("uvpro", { mount, hello, event, off, tab, card });
+  addons.register("uvpro", { mount, hello, event, off, tab, card, rig });
 })();

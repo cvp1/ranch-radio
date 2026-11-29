@@ -3,7 +3,9 @@
 Single-radio page: tab and view, status strip, CHIRP memory table and
 editor (asks before on-air changes, sends only what changed), CSV export and
 import preview, the Radio pane, settings and beacon forms, Switch off/on.
-Station page: tab, the Shack card, own view. Auto relay warning. Borrow mode:
+Station page: tab, the Shack card, own view; with "label", the radio's name
+everywhere, its chip in the rig bar (channel, frequency, band, RSSI, ON AIR;
+no STOP TX with no HF radio) and the card's frequency. Auto relay warning. Borrow mode:
 "With packet" between borrows, editor on the last read, inexact channel locked.
 
     CHROME=/path/to/chromium python3 tests/uvpro_page_test.py
@@ -67,11 +69,11 @@ def start_server(addons=ADDONS, **env_extra):
         cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
 
 
-def start_station():
+def start_station(addons=ADDONS, **env_extra):
     path = os.path.join(TMP, "station.json")
     with open(path, "w") as f:
-        json.dump({"name": "test", "radios": [], "addons": ADDONS, "addons_state": STATE}, f)
-    env = dict(os.environ, FAKE_UVPRO_LOG=CMD_LOG)
+        json.dump({"name": "test", "radios": [], "addons": addons, "addons_state": STATE}, f)
+    env = dict(os.environ, FAKE_UVPRO_LOG=CMD_LOG, **env_extra)
     return wait_port(subprocess.Popen(
         [sys.executable, "station.py", "--config", path, "--listen", str(WEB),
          "--rigctl-host", "127.0.0.1", "--rigctl-port", str(WEB + 2000)],
@@ -334,6 +336,46 @@ try:
             " return p.getBoundingClientRect().width > 0.9 * (g.clientWidth - 44); })()"), True)
         check("station: channels listed",
               b.wait("document.querySelectorAll('#view-addon-uvpro .uv-mem tbody tr[data-id]:not(.uv-vfo)').length"), 4)
+    finally:
+        stop(station)
+
+    # A UV-50PRO (2026-11-28): its own name, and a chip in the rig bar like
+    # the HF radios', which shows only (no tuning, no focus, no STOP TX).
+    tx_flag = os.path.join(TMP, "tx")
+    station = start_station({"uvpro": {**ADDONS["uvpro"], "label": "UV-50PRO"}}, FAKE_UVPRO_TX=tx_flag)
+    CHIP = "document.querySelector('#rig-bar .rb-aux[data-addon=\"uvpro\"]')"
+    try:
+        # The rig bar draws on animation frames, which a page the browser
+        # counts as hidden never gets (it is, after the CSV download above).
+        b.call("Page.bringToFront")
+        b.goto(f"http://127.0.0.1:{WEB}/")
+        check("label: the tab is named UV-50PRO", bool(b.wait("[...document.querySelectorAll('#st-nav .st-tab')]"
+                                                             ".some((t) => t.textContent.includes('UV-50PRO'))")), True)
+        check("rig bar: shown with no HF radio", b.wait(f"!document.querySelector('#rig-bar').hidden && !!{CHIP} && 'yes'"), "yes")
+        check("rig bar: the chip's name", b.js(f"{CHIP}.querySelector('.rb-name b').textContent"), "UV-50PRO")
+        check("rig bar: channel, frequency, mode, band", b.wait(
+            f"(() => {{ const c = {CHIP}; const t = (s) => c.querySelector(s).textContent;"
+            " return t('.rb-ch') === '2M CALL' && /^146\.520/.test(t('.rb-f')) && t('.rb-band') === '2 m'"
+            " && [t('.rb-ch'), t('.rb-f'), t('.rb-mode'), t('.rb-band'), t('.rb-lvl')]; })()"),
+            ["2M CALL", b.js(f"{CHIP}.querySelector('.rb-f').textContent"), "FM", "2 m", "RSSI 0"])
+        check("rig bar: not the focus, no tuning, no STOP TX", b.js(
+            f"[{CHIP}.classList.contains('focus'), !!{CHIP}.querySelector('button, input'),"
+            " !!document.querySelector('#rig-bar .rb-stop')]"), [False, False, False])
+        check("rig bar: the name opens the tab", b.js(f"{CHIP}.querySelector('a.rb-name').getAttribute('href')"), "#/uvpro")
+        check("Shack card: the frequency, big", bool(b.wait(
+            "[...document.querySelectorAll('#st-cards .st-card')].some((c) => c.textContent.includes('UV-50PRO')"
+            " && /^146\\.520/.test(c.querySelector('.mc-big .mc-f')?.textContent || '')"
+            " && c.querySelector('.mc-meter span')?.textContent === 'RSSI 0')")), True)
+        open(tx_flag, "w").close()
+        b.js("document.querySelector('#view-addon-uvpro .uv-refresh').click()")
+        check("transmitting: the chip says ON AIR", b.wait(
+            f"{CHIP}.classList.contains('tx') && !{CHIP}.querySelector('.rb-air').hidden && "
+            f"{CHIP}.querySelector('.rb-lvl').textContent"), "TX")
+        check("transmitting: the Shack's on-air line names it", bool(b.wait(
+            "document.querySelector('#mc-air')?.textContent.includes('UV-50PRO transmitting')")), True)
+        os.remove(tx_flag)
+        b.js("document.querySelector('#view-addon-uvpro .uv-refresh').click()")
+        check("back to receive", b.wait(f"!{CHIP}.classList.contains('tx') && {CHIP}.querySelector('.rb-air').hidden && 'yes'"), "yes")
     finally:
         stop(station)
 
