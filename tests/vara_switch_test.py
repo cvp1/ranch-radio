@@ -1216,11 +1216,13 @@ def r5_real_swap():
     a.write_bytes(b"A")
     b.write_bytes(b"B")
     ok = pat_edit._swap_syscall(str(a), str(b))
-    if _sys.platform == "darwin" or ok:
+    # macOS (APFS) and Linux (ext4/tmpfs, where CI runs) both exchange: a wrapper
+    # that silently returns False there must fail here, not skip into the fallback.
+    if _sys.platform == "darwin" or _sys.platform.startswith("linux"):
         check("r5 a real atomic swap on a scratch file (renamex_np / renameat2)", (ok, a.read_bytes(), b.read_bytes()),
               (True, b"B", b"A"))
     else:
-        print("skip r5 real swap: this filesystem has no atomic exchange (the fallback is tested below)")
+        print("skip r5 real swap: no atomic exchange on this OS (the fallback is tested below)")
 
 
 def r5_death_at_publish():
@@ -1304,6 +1306,37 @@ def r5_lost_names_files():
           (v["status"]["state"], "pat.json.2026-11-29.bak" in msg, "rr-edit-abc.tmp" in msg), ("lost", True, True))
 
 
+def r6_save_after_restore():
+    """A save that lands just after the rollback put the original back must
+    stay, and the message must not tell the operator to cp the backup over it."""
+    d = tmpdir()
+    p = patcfg(d / "pat.json")
+    theirs = b'{"operator": "saved after the restore"}\n'
+    real = pat_edit.proposed_refusal
+    n, swaps = [], []
+
+    def second_refuses(*a):
+        n.append(1)
+        return None if len(n) == 1 else "set varahf.ptt_ctrl to false (as read back)"
+
+    def after_swap(path):
+        swaps.append(1)
+        if len(swaps) == 2:                        # the restore's swap: the original is live now
+            Path(path).write_bytes(theirs)
+    pat_edit.proposed_refusal, pat_edit._after_swap = second_refuses, after_swap
+    try:
+        try:
+            pat_edit.apply(p, "mercury", 8340, d / "home", 4533, log=lambda s: None)
+            why = None
+        except pat_edit.PatEditError as e:
+            why = str(e)
+    finally:
+        pat_edit.proposed_refusal, pat_edit._after_swap = real, None
+    check("r6 a save just after the rollback's restore: theirs stays live, and no 'cp the backup' advice",
+          (Path(p).read_bytes() == theirs, bool(why and "BY HAND" not in why and "someone else" in why)), (True, True))
+
+
+section("r6 save after restore", r6_save_after_restore)
 section("r5 real swap", r5_real_swap)
 section("r5 death at publish", r5_death_at_publish)
 section("r5 leftover alias", r5_leftover_alias)
