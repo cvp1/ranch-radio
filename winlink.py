@@ -60,8 +60,9 @@ from aiohttp import web
 import p2p_directory
 import p2p_directory_config
 import p2p_intake
-from listen_plan import (APRS_GUARD_HZ, APRS_HZ, MIN_HOURS, PACKET_BANDS, HfListenPlan,  # noqa: F401
-                         ListenError, ListenPlan, packet_band_of)
+from listen_plan import (APRS_GUARD_HZ, APRS_HZ, HF_DATA_KHZ, HF_DIAL_OFFSET_KHZ,  # noqa: F401
+                         HF_HALF_WIDTH_KHZ, MIN_HOURS, PACKET_BANDS, HfListenPlan, ListenError,
+                         ListenPlan, hf_data_band_of, packet_band_of)
 from pat_config import pat_config_path, preflight, read_pat_config  # noqa: F401 - re-exported for callers
 
 log = logging.getLogger("winlink")
@@ -181,6 +182,16 @@ def check_url(url, band_of):
                         "not transmitting there.")
         elif band_of(hz) is None:
             return f"{float(freq[0]):g} kHz is outside the amateur bands; not transmitting there."
+        elif u.scheme in HF_MODEMS and hf_data_band_of(hz / 1000 - HF_DIAL_OFFSET_KHZ) is None:
+            # HF ARDOP / VARA HF (and Mercury behind varahf): freq= is the dial;
+            # the signal is centred 1.5 kHz above it, and the whole of it must sit
+            # in an RTTY/data sub-band at General privileges (97.305(c)), the
+            # table the attended listen window uses. In-band was not enough: a
+            # gateway or peer typed on 14.200 (phone) was dialled.
+            centre = hz / 1000 - HF_DIAL_OFFSET_KHZ
+            return (f"{float(freq[0]):g} kHz (dial; signal centred on {centre:g}, "
+                    f"+-{HF_HALF_WIDTH_KHZ:g} kHz) is outside the HF data sub-bands at General "
+                    "privileges (47 CFR 97.305(c)); not transmitting there.")
     return None
 
 
