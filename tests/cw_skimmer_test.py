@@ -20,6 +20,11 @@ Limits are about twice the worst case measured over the seeds used here
   - band noise alone, a steady carrier, voice (SSB phone), a tone keyed at
     random lengths, and digital silence after noise (our own TX mutes the
     receiver): no channel says anything; CW beside voice is read alone
+  - FSK (RTTY 170 Hz shift, from its start or joined mid-stream, clean and
+    at 10 dB): its mark and space are not read as two CW stations; text of
+    E I S H 5 T and bullets (what FSK leaked live) is not shown, real CW
+    text is; two CW stations 170 Hz apart are both still read, and so is a
+    weak one beside a strong one whose key-downs duck it (receiver AGC)
   - a channel nothing has keyed on for idle_s is dropped ("gone")
   Table
   - cw_morse agrees with cw_id.MORSE wherever both have the character;
@@ -169,6 +174,54 @@ x = np.concatenate([rng.standard_normal(16000 * 6) * 0.05, np.zeros(16000 * 6)])
 texts, ev, _sk = run(x)
 check("noise then digital silence (our TX): nothing read, no channel",
       (texts, [e for e in ev if e["event"] == "new"]), ({}, []))
+
+# FSK: one carrier on two tones, keyed in opposite step (2026-11-29, live on
+# 14.105 MHz: two "32 WPM" channels 150 Hz apart reading E EEE EEEE I EI).
+for seed in range(1, 9):
+    for lead in (0.0, 0.5):
+        for snr in (None, 10):
+            texts, _ev, _sk = run(S.fsk(20, seed=seed, snr_db=snr, lead_s=lead))
+            check(f"RTTY (seed {seed}, {'joined mid-stream' if not lead else 'from its start'},"
+                  f" {'clean' if snr is None else f'{snr} dB'}): nothing read", texts, {})
+ch = K.Channel(1, 10, 650.0, 1.0, 0.1, 0)
+for junk in ("E EEE EEEE I EI", "EE IE SE HI HS", "•••• T •E E• 5• •IEE"):
+    ch.text = junk
+    check(f"no Morse in it, not shown: {junk!r}", ch.junk(), True)
+for real in (CQ, QSO, B, C, "TEST DE K7XYZ K7XYZ", "5NN TU", "R R TU 73 SK E E"):
+    ch.text = real
+    check(f"real CW text is shown: {real!r}", ch.junk(), False)
+ch.text = "TEST"
+check("too little text to judge: shown", ch.junk(), False)
+two = (CQ, "N9ABC DE K7XYZ K7XYZ UR 599 599 TU")
+for seed in (1, 2):
+    x = S.mix(S.audio(S.keying(two[0], 22, seed=seed), pitch=650, amp=0.1, snr_db=10, seed=seed),
+              S.audio(S.keying(two[1], 25, seed=seed + 9), pitch=480, amp=0.1, seed=seed + 9))
+    texts, _ev, _sk = run(x)
+    got = [" ".join(t.split()) for t in texts.values()]
+    # Whole text, not CER: once the shorter one ends, its channel can pick up
+    # a stray character from its neighbour ("K •9"), with or without the FSK
+    # check (measured 2026-11-29); that is not this check's business.
+    for want in (two[0], "N9ABC DE K7XYZ K7XYZ UR 599 599"):
+        check(f"two CW stations 170 Hz apart (seed {seed}): {want!r} read", any(want in g for g in got), True)
+# AGC: a strong signal's key-downs pull the receiver's gain down, so a weak
+# neighbour's level falls as the strong one's rises: in opposite step, like
+# FSK, but far apart in level, which mark and space never are. Two channels
+# with power in exact opposite step, 187 Hz apart: paired level with level,
+# left alone 20 dB apart. (Audio with a simulated AGC was tried 2026-11-29:
+# ducking the waveform at keying speed wrecks the weak signal for any
+# decoder, FSK check or not, so it tests nothing here.)
+for db, want in ((0, True), (20, False)):
+    sk = K.Skimmer()
+    keyed = (np.arange(K.HISTORY) // 10) % 2 == 0
+    spec = np.full((K.HISTORY, K.NFFT // 2 + 1), 1e-6, dtype=np.float32)
+    spec[:, 9:12] += np.where(keyed, 1.0, 0.0)[:, None]
+    spec[:, 12:15] += np.where(keyed, 0.0, 10 ** (-db / 10))[:, None]
+    a, b = K.Channel(1, 10, 625.0, 1.0, 0.01, 0), K.Channel(2, 13, 812.5, 10 ** (-db / 20), 0.01, 0)
+    sk.channels = {1: a, 2: b}
+    sk.frame = K.HISTORY
+    sk._fsk(spec)
+    check(f"opposite-step power {db} dB apart: {'one FSK signal' if want else 'two signals (AGC)'}",
+          (a.sync_until >= sk.frame, b.sync_until >= sk.frame), (want, want))
 
 texts, ev, sk = run(np.concatenate([S.audio(S.keying(CQ, 25), tail_s=0.2), np.zeros(16000 * 5)]), idle_s=3)
 check("idle: the channel is dropped", ([e["event"] for e in ev if e["event"] in ("new", "gone")], sk.channels),

@@ -149,3 +149,26 @@ def random_keying(seconds, pitch=700.0, amp=0.3, seed=1, lo_s=0.02, hi_s=0.40):
         parts += [(True, on), (False, off)]
         t += on + off
     return audio(parts, pitch=pitch, amp=amp, lead_s=0.5, tail_s=0.5, seed=seed)
+
+
+def fsk(seconds, mark=650.0, shift=170.0, baud=45.45, amp=0.3, snr_db=None, seed=1, lead_s=0.5):
+    """RTTY-like FSK (the negative case a skimmer must not read as two CW
+    stations): random 5-bit characters, each a start bit (space), five data
+    bits and 1.5 stop bits (mark), the tone switching between mark and
+    mark - shift with continuous phase and never off (2026-11-29, 14.105 MHz:
+    one FSK signal shown as two "32 WPM" channels 150 Hz apart, all E I S T)."""
+    rng = np.random.default_rng(seed + 4000)
+    bit = RATE / baud
+    freqs = []
+    while len(freqs) < (seconds - lead_s) * RATE:
+        bits = [0] + list(rng.integers(0, 2, 5)) + [1, 1]
+        for i, b in enumerate(bits):
+            n = int(round(bit * (0.5 if i == 7 else 1)))
+            freqs += [mark if b else mark - shift] * n
+    lead = int(lead_s * RATE)
+    f = np.concatenate([np.full(lead, mark), np.asarray(freqs[:int((seconds - lead_s) * RATE)])])
+    x = amp * np.sin(2 * np.pi * np.cumsum(f) / RATE)
+    if snr_db is not None:
+        noise_power_total = amp ** 2 / 2 / 10 ** (snr_db / 10) * (RATE / 2) / 500.0
+        x = x + np.random.default_rng(seed + 5000).standard_normal(len(x)) * np.sqrt(noise_power_total)
+    return x
