@@ -9,3 +9,4 @@
 ### Changed
 
 - `ranch-radio update --apply` refuses while a VARA HF modem switch is queued, running or holding its fence, and the switch refuses while an update runs; a rollback never boots out the switch agent.
+- The CLI's `vara-backend --apply` now takes the same exclusion as the page's switch (never during an update), and the switch's first idle check includes the station, before anything is booted out.

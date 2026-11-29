@@ -807,13 +807,14 @@ def i_expiry():
           ([], "expired"))
     s1 = dict(s0, id="live", state="running", pid=os.getpid(), started=time.time() - 3 * 3600)
     vara_switch._write_json(home / vara_switch.STATUS, s1)
+    run_fd = vara_switch._hold_running(home)            # the job, alive: it holds the run lock
     vara_switch.view(hp, home)
     check("I a running job with a live process keeps the slot however long it runs",
           (vara_switch.in_flight(home), vara_switch.read_status(home)["state"]), (True, "running"))
-    s1["pid"] = 999999
-    vara_switch._write_json(home / vara_switch.STATUS, s1)
+    os.close(run_fd)
     vara_switch.view(hp, home)
-    check("I running with its process gone -> durably lost", vara_switch.read_status(home)["state"], "lost")
+    check("I running, its pid alive (recycled: this process) but no job holds the run lock -> durably lost",
+          vara_switch.read_status(home)["state"], "lost")
     _ = rc
 
 
@@ -824,6 +825,258 @@ section("E/F Pat shapes", e_f_pat_shapes)
 section("G symlink, conflict", g_symlink_conflict)
 section("H marker first", h_marker_first)
 section("I expiry", i_expiry)
+
+
+# ---------------------------------------------------------------- round 3 (panel on 20614ff)
+
+def hold_update_lock(home):
+    import fcntl
+    from ranch_radio import updater
+    lp = updater.state_path(home).with_name("update.lock")
+    lp.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lp, os.O_RDWR | os.O_CREAT)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
+
+
+def r3_update_admission():
+    from types import SimpleNamespace as NS
+    from ranch_radio import cli, updater
+    d = tmpdir()
+    home = d / "home"
+    (home / render.AGENTS).mkdir(parents=True)
+    h, hp = host(d)
+    kicks = []
+    P = vara_switch.Plans(ops=xara_ops(home), kick=lambda: kicks.append(1), home=home)
+    pid = P.make(hp, "mercury")["id"]
+    fd = hold_update_lock(home)                           # the update, between its pull and its re-exec
+    try:
+        _, why = try_apply(P, pid)
+    finally:
+        os.close(fd)
+    check("1 Apply while an update holds its lock -> refused, nothing queued, no kickstart",
+          ("update" in (why or ""), vara_switch.read_status(home), kicks), (True, None, []))
+
+    class Admitted(Exception):
+        pass
+    saved = (cli.load_host, cli._guard, updater.lock, updater.status, cli._say)
+    cli.load_host = lambda name: h
+    cli._guard = lambda hh, aa: None
+    updater.lock = lambda hm: 7
+    updater.status = lambda root: (_ for _ in ()).throw(Admitted())
+    cli._say = lambda *x: None
+    try:
+        try:
+            cli.cmd_update(NS(host=h["host"], apply=True, home=str(home), check=False, scheduled=False, no_pull=False))
+            got = "returned"
+        except Admitted:
+            got = "admitted"
+    finally:
+        cli.load_host, cli._guard, updater.lock, updater.status, cli._say = saved
+    check("1 ... so the update's re-exec is admitted and goes on; no failed revision recorded",
+          (got, updater.load_state(home)["failed"]), ("admitted", {}))
+    # 3: an aged queued request, no page opened
+    d = tmpdir()
+    home, h, hp, ops, P, st, kicks = queued(d)
+    s0 = vara_switch.read_status(home)
+    s0["at"] -= 3600
+    vara_switch._write_json(home / vara_switch.STATUS, s0)
+    check("3 a queued request an hour old, no page opened -> update admission expires it and may proceed",
+          (vara_switch.update_refusal(home), vara_switch.read_status(home)["state"]), (None, "expired"))
+    s0["state"] = "queued"
+    vara_switch._write_json(home / vara_switch.STATUS, s0)
+    vara_switch._write_json(home / vara_switch.REQUEST, {"id": s0["id"], "to": "mercury"})
+    ops.calls.clear()
+    vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)
+    check("3 ... and a worker claiming it expires it under the slot lock and runs nothing",
+          (ops.calls, vara_switch.read_status(home)["state"]), ([], "expired"))
+
+
+def r3_cli_exclusion():
+    from types import SimpleNamespace as NS
+    from ranch_radio import cli
+    d = tmpdir()
+    h, hp = host(d)
+    home = Path(os.environ["HOME"])
+    ran = []
+    saved = (cli.this_host, cli.load_host, cli.host_path, vara_backend.main)
+    cli.this_host = lambda: h["host"]
+    cli.load_host = lambda name: h
+    cli.host_path = lambda name: hp
+    vara_backend.main = lambda *a, **k: ran.append(1) or 0
+    fd = hold_update_lock(home)
+    try:
+        rc = cli.cmd_vara_backend(NS(host=None, backend="mercury", apply=True, finish=False, edit_pat=False))
+    finally:
+        os.close(fd)
+        cli.this_host, cli.load_host, cli.host_path, vara_backend.main = saved
+    check("2 CLI vara-backend --apply while an update holds its lock -> refused, the switch never starts", (rc, ran), (1, []))
+
+
+def r3_station_busy():
+    d = tmpdir()
+    home, h, hp, ops, P, st, kicks = queued(d)
+    ops.busy.add("station")                               # Pat got busy after the approval
+    ops.calls.clear()
+    rc = vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)
+    check("4 the station busy after approval -> refused at the first fenced idle check: zero bootouts, restarts, loads",
+          (rc, [c for c in ops.calls if c[0] in ("bootout", "restart", "up")], vara_backend.pending_of(home)), (1, [], None))
+
+
+def r3_symlink_retarget():
+    import shutil
+
+    class Retargets(FakeOps):
+        def edit_pat(self, h, to, log):                   # after the precheck: the link now points elsewhere
+            link.unlink()
+            link.symlink_to(other)
+            return FakeOps.edit_pat(self, h, to, log)
+    d = tmpdir()
+    home = d / "home"
+    (home / render.AGENTS).mkdir(parents=True)
+    h, hp = host(d)
+    link, real, other = d / "pat.json", d / "real-pat.json", d / "other-pat.json"
+    link.rename(real)
+    link.symlink_to(real)
+    shutil.copy(real, other)
+    before = (real.read_bytes(), other.read_bytes())
+    ops = Retargets(home, {"ranch-radio.xara"}, {"xara"}, {8300, 8301})
+    P = vara_switch.Plans(ops=ops, kick=lambda: None, home=home)
+    P.apply(P.make(hp, "mercury")["id"])
+    rc = vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)
+    check("5 the Pat symlink re-pointed (to identical bytes) after the precheck -> refused, neither file changed",
+          (rc, (real.read_bytes(), other.read_bytes()) == before, ("restart", ST_LABEL) in ops.calls), (1, True, False))
+
+
+def r3_nested_alias():
+    d = tmpdir()
+    h, hp = host(d)
+    pc = Path(h["winlink"]["pat_config"])
+    cfg = json.loads(pc.read_text())
+    pc.write_text(json.dumps(cfg)[:-1] + ', "ax25": {"beacon": {"every": 0, "Every": 60}}}')
+    plan = vara_switch.Plans(ops=xara_ops(d / "home"), kick=lambda: 0, home=d / "home").make(hp, "mercury")
+    check("6 ax25.beacon every/Every -> no plan id, the field named", (plan["id"], "ax25.beacon.every" in (plan["refusal"] or "")),
+          (None, True))
+
+
+def r3_displaced():
+    d = tmpdir()
+    theirs = b'{"operator": "saved after the compare"}'
+    p = patcfg(d / "pat.json")
+    fired = []
+
+    def save_late(path):
+        if not fired:
+            fired.append(1)
+            Path(path).write_bytes(theirs)
+    pat_edit._before_replace = save_late
+    try:
+        try:
+            pat_edit.apply(p, "mercury", 8340, d / "home", 4533, log=lambda s: None)
+            why = None
+        except pat_edit.PatEditError as e:
+            why = str(e)
+    finally:
+        pat_edit._before_replace = None
+    check("7 a save after the final compare, before our replace -> theirs back, conflict reported, ours kept aside",
+          (bool(why and "someone else" in why), Path(p).read_bytes(), len(list(d.glob("pat.json.*.unapplied")))), (True, theirs, 1))
+    p2 = patcfg(d / "pat2.json")
+    fired.clear()
+
+    def torn_then_save(path, text, mode, **kw):
+        Path(path).write_text(text[:20])
+        pat_edit._before_replace = save_late              # the operator saves while we restore
+    try:
+        try:
+            pat_edit.apply(p2, "mercury", 8340, d / "home2", 4533, log=lambda s: None, writer=torn_then_save)
+            why = None
+        except pat_edit.PatEditError as e:
+            why = str(e)
+    finally:
+        pat_edit._before_replace = None
+    check("7 a save during our restore -> their version stays, said, not a success",
+          (bool(why and "their version stays" in why), Path(p2).read_bytes()), (True, theirs))
+
+
+def r3_marker_states():
+    for when in ("before", "after"):
+        d = tmpdir()
+        home = d / "home"
+        p = patcfg(d / "pat.json")
+
+        class Died(BaseException):
+            pass
+
+        def dies(path, text, mode, **kw):
+            if when == "after":
+                pat_edit._write(path, text, mode, **kw)
+            raise Died()
+        try:
+            pat_edit.apply(p, "mercury", 8340, home, 4533, log=lambda s: None, writer=dies)
+        except Died:
+            pass
+        cfg = json.loads(Path(p).read_text())             # the operator adds MERCURY themselves, by hand
+        cfg["service_codes"] = ["PUBLIC", "MERCURY"]
+        cfg["mycall"] = "N9ABD"
+        Path(p).write_text(json.dumps(cfg, indent=2))
+        pat_edit.apply(p, "xara", 8300, home, 4533, log=lambda s: None)
+        check(f"8 died {when} the replace, then the operator saved MERCURY -> going back to xara keeps it",
+              json.loads(Path(p).read_text()).get("service_codes"), ["PUBLIC", "MERCURY"])
+
+
+def r3_announce():
+    d = tmpdir()
+    home, h, hp, ops, P, st, kicks = queued(d)
+    vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)
+    vara_backend._pend(home, "xara")                      # a newer switch (the CLI's) waits for Pat
+    v = vara_switch.view(hp, home, announce=True)
+    check("9 a stored 'ready' with a newer pending switch -> not announced", (v["bell"]["msg"], v.get("announce")),
+          ("Mercury HF ready", None))
+
+
+def r3_semantic_restore():
+    d = tmpdir()
+    p = patcfg(d / "pat.json")
+    orig = Path(p).read_bytes()
+    real = pat_edit.proposed_refusal
+    n = []
+
+    def second_refuses(*a):
+        n.append(1)
+        return None if len(n) == 1 else "set varahf.ptt_ctrl to false (as read back)"
+    pat_edit.proposed_refusal = second_refuses
+    try:
+        try:
+            pat_edit.apply(p, "mercury", 8340, d / "home", 4533, log=lambda s: None)
+            why = None
+        except pat_edit.PatEditError as e:
+            why = str(e)
+    finally:
+        pat_edit.proposed_refusal = real
+    check("10 the post-write semantic check refuses -> the original put back",
+          (bool(why and "would still refuse" in why and "put back" in why), Path(p).read_bytes() == orig), (True, True))
+
+
+def r3_real_installer():
+    d = tmpdir()
+    home = d / "home"
+    h, hp = host(d)
+    t = vara_backend.target_of(h, "mercury")
+    written = vara_backend._default_install(t, home)
+    check("11 the real by-name installer (cli._states, write_installed) writes the rendered files",
+          (len(written) > 0, (home / render.AGENTS / "ranch-radio.mercury.plist").exists()), (True, True))
+
+
+section("r3 update admission", r3_update_admission)
+section("r3 CLI exclusion", r3_cli_exclusion)
+section("r3 station busy", r3_station_busy)
+section("r3 symlink retarget", r3_symlink_retarget)
+section("r3 nested alias", r3_nested_alias)
+section("r3 displaced", r3_displaced)
+section("r3 marker states", r3_marker_states)
+section("r3 announce", r3_announce)
+section("r3 semantic restore", r3_semantic_restore)
+section("r3 real installer", r3_real_installer)
 _ = (testkit, time)
 print(f"\n{'FAILED' if fails else 'passed'}: {fails} failure(s)")
 sys.exit(1 if fails else 0)

@@ -57,6 +57,7 @@ REQUEST = f"{STATE}/vara-switch-request.json"
 STATUS = f"{STATE}/vara-switch.json"
 SEEN = f"{STATE}/vara-switch.seen"
 SLOT = f"{STATE}/vara-switch.lock"
+RUNNING = f"{STATE}/vara-switch.run.lock"   # held by the running job for its life: liveness, not a pid
 PLAN_TTL_S = 600
 MAX_LINES = 120
 QUEUED_S = 60                  # the agent did not start within this: expired, durably
@@ -96,14 +97,6 @@ def _read_json(path):
     return (d, False) if isinstance(d, dict) else (None, True)
 
 
-def _alive(pid):
-    try:
-        os.kill(int(pid), 0)
-    except (OSError, ValueError, TypeError):
-        return False
-    return True
-
-
 @contextlib.contextmanager
 def _slot(home):
     """The one switch slot: every claim, status write and cleanup holds it
@@ -132,13 +125,42 @@ def read_status(home=None):
     return d
 
 
+def _worker_alive(home):
+    """Is a job holding the run lock? The kernel drops it when that process
+    dies, so a recycled pid can't pass for it (kill(pid, 0) would)."""
+    p = _home(home) / RUNNING
+    try:
+        fd = os.open(p, os.O_RDWR)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    finally:
+        os.close(fd)                    # closing drops our probe lock, if we got it
+    return False
+
+
+def _hold_running(home):
+    p = _home(home) / RUNNING
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(p, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
 def in_flight(home=None):
     """A switch holds the slot: queued (until expired), or running with its
-    process alive (however long it takes)."""
+    job alive (however long it takes)."""
     st = read_status(home)
     if not st:
         return False
-    return st.get("state") == "queued" or (st.get("state") == "running" and _alive(st.get("pid")))
+    return st.get("state") == "queued" or (st.get("state") == "running" and _worker_alive(home))
 
 
 def _reap_locked(home, now=None):
@@ -153,7 +175,7 @@ def _reap_locked(home, now=None):
     if st.get("state") == "queued" and now - float(st.get("at") or 0) > QUEUED_S:
         st.update(state="expired", ended=now,
                   lost=f"the switch agent {LABEL} did not start within {QUEUED_S} s; nothing was changed")
-    elif st.get("state") == "running" and not _alive(st.get("pid")):
+    elif st.get("state") == "running" and not _worker_alive(home):
         st.update(state="lost", ended=now, lost="the switch stopped without a last word; its log: " + LOG)
     else:
         return st
@@ -180,7 +202,9 @@ def fenced(home=None, now=None):
 
 def update_refusal(home=None):
     """Why `ranch-radio update --apply` must not run now (None: it may): a
-    switch restarts the same agents an update installs and restarts."""
+    switch restarts the same agents an update installs and restarts. A
+    request nobody picked up is expired first (no page need be open)."""
+    reap(home)
     if in_flight(home):
         return "a VARA HF modem switch is running (the Winlink page); update when it is done"
     if fenced(home):
@@ -217,7 +241,10 @@ def view(host_path, home=None, announce=False):
     out = {"available": True, "current": render.vara_modem(h),
            "options": [{"v": k, "label": v} for k, v in NAMES.items()],
            "pending": vara_backend.pending_of(home), "fenced": fenced(home), "status": st, "bell": bell(st)}
-    if announce and out["bell"] and st.get("id"):
+    # The same precedence as the panel: a "ready" from an older switch is not
+    # announced while a newer one is pending or holds the fence.
+    stale_ok = out["bell"] and out["bell"]["level"] == "info" and (out["pending"] or out["fenced"])
+    if announce and out["bell"] and st.get("id") and not stale_ok:
         seen, _ = _read_json(home / SEEN)
         if (seen or {}).get("id") != st["id"]:
             _write_json(home / SEEN, {"id": st["id"], "at": time.time()})
@@ -380,16 +407,33 @@ class Plans:
             _reap_locked(self.home)
             if in_flight(self.home):
                 raise SwitchError("a switch is already running (another page started it); nothing was changed")
-            st = {"id": pid, "to": p["to"], "from": render.vara_modem(h), "finish": p["finish"], "state": "queued",
-                  "at": time.time(), "lines": []}
-            _write_json(self.home / REQUEST, req)
+            # An update owns the machine while it holds its lock (pull, re-exec,
+            # install, restart, rollback): nothing is published then; held while
+            # publishing, no update starts mid-publish (one that starts after
+            # sees "queued" and skips before it pulls). Never waited on (NB), so
+            # slot -> update here and update -> slot in the job can't deadlock.
+            ufd = _update_lock(self.home)
+            if ufd is None:
+                raise SwitchError("an update (ranch-radio update) is running; switch when it is done. "
+                                  "Nothing was changed")
+            try:
+                return self._publish(p, pid, req, h)
+            finally:
+                os.close(ufd)
+
+    def _publish(self, p, pid, req, h):
+        """Write the request and its "queued" status, then start the agent (the caller holds the slot and the
+        update lock)."""
+        st = {"id": pid, "to": p["to"], "from": render.vara_modem(h), "finish": p["finish"], "state": "queued",
+              "at": time.time(), "lines": []}
+        _write_json(self.home / REQUEST, req)
+        _write_json(self.home / STATUS, st)
+        why = self.kick()
+        if why:
+            st.update(state="failed", ended=time.time(), lines=[f"stopped: {why}; nothing was changed"])
+            st["bell"] = bell(st)
             _write_json(self.home / STATUS, st)
-            why = self.kick()
-            if why:
-                st.update(state="failed", ended=time.time(), lines=[f"stopped: {why}; nothing was changed"])
-                st["bell"] = bell(st)
-                _write_json(self.home / STATUS, st)
-                _aside(self.home / REQUEST)
+            _aside(self.home / REQUEST)
         return read_status(self.home)
 
 
@@ -446,6 +490,7 @@ def run_job(host_path, home=None, ops=None, install=None, log=print):
     ufd = _update_lock(home)
     try:
         with _slot(home):
+            _reap_locked(home)                          # an aged request is expired here, not run
             req, bad = _read_json(home / REQUEST)
             st = read_status(home)
             if bad or not req or not st or st.get("id") != req.get("id") or st.get("state") != "queued":
@@ -460,6 +505,10 @@ def run_job(host_path, home=None, ops=None, install=None, log=print):
                 _write_json(home / STATUS, st)
                 _aside(home / REQUEST)
                 log("vara-switch: refused, an update is running")
+                return 1
+            run_fd = _hold_running(home)
+            if run_fd is None:
+                log("vara-switch: another switch job is running; nothing to do")
                 return 1
             st.update(state="running", pid=os.getpid(), started=time.time())
             _write_json(home / STATUS, st)
@@ -482,7 +531,7 @@ def run_job(host_path, home=None, ops=None, install=None, log=print):
             else:
                 h = json.loads(Path(host_path).read_text())
                 ops = ops or vara_backend.Ops(home)
-                ops.pat_expect = req.get("pat_sha")
+                ops.pat_expect, ops.pat_target = req.get("pat_sha"), req.get("pat_path")
                 rc = vara_backend.apply(h, host_path, req["to"], ops=ops, home=home, log=say, install=install,
                                         finish=bool(req.get("finish")), edit_pat=True,
                                         precheck=lambda text, hh: approval_refusal(req, home, text, hh))
@@ -500,6 +549,7 @@ def run_job(host_path, home=None, ops=None, install=None, log=print):
                 r2, _ = _read_json(home / REQUEST)
                 if r2 and r2.get("id") == my:
                     _aside(home / REQUEST)
+            os.close(run_fd)
         return rc
     finally:
         if ufd is not None:

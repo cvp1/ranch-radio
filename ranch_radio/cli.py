@@ -926,7 +926,24 @@ def cmd_vara_backend(a):
         sys.exit("ranch-radio: --finish goes with --apply")
     if a.edit_pat and not a.apply:
         sys.exit("ranch-radio: --edit-pat goes with --apply")
-    return vara_backend.main(h, host_path(hname), a.backend, a.apply, finish=a.finish, edit_pat=a.edit_pat)
+    if not a.apply:
+        return vara_backend.main(h, host_path(hname), a.backend, False)
+    # The same exclusion as the Winlink page's switch job: never while an
+    # update (install, restarts, rollback) runs, and none starts during it.
+    from . import vara_switch
+    home = os.path.expanduser("~")
+    fd = vara_switch._update_lock(home)
+    if fd is None:
+        print("ranch-radio: an update (ranch-radio update) is running; nothing was changed. Switch when it is done")
+        return 1
+    try:
+        vara_switch.reap(home)
+        if vara_switch.in_flight(home):
+            print("ranch-radio: the Winlink page's VARA HF switch is running; nothing was changed")
+            return 1
+        return vara_backend.main(h, host_path(hname), a.backend, True, finish=a.finish, edit_pat=a.edit_pat)
+    finally:
+        os.close(fd)
 
 
 def cmd_vara_switch_job(a):
