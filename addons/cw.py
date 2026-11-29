@@ -21,8 +21,8 @@ scope, both pure. A channel reaches the page only once its keying has CW's
 shape (dits and dahs of steady lengths, keyed independently of the signals
 beside it: cw_skimmer's quality gate), so SSB phone in the passband shows
 nothing. What a channel
-heard is read by cw_morse.heard(): the callsigns, who is sending (after DE),
-and whether that is a CQ.
+heard is read by cw_heard.heard(): the callsigns and how often each was
+heard, who is sending (after DE), whether that is a CQ, and a name.
 
 A channel's radio frequency comes from its audio pitch and the dial: USB
 dial + pitch, LSB dial - pitch, CW dial + (pitch - cw_pitch), CW-R dial -
@@ -88,11 +88,11 @@ class Cw(Addon):
         super().__init__(host, opts)
         try:
             import cw_activity
-            import cw_morse
+            import cw_heard
             import cw_skimmer
         except ImportError as e:
             raise ValueError(f"needs numpy in the station's Python ({e}); ranch-radio doctor --fix installs it") from e
-        self._skimmer_mod, self._activity_mod, self._morse = cw_skimmer, cw_activity, cw_morse
+        self._skimmer_mod, self._activity_mod, self._heard = cw_skimmer, cw_activity, cw_heard
         o = dict(opts)
         self.radio_id = o.pop("radio", None)
         if self.radio_id is not None and not isinstance(self.radio_id, str):
@@ -288,8 +288,9 @@ class Cw(Addon):
         for st in self.sk.status(credible_only=True):     # voice and noise never reach the page
             meta = self.meta.get(st["id"]) or {}
             dial = meta.get("dial") or self._dial or (None, None)
-            h = self._morse.heard(st["text"])
-            out.append({**st, "rf": self.rf(st["hz"], *dial), "calls": h["calls"], "de": h["de"], "cq": h["cq"]})
+            h = self._heard.heard(st["text"])
+            out.append({**st, "rf": self.rf(st["hz"], *dial), "calls": h["calls"], "counts": h["counts"],
+                        "de": h["de"], "cq": h["cq"], "name": h["name"]})
         return out
 
     def _finish(self, cid, why, now=None, ended=None):
@@ -310,7 +311,7 @@ class Cw(Addon):
         if len(text.replace(" ", "")) < MIN_TEXT:
             return
         dial = meta.get("dial") or self._dial or (None, None)
-        h = self._morse.heard(text)
+        h = self._heard.heard(text)
         self.log.insert(0, {"at": round(meta.get("first", now)), "end": round(now), "why": why,
                             "rf": self.rf(hz, *dial), "wpm": wpm,
                             "calls": h["calls"], "de": h["de"], "cq": h["cq"], "text": text[-2000:]})
