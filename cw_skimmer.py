@@ -78,6 +78,30 @@ QUALITY_HOLD = 3                      # judgements in a row over QUALITY_ON befo
 # stations key independently. Channels whose key state over the last 2 s
 # correlates at SYNC_CORR or more are voice (not shown) for SYNC_HOLD_S.
 SYNC_CORR, SYNC_HOLD_S, HIST_STEP = 0.6, 3.0, 4
+# FSK (RTTY, packet): one carrier switching between two tones, so its mark
+# and space read as two channels whose power moves in opposite step. Judged
+# on the raw power of each channel's bins over the last 2 s (log, averaged
+# over HIST_STEP frames), not on the decoders' key state, which takes ~3 s
+# to settle. Measured on tests/cw_synth.py (2026-11-29): RTTY pairs -0.82 to
+# -0.98 from their first search, clean to 6 dB SNR; two independent CW
+# stations never under -0.16. Channels FSK_MIN_HZ..FSK_MAX_HZ apart, within
+# FSK_LEVEL_DB of each other (mark and space are one carrier: a much weaker
+# neighbour ducked by the receiver's AGC on a strong one's key-downs is not
+# FSK) and at FSK_CORR or below are not shown (2026-11-29, live on 14.105:
+# one FSK signal as two "32 WPM" channels 150 Hz apart, all E I S T).
+FSK_CORR, FSK_MIN_HZ, FSK_MAX_HZ, FSK_LEVEL_DB = -0.6, 100.0, 1000.0, 12.0
+# Text with no Morse in it: a channel whose recent characters are almost all
+# one- to five-dit sounds (E I S H 5), a lone dah (T) or bullets (no
+# character) is chopping a data stream or noise into short bits, not CW.
+# Real CW uses the whole alphabet: the QSO and CQ texts in the tests read
+# 0.06..0.30; FSK leaked as "E EEE EEEE I EI" and "EE IE SE HI HS" (1.0).
+# A new channel shows nothing until FIRST_SEARCHES searches have run since
+# it was found, so a mark found a search before its space (or the other way
+# round) is paired before it says anything; its text is held, not lost.
+# 2026-11-29: without it 7 of 32 synthetic RTTY runs leaked 3..7 characters.
+FIRST_SEARCHES = 2
+JUNK_CHARS = frozenset("EISH5T") | {cw_morse.UNKNOWN}
+JUNK_SHARE, JUNK_MIN, JUNK_WINDOW = 0.7, 10, 24
 FLOOR_MIN = 1e-8                      # a silent (digital zero) band's floor: about 16-bit quantisation
 
 
@@ -102,7 +126,7 @@ class Channel:
         self.code = []                        # this character's key-down lengths (frames)
         self.char_done = self.word_done = True
         self.text = ""
-        self.born = self.seen = self.last_mark = frame
+        self.born = self.seen = self.last_mark = self.found = frame
         self.chars = 0
         self.credible = False                 # reads as keyed CW now (QUALITY_*)
         self.good_run = 0                     # judgements in a row over QUALITY_ON
@@ -158,13 +182,19 @@ class Channel:
         judgements in a row over QUALITY_ON to show, under QUALITY_OFF (or in
         step with another channel: voice) to stop."""
         q = self.quality()
-        voice = self.frame <= self.sync_until
+        voice = (self.frame <= self.sync_until or self.junk()
+                 or self.frame < self.found + FIRST_SEARCHES * DETECT_EVERY)
         self.good_run = self.good_run + 1 if q >= QUALITY_ON and not voice else 0
         if not self.credible and self.good_run >= QUALITY_HOLD:
             self.credible = self.ever_credible = True
         elif self.credible and (q < QUALITY_OFF or voice):
             self.credible = False
         return self.credible
+
+    def junk(self):
+        """The last JUNK_WINDOW characters are mostly JUNK_CHARS: no Morse in it."""
+        s = self.text[-4 * JUNK_WINDOW:].replace(" ", "")[-JUNK_WINDOW:]
+        return len(s) >= JUNK_MIN and sum(c in JUNK_CHARS for c in s) >= JUNK_SHARE * len(s)
 
     def unshown(self):
         """Text the pages have not had, once it reads as CW ('' otherwise)."""
@@ -478,6 +508,7 @@ class Skimmer:
                 cands.append((float(hi[j]), j + self.k_lo, j))
         cands.sort(reverse=True)
         evicted = 0
+        new = []
         kept = []
         mask = 10 ** (MASK_DB / 10)
         for c in cands:
@@ -529,9 +560,13 @@ class Skimmer:
             # Replay the 2 s that found it: the start of a CQ is the part that matters.
             for i, x in enumerate(amp):
                 ch.feed(float(x), first + i)
-            ch.seen = self.frame
+            ch.seen = ch.found = self.frame
+            new.append(ch)
+        # In step (voice) or opposite step (FSK) is judged before a new
+        # channel's replay shows anything.
+        self._sync(p)
+        for ch in new:
             events += self._text(ch)
-        self._sync()
         for cid, ch in list(self.channels.items()):
             if self.frame - max(ch.seen, ch.last_mark) > self.idle:
                 del self.channels[cid]
@@ -540,8 +575,12 @@ class Skimmer:
                                "credible": ch.ever_credible})
         return events
 
-    def _sync(self):
-        """Mark channels whose keying moves in step with another's: voice."""
+    def _sync(self, p=None):
+        """Mark channels whose keying moves in step with another's (voice),
+        or whose power moves in opposite step a tone shift away (FSK: mark
+        and space). p: the search's last 2 s of spectrum, oldest first."""
+        if p is not None:
+            self._fsk(p)
         chans = [c for c in self.channels.values() if len(c.hist) >= c.hist.maxlen // 2]
         if len(chans) < 2:
             return
@@ -563,6 +602,29 @@ class Skimmer:
                     weak.sync_until = hold
                     if strong.hi < 10 * weak.hi:
                         strong.sync_until = hold
+
+    def _fsk(self, p):
+        """Mark pairs of channels that are one FSK signal's mark and space."""
+        chans = list(self.channels.values())
+        if len(chans) < 2:
+            return
+        m = len(p) // HIST_STEP * HIST_STEP
+        if m < 2 * DETECT_EVERY:
+            return
+        lv = np.array([np.log(p[-m:, c.k - 1:c.k + 2].sum(axis=1, dtype=np.float64) + 1e-20)
+                       .reshape(-1, HIST_STEP).mean(axis=1) for c in chans])
+        live = lv.std(axis=1) > 0.05            # its level moves at all (log units): silence has no correlation
+        hold = self.frame + int(SYNC_HOLD_S / FRAME_S)
+        level = 10 ** (FSK_LEVEL_DB / 20)
+        for a in range(len(chans)):
+            for b in range(a + 1, len(chans)):
+                ca, cb = chans[a], chans[b]
+                if not (live[a] and live[b] and FSK_MIN_HZ <= abs(ca.hz - cb.hz) <= FSK_MAX_HZ
+                        and max(ca.hi, cb.hi) <= level * min(ca.hi, cb.hi)):
+                    continue
+                if float(np.corrcoef(lv[a], lv[b])[0, 1]) <= FSK_CORR:
+                    ca.sync_until = max(ca.sync_until, hold)
+                    cb.sync_until = max(cb.sync_until, hold)
 
     def _refine(self, hi, j):
         """The peak's frequency between bins (parabolic, on log power)."""
