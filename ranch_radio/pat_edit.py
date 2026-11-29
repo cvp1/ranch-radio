@@ -441,15 +441,23 @@ def apply(path, to, port, home, lane, log=print, today=None, writer=None, expect
                                f"is (the original is in {bak})")
         try:
             _write(path, raw, mode, expect=now, aside=f"{bak}.unrestored", note=log)
-            restored = Path(path).read_bytes() == raw
         except Conflict as e:
             raise PatEditError(f"Pat's config {path}: {why}; someone else saved it meanwhile, so their version "
                                f"stays ({e})") from None
         except OSError:
+            raise PatEditError(f"Pat's config {path}: {why}; the original could not be put back. "
+                               f"PUT IT BACK BY HAND: cp {bak} {path}") from None
+        # _write returned: the original was published. Bytes that differ now are
+        # a save that landed after it, never ours: say so, and never advise a cp
+        # of the backup over them (panel toggle r5: codex, reproduced 2026-11-29).
+        try:
+            restored = Path(path).read_bytes() == raw
+        except OSError:
             restored = False
         raise PatEditError(f"Pat's config {path}: {why}; "
                            + (f"the original was put back (copy kept in {bak})" if restored else
-                              f"PUT IT BACK BY HAND: cp {bak} {path}"))
+                              f"the original was put back, then someone else saved it; their version stays "
+                              f"(the original is in {bak})"))
     for e in out:
         log(f"Pat's config: {e['key']} {json.dumps(e['from'])} -> {json.dumps(e['to'])}")
     log(f"Pat's config backed up to {bak}")
