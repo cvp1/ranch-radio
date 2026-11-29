@@ -23,7 +23,11 @@
 //                 (PgUp/PgDn), a repeated CQ that stops when someone answers,
 //                 Esc stops. Everything is the radio server's to allow
 //                 (cw_keyer.py): what it says (refused and why, sending,
-//                 done, stopped) is shown as is.
+//                 done, stopped, "the radio didn't key") is shown as is.
+//                 Power (W) beside the speed: set on the radio for each
+//                 message and put back after (the radio server does it).
+//                 Ready to send also shows the radio's break-in: off, the
+//                 IC-7300 takes a message and never keys, so Set Semi.
 //   Received      every CW signal heard, one card per frequency (the add-on's
 //                 cw_received threads): frequency, speed, SNR, CQ, the
 //                 callsigns heard (click: their call; double click: the
@@ -59,7 +63,7 @@
     CALL: "their call", NAME: "their name", RST: "the RST you give", NR: "your contest serial",
     MYCALL: "your call", MYNAME: "your name", MYQTH: "your QTH",
   };
-  const tx = { wpm: 22, mycall: "", myname: "", myqth: "", call: "", rst: "599", name: "", nr: 1,
+  const tx = { wpm: 22, watts: 25, mycall: "", myname: "", myqth: "", call: "", rst: "599", name: "", nr: 1,
     macros: DEFAULT_MACROS, repeat: 3, gap: 8 };
   try { Object.assign(tx, JSON.parse(localStorage.getItem("cw.tx") || "{}")); } catch { /* defaults */ }
   // Labels from before 2026-11-29 that read ambiguously: renamed where untouched.
@@ -134,8 +138,21 @@
         cwMode ? "" : "The radio only sends CW in CW mode."],
       [!!tx.mycall, tx.mycall ? `You are ${esc(tx.mycall)}` : "Set your call below", "Your call goes into every macro."],
     ];
+    // Break-in: with it off the IC-7300 takes a message and never keys.
+    const bk = (s.radio_set || {}).bkin;
+    if (bk !== undefined) {
+      checks.splice(2, 0, [bk === 1 || bk === 2,
+        bk === 1 ? "Break-in Semi" : bk === 2 ? "Break-in Full" : bk === 0 ? "Break-in off: CW won't key" : "Break-in not read yet",
+        bk === 0 ? "The radio only transmits a CW message with break-in on. Set Semi." : "The radio keys itself for each message."]);
+    }
+    if (rc.power_settable) {
+      const now = (s.radio_set || {}).power, top = Number(rc.max_watts) || 100;
+      const nowW = Number.isFinite(now) ? Math.round((now * top) / 255) : null;
+      checks.push([true, `Sends at ${Number(tx.watts)} W`, `Set on the radio for each message, then put back${nowW != null ? ` (it's at ${nowW} W now)` : ""}. Change it next to the speed.`]);
+    }
     const fix = !cwMode && Number.isFinite(d.freq) && d.freq > 0
       ? `<button type="button" class="chip chip-mini cw-tocw" title="Keep the frequency, switch the mode to CW">Switch to CW</button>` : "";
+    const semi = bk === 0 ? `<button type="button" class="chip chip-mini cw-semi" title="Set the radio's break-in to Semi">Set Semi</button>` : "";
     return `<div class="panel cw-headcard${onAir ? " onair" : ""}">
       <div class="cw-head-top">
         <div class="cw-dial">
@@ -148,7 +165,7 @@
       </div>
       <div class="cw-ready"><span class="label">Ready to send</span>
         ${checks.map(([ok, txt, tip]) => `<span class="cw-check ${ok ? "ok" : "no"}" title="${esc(tip)}">${ok ? "✓" : "!"} ${txt}</span>`).join("")}
-        ${fix}
+        ${fix}${semi}
       </div>
     </div>`;
   }
@@ -158,6 +175,8 @@
     headEl.innerHTML = head();
     const b = headEl.querySelector(".cw-tocw");
     if (b) b.onclick = () => tune(Number(snap.dial.freq), "CW: switching the radio to CW");
+    const sb = headEl.querySelector(".cw-semi");
+    if (sb) sb.onclick = () => { api.send("bkin", { v: 1 }); toast("CW: break-in set to Semi"); };
   }
 
   // ---- the guide
@@ -476,6 +495,7 @@
     if (f.missing.length) { toast(`CW: fill in ${f.missing.map((k) => `{${k}} (${FIELDS[k]})`).join(", ")} first`, "warn"); return; }
     if (!f.text) return;
     const extra = { text: f.text, wpm: tx.wpm };
+    if ((snap.radio_cw || {}).power_settable) extra.watts = tx.watts;
     if (opts.repeat) { extra.repeat = tx.repeat; extra.gap = tx.gap; }
     api.send("send", extra);
     if (f.usedNr) { tx.nr += 1; keepTx(); syncFields(); }
@@ -529,7 +549,8 @@
       <div class="cw-sendrow">
         <div class="cw-speed"><button type="button" class="chip chip-mini cw-slow" title="PgDn">−</button>
           <input class="cw-in cw-wpm" data-k="wpm" size="2" title="Speed, WPM (6–48)"><span>WPM</span>
-          <button type="button" class="chip chip-mini cw-fast" title="PgUp">+</button></div>
+          <button type="button" class="chip chip-mini cw-fast" title="PgUp">+</button>
+          <input class="cw-in cw-watts" data-k="watts" size="3" title="CW power, watts: set on the radio for each message, then put back"><span>W</span></div>
         <input class="cw-line" placeholder="Type a message, Enter sends (Esc stops)" spellcheck="false" autocomplete="off">
         <button type="button" class="chip cw-go">Send</button>
         <button type="button" class="chip cw-stop" title="Esc">Stop</button>
@@ -543,15 +564,16 @@
     txEl.querySelectorAll(".cw-in").forEach((el) => {
       el.onchange = () => {
         const k = el.dataset.k;
-        if (["wpm", "nr", "repeat", "gap"].includes(k)) {
+        if (["wpm", "nr", "repeat", "gap", "watts"].includes(k)) {
           const n = parseInt(el.value, 10);
-          const lim = { wpm: [6, 48], nr: [1, 99999], repeat: [1, 10], gap: [3, 60] }[k];
+          const lim = { wpm: [6, 48], nr: [1, 99999], repeat: [1, 10], gap: [3, 60],
+            watts: [1, Number((snap.radio_cw || {}).max_watts) || 100] }[k];
           if (Number.isFinite(n)) tx[k] = Math.max(lim[0], Math.min(lim[1], n));
         } else tx[k] = ["call", "mycall"].includes(k) ? el.value.trim().toUpperCase() : el.value.trim();
         if (k === "call") tx.callAuto = !tx.call;      // typed: yours; emptied: fills again
         if (k === "name") tx.nameAuto = !tx.name;
         keepTx(); syncFields();
-        if (k === "mycall" || k === "call") render();
+        if (k === "mycall" || k === "call" || k === "watts") render();
       };
     });
     const speed = (d) => { tx.wpm = Math.max(6, Math.min(48, tx.wpm + d)); keepTx(); syncFields(); };
@@ -663,7 +685,8 @@
     else if (m.event === "logged") snap.log = [m.entry].concat(snap.log || []).slice(0, 100);
     else if (m.event === "log") snap.log = m.log || [];
     else if (m.event === "tx") { snap.tx = m.tx; snap.queue = m.queue; snap.repeat = m.repeat; txStatus(); return; }
-    else if (m.event === "radio_cw") { snap.radio_cw = m.radio_cw; txStatus(); return; }
+    else if (m.event === "radio_cw") { snap.radio_cw = m.radio_cw; txStatus(); }
+    else if (m.event === "radio_set") snap.radio_set = m.radio_set;
     render();
   }
 

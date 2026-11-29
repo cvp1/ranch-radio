@@ -216,6 +216,58 @@ async def main():
         check("--no-tx: refused", ok, why)
     await run(notx, ("--no-tx",))
 
+    # --- break-in, the power for CW, a radio that never keys
+    async def keying(page, _new):
+        await tune(page, 7_030_000, "CW")
+        check("the IC-7300's break-in is in its state (the sim: semi)", page.state("bkin") == 1, repr(page.state("bkin")))
+        await page.send({"t": "set", "k": "bkin", "v": 0})
+        await page.wait(lambda: page.state("bkin") == 0, 2)
+        ok, why = await refused(page, "TEST", 25, "break-in is off")
+        check("break-in off: refused, saying how to fix it", ok and "Semi" in why, why)
+        await page.send({"t": "set", "k": "bkin", "v": 1})
+        await page.wait(lambda: page.state("bkin") == 1, 2)
+        await page.send({"t": "cw_send", "text": "TEST", "wpm": 25})
+        check("Set Semi (a set of bkin 1): then sent", await page.wait(lambda: page.cw("sending"), 3))
+        await page.wait(lambda: page.cw("done"), 6)
+
+        base = page.state("power")
+        n = len(page.cw("refused"))
+        await page.send({"t": "cw_send", "text": "TEST", "wpm": 25, "watts": 500})
+        await page.wait(lambda: len(page.cw("refused")) > n, 3)
+        why = page.cw("refused")[-1]["why"]
+        check("power out of range: refused, naming the radio's 1..100 W", "1..100 W" in why, why)
+        seen = []
+        await page.send({"t": "cw_send", "text": "TEST TEST", "wpm": 25, "watts": 25})
+        await page.wait(lambda: page.state("tx") is True, 3)
+        seen.append(page.state("power"))
+        check("25 W asked: the radio's power set to 64/255 while it sends", seen == [64], f"{seen} (was {base})")
+        await page.wait(lambda: page.cw("done") and len(page.cw("done")) >= 2, 8)
+        check("  and put back to what it was once receiving",
+              await page.wait(lambda: page.state("power") == base, 8), f"{page.state('power')} vs {base}")
+
+        await page.send({"t": "cw_send", "text": "TEST TEST TEST", "wpm": 20, "watts": 25})
+        await page.wait(lambda: page.state("power") == 64, 3)
+        await page.send({"t": "set", "k": "power", "v": 200})
+        await page.wait(lambda: len(page.cw("done")) >= 3, 10)
+        await asyncio.sleep(1.0)
+        check("  power changed by someone meanwhile: theirs stands, not put back", page.state("power") == 200,
+              repr(page.state("power")))
+
+        await page.send({"t": "sim_panel", "d": {"bkin": None}})     # reads fine, never keys
+        await asyncio.sleep(0.3)
+        n = len(page.cw("stopped"))
+        await page.send({"t": "cw_send", "text": "CQ CQ DE N0CALL K", "wpm": 18})
+        stopped = await page.wait(lambda: len(page.cw("stopped")) > n, 5)
+        why = page.cw("stopped")[-1]["why"] if stopped else ""
+        check("a radio that never keys: stopped within KEY_WAIT_S, saying so", stopped and "didn't key" in why, why)
+        check("  the transmitter released", await page.wait(lambda: page.state("tx") is False, 1.5))
+        await page.send({"t": "sim_panel", "d": {"bkin": 1}})
+        await asyncio.sleep(0.3)
+        await page.send({"t": "cw_send", "text": "TEST", "wpm": 25})
+        check("  break-in back on: sent again (the refusal held nothing)", await page.wait(
+            lambda: len(page.cw("sending")) >= 5, 3), str(len(page.cw("sending"))))
+    await run(keying)
+
     async def tech(page, _new):
         await tune(page, 14_030_000, "CW")
         ok, why = await refused(page, "TEST", 25, "outside a Technician")
@@ -271,6 +323,20 @@ async def civ_frames():
         check("a character the keyer is not known to send: refused", False)
     except ValueError as e:
         check("a character the keyer is not known to send: refused, named", "'" in str(e), str(e))
+    r3 = civ.CivRadio(rigs.PROFILES["ic7300"], "/dev/null")
+    check("break-in polled on the IC-7300 (16 47)", (0x16, b"\x47") in r3._slow_polls)
+    check("  not on a rig without bkin (the G90)",
+          (0x16, b"\x47") not in civ.CivRadio(rigs.PROFILES["g90"], "/dev/null")._slow_polls)
+    r3._handle(bytes([0xE0, 0x94, 0x16, 0x47, 0x00]))
+    check("  its reply read: 00 is off", r3.state["bkin"] == 0, repr(r3.state["bkin"]))
+    await r3.set("bkin", 1)
+    q = [f for k, f in r3._cmds.items() if k == "bkin"]
+    check("  set semi: 16 47 01", q and q[0][4:-1].hex() == "164701", q[0].hex(" ") if q else "")
+    r3._last_written = r3._frame(0x17, b"TEST")
+    r3._handle(bytes([0xE0, 0x94, civ.NG]))
+    r3._last_written = r3._frame(0x14, b"\x0a\x00\x64")
+    r3._handle(bytes([0xE0, 0x94, civ.NG]))
+    check("an NG reply to a 17 frame counts as a refused CW frame; to anything else, not", r3.cw_ng == 1, str(r3.cw_ng))
     check("only the IC-7300 has cw_send (the G90 does not)",
           ("cw_send" in rigs.PROFILES["ic7300"]["features"], "cw_send" in rigs.PROFILES["g90"]["features"],
            "cw_send" in rigs.PROFILES["ic705"]["features"]) == (True, False, False))

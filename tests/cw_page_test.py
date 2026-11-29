@@ -237,6 +237,27 @@ try:
     setup(f"({Q})('.cw-macro').click()")
     check("  and sends nothing", sent(), [])
 
+    # --- break-in and power
+    setup("__impl.cw.event(" + json.dumps({"event": "radio_cw", "radio_cw": {"wired": True, "license_class": "general",
+                                                                                "power_settable": True, "max_watts": 100}}) + ")")
+    setup("__impl.cw.event(" + json.dumps({"event": "radio_set", "radio_set": {"power": 255, "bkin": 0}}) + ")")
+    hd = b.js(f"({TEXT})('.cw-headcard')")
+    check("break-in off: the ready list says CW won't key, and the power it sends at",
+          ("Break-in off" in hd, "Sends at 25 W" in hd), (True, True))
+    check("  the item marked not ready", b.js("[...document.querySelectorAll('#j .cw-check.no')].some((e) => e.textContent.includes('Break-in off'))"), True)
+    sent()
+    setup(f"({Q})('.cw-semi').click()")
+    check("Set Semi: asks the add-on for break-in 1", sent(), [["bkin", {"v": 1}]])
+    setup("__impl.cw.event(" + json.dumps({"event": "radio_set", "radio_set": {"power": 255, "bkin": 1}}) + ")")
+    check("  break-in semi: ready, no button", ("Break-in Semi" in b.js(f"({TEXT})('.cw-headcard')"), b.js(f"!!({Q})('.cw-semi')")),
+          (True, False))
+    set_field("watts", "30")
+    setup(f"({Q})('.cw-macro').click()")
+    check("Send carries the power set beside the speed", [x[1].get("watts") for x in sent()], [30])
+    set_field("watts", "900")
+    check("  clamped to the radio's maximum", b.js("JSON.parse(localStorage.getItem('cw.tx')).watts"), 100)
+    set_field("watts", "25")
+
     # --- macros edited in place
     setup(f"({Q})('.cw-edit').click()")
     setup(f"(() => {{ ({Q})('.cw-mlabel[data-i=\"5\"]').value = 'Rig'; ({Q})('.cw-mtext[data-i=\"5\"]').value = 'RIG IC7300 PWR 100W'; ({Q})('.cw-msave').click(); }})()")

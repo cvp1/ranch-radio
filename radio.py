@@ -97,6 +97,8 @@ def settable(caps):
             v[k] = _flag
     if "tuner" in feats:
         v["tuner"] = _int_range(0, 2)
+    if "bkin" in feats:
+        v["bkin"] = _int_range(0, 2)      # CW break-in: 0 off, 1 semi, 2 full
     if "vfo_b" in feats:
         v["freq_b"] = _int_range(*caps["freq"])
         v["vfo"] = _choice(["A", "B"])
@@ -116,6 +118,8 @@ class Radio:
         self.state = dict(DEFAULT_STATE)
         for k in caps.get("unreadable", []):
             self.state[k] = None        # unknown until set from here
+        if "bkin" in caps["features"]:
+            self.state["bkin"] = None   # CW break-in, unknown until the radio says
         lo, hi = caps["freq"]
         if not lo <= self.state["freq"] <= hi:   # e.g. a VHF/UHF-only rig
             self.state["freq"] = self.state["freq_b"] = lo + 174_000
