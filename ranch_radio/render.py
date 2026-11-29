@@ -1147,7 +1147,12 @@ def _linux(h):
     host, py, repo = h["host"], _unit_path(h["python"]), _unit_path(h["repo"])
     arts = []
     for r in h["radios"]:
-        rid, dev = r["id"], systemd_escape_path(r["device"]) + ".device"
+        rid = r["id"]
+        # A network radio (OpenX6X00's TCI server: "device" is host[:port]) has no
+        # device unit to bind to; its server starts with the session and reconnects.
+        dev = systemd_escape_path(r["device"]) + ".device" if r["device"].startswith("/dev/") else None
+        binds = [("BindsTo", dev), ("After", dev)] if dev else []
+        wanted = [("WantedBy", dev if dev else "default.target")]
         svc, sock = f"{rid}-remote.service", f"{rid}-remote.socket"
         pre = []
         if r.get("lane"):
@@ -1158,8 +1163,7 @@ def _linux(h):
         argv = exec_line([py, f"{repo}/server.py"] + server_args(h, r, _unit_path))
         unit_deps = [("Description", r.get("description", f"Ranch Radio: {r['name']}")),
                      ("After", "network-online.target sound.target pipewire.service wireplumber.service"),
-                     ("Wants", "pipewire.service wireplumber.service"),
-                     ("BindsTo", dev), ("After", dev)]
+                     ("Wants", "pipewire.service wireplumber.service")] + binds
         if r.get("rigctl") and r["rigctl"] > 0:
             unit_deps += [("Wants", sock), ("After", sock)]
         arts.append(Artifact(rid, f"{UNIT_DIR}/{svc}", "systemd", unit(host, [
@@ -1170,14 +1174,13 @@ def _linux(h):
                                ("FileDescriptorStoreMax", "16"), ("FileDescriptorStorePreserve", "restart"),
                                ("RuntimeDirectory", f"{rid}-remote"), ("RuntimeDirectoryPreserve", "restart"),
                                ("TimeoutStopSec", "10")]),
-            ("Install", [("WantedBy", dev)])])))
+            ("Install", wanted)])))
         if r.get("rigctl") and r["rigctl"] > 0:
             arts.append(Artifact(rid, f"{UNIT_DIR}/{sock}", "systemd", unit(host, [
                 ("Unit", [("Description", f"rigctl port ({r['rigctl']}) for Ranch Radio ({r['name']}), "
-                                          "held across server restarts"),
-                          ("BindsTo", dev), ("After", dev)]),
+                                          "held across server restarts")] + binds),
                 ("Socket", [("ListenStream", f"0.0.0.0:{r['rigctl']}")]),
-                ("Install", [("WantedBy", dev)])])))
+                ("Install", wanted)])))
         for name, lines in (r.get("dropins") or {}).items():
             body = HEADER.format(host=host) + "[Service]\n" + "".join(l + "\n" for l in lines)
             arts.append(Artifact(rid, f"{UNIT_DIR}/{svc}.d/{name}", "systemd", body))

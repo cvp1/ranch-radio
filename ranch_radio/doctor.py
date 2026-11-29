@@ -248,7 +248,10 @@ def machine(h, budget_s=None, include_available=False):
             out += _need("core", n, None, py, sp, h["os"])
     for r in h["radios"]:
         dev = r["device"]
-        if os.path.exists(dev) and not os.access(dev, os.R_OK | os.W_OK):
+        if not dev.startswith("/dev/"):
+            # A network radio (TCI: host[:port]); the server reconnects to it, nothing to open here.
+            out.append(Check(r["id"], OK, f"network radio at {dev} (reached over the LAN, not checked here)"))
+        elif os.path.exists(dev) and not os.access(dev, os.R_OK | os.W_OK):
             try:
                 import grp
                 group = grp.getgrgid(os.stat(dev).st_gid).gr_name
