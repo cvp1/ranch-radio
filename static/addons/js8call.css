@@ -93,6 +93,46 @@
 .js8call .js8-sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 .js8call .js8-grow { flex: 1; }
 .js8call .js8-ask { margin-right: 2px; }
+.js8call .js8-answers { display: inline-flex; align-items: center; gap: 6px; }
+.js8call .js8-answers[hidden] { display: none; }
+.js8call .js8-anslabel { color: var(--ok); }
+.js8call .js8-tools .js8-ans { color: var(--ok); border-color: rgba(var(--ok-rgb), .6); background: rgba(var(--ok-rgb), .14);
+  box-shadow: 0 0 0 1px rgba(var(--ok-rgb), .25); }
+.js8call .js8-tools .js8-ans:not(:disabled):hover { background: rgba(var(--ok-rgb), .26); }
+.js8call .js8-tools .js8-cmdbtn { display: inline-flex; align-items: center; gap: 6px; font-family: var(--sans); }
+.js8call .js8-tools .js8-cmdbtn.on { border-color: var(--accent); background: rgba(var(--accent-rgb), .18); }
+.js8call .js8-cmdbtn kbd { font: 600 10px var(--mono); padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); }
+
+/* the Commands palette, over the composer */
+.js8call .js8-sendpanel { position: relative; }
+.js8call .js8-palette { position: absolute; z-index: 20; left: 8px; right: 8px; bottom: calc(100% - 6px);
+  display: flex; flex-direction: column; max-height: 460px; border: 1px solid var(--line-hi, var(--line));
+  border-radius: 10px; background: linear-gradient(var(--panel-hi), var(--panel-hi)), var(--bg); box-shadow: 0 18px 48px -12px rgba(0, 0, 0, .6); overflow: hidden; }
+.js8call .js8-palette[hidden] { display: none; }
+.js8call .js8-pfind { flex: none; margin: 10px 10px 6px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--well, rgba(0,0,0,.25)); color: var(--text); font: 500 14px var(--sans); }
+.js8call .js8-pfind:focus { outline: none; border-color: var(--accent); }
+.js8call .js8-plist { overflow: auto; padding: 0 6px 6px; }
+.js8call .js8-pgroup { position: sticky; top: 0; z-index: 1; padding: 8px 8px 4px; background: var(--bg);
+  font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.js8call .js8-prow { display: grid; grid-template-columns: 8.5em minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.js8call .js8-prow.act { background: rgba(var(--accent-rgb), .16); box-shadow: inset 3px 0 0 var(--accent); }
+.js8call .js8-prow.off { cursor: not-allowed; }
+.js8call .js8-prow.off .js8-pcmd, .js8call .js8-prow.off .js8-pwhat { opacity: .45; }
+.js8call .js8-pcmd { font: 700 12.5px var(--mono); color: var(--text); }
+.js8call .js8-pwhat { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.js8call .js8-psend { font: 500 11.5px var(--mono); color: var(--muted); white-space: nowrap; max-width: 22em; overflow: hidden; text-overflow: ellipsis; }
+.js8call .js8-prow.off .js8-psend { font-family: var(--sans); color: var(--warm); }
+.js8call .js8-pempty { padding: 14px 10px; color: var(--muted); font-style: italic; }
+.js8call .js8-pfoot { padding: 6px 12px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+.js8call .js8-arghint { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.js8call .js8-arghint[hidden] { display: none; }
+.js8call .js8-arghint b { font-family: var(--mono); color: var(--accent); }
+@media (max-width: 700px) {
+  .js8call .js8-prow { grid-template-columns: 7em minmax(0, 1fr); }
+  .js8call .js8-psend { grid-column: 2; }
+}
 .js8call .js8-offwrap { display: inline-flex; align-items: center; gap: 6px; }
 .js8call .js8-offset { width: 6.5em; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--well, rgba(0,0,0,.25)); color: var(--text); font: 500 13px var(--mono); }
