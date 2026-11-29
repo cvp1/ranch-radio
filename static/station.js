@@ -821,20 +821,26 @@ const station = (() => {
 
   function drawBar() {
     const el = $("#rig-bar");
-    el.hidden = !radios.length;
+    const aux = auxRigs();
+    el.hidden = !radios.length && !aux.length;
     if (el.hidden) return;
     const fid = focusId();
-    const sig = radios.map((r) => `${r.id}:${r.present ? 1 : 0}`).join(",") + `|${fid}`;
+    const sig = radios.map((r) => `${r.id}:${r.present ? 1 : 0}`).join(",") + `|${fid}|` + aux.map((a) => a.name).join(",");
     if (sig !== barSig) {
       barSig = sig;
       entryFor = null;            // a rebuild drops an open entry (PR 1d)
       el.innerHTML = "";
       for (const r of radios) el.append(rigEl(r, r.id === fid));
-      el.append(stopEl());
+      for (const a of aux) el.append(auxEl(a));
+      if (radios.length) el.append(stopEl());
     }
     for (const r of radios) {
       const d = [...el.children].find((c) => c.dataset.id === r.id);
       if (d) fillRig(d, r);
+    }
+    for (const a of aux) {
+      const d = [...el.children].find((c) => c.dataset.addon === a.name);
+      if (d) fillAux(d, a);
     }
     fillStop(el.querySelector(".rb-stop"));
     barInert();
@@ -849,6 +855,46 @@ const station = (() => {
     for (const c of el.children) c.inert = w && !c.classList.contains("rb-stop");
     const c = el.querySelector(".rb-stop-cancel");
     if (c) c.inert = w;
+  }
+
+  // Radio add-ons in the bar (the UV-50PRO, 2026-11-28): radios with no CAT
+  // and no server of their own, so never the focus radio, never tuned from
+  // here and not in STOP TX all HF (the packet hub has its own Off). The chip
+  // shows the channel, frequency, band, RX/TX and RSSI, and opens the tab.
+  function auxRigs() {
+    return addons.list().filter((d) => d.group === "radios")
+      .map((d) => ({ name: d.name, label: d.label, rig: addons.rig(d.name) })).filter((a) => a.rig);
+  }
+
+  function auxEl(a) {
+    const d = document.createElement("div");
+    d.className = "rb-rig rb-aux";
+    d.dataset.addon = a.name;
+    d.innerHTML = `<a class="rb-name" href="#/${encodeURIComponent(a.name)}" title="Open the ${esc(a.label)}'s tab">` +
+      `<i class="st-dot"></i><b>${esc(a.label)}</b></a>` +
+      `<span class="rb-ch"></span><span class="rb-f"></span><span class="rb-mode"></span><span class="rb-band"></span>` +
+      `<span class="rb-meter" aria-hidden="true"><i></i></span><span class="rb-lvl"></span>` +
+      `<span class="rb-air" hidden>ON AIR</span>`;
+    return d;
+  }
+
+  function fillAux(d, a) {
+    const g = a.rig, off = g.state === "off", tx = g.state === "tx";
+    const put = (sel, text) => { const e = d.querySelector(sel); if (e.textContent !== text) e.textContent = text; };
+    d.classList.toggle("tx", tx);
+    d.classList.toggle("off", off);
+    d.querySelector(".st-dot").className = `st-dot ${tx ? "tx" : off ? "off" : "ok"}`;
+    const band = g.hz ? bandOf(g.hz) : null;
+    put(".rb-ch", g.chan || "");
+    put(".rb-f", g.hz ? fmtFreq(g.hz) : off ? "offline" : "…");
+    put(".rb-mode", g.mode || "");
+    put(".rb-band", band ? (band.label || `${band.n} m`) : "");
+    d.querySelector(".rb-meter").hidden = g.pct == null;
+    d.querySelector(".rb-meter i").style.width = `${clamp(g.pct || 0, 0, 100).toFixed(0)}%`;
+    put(".rb-lvl", g.lvl || "");
+    d.querySelector(".rb-air").hidden = !tx;
+    const t = `${a.label}: ${g.title || ""}. Shown here only: tune it on its tab; STOP TX all HF does not reach it.`;
+    if (d.title !== t) d.title = t;
   }
 
   function rigEl(r, focus) {
@@ -1458,8 +1504,11 @@ const station = (() => {
       // to load keeps its card, which says why (2026-11-23, bug bash: #193
       // folded it into the chip and the reason was lost).
       if (c.state === "off" && t?.off && !d.error) { offline.push([d.label, `#/${d.name}`]); continue; }
-      put(d.group, { title: d.label, icon: mission.KIND[d.name] || (d.group === "radios" ? "handheld" : "dot"), state: known ? c.state : "ok", tag: known ? (c.state === "off" ? "off" : "") : c.state,
-        lines: c.lines, href: `#/${d.name}` });
+      // A radio add-on (the UV-50PRO, 2026-11-28) may draw the HF radios'
+      // card: big (frequency), sub and a meter.
+      put(d.group, { title: d.label, icon: mission.KIND[d.name] || (d.group === "radios" ? "handheld" : "dot"), state: known ? c.state : "ok",
+        tag: known ? (c.tag || (c.state === "off" ? "off" : "")) : c.state,
+        big: c.big, sub: c.sub, meter: c.meter, lines: c.lines, href: `#/${d.name}` });
     }
     el.innerHTML = "";
     for (const g of lanes) {
@@ -1679,6 +1728,7 @@ const station = (() => {
           // Cards through homeChanged: at most three draws a second, and none off
           // the Shack (an add-on event can come several times a second).
           renderNav(); homeChanged();
+          renderBar();            // a radio add-on's chip (the UV-50PRO, 2026-11-28)
           if (LAYOUTS[route()]) { relayout(); operateStrip(); }   // an add-on on or off; the strip's data (PR 2b)
           else if (route() === "wall") relayout();                // the Map on or off (PR 5a)
         });

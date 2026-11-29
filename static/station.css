@@ -127,9 +127,13 @@ a.st-card:hover { border-color: rgba(var(--accent-rgb), .45); color: var(--text)
 .rig-bar[hidden], .rig-bar [hidden] { display: none !important; }
 .rb-rig { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 10px;
   border-radius: 9px; border: 1px solid var(--line); white-space: nowrap; }
-.rb-rig:not(.focus) { cursor: pointer; }
-.rb-rig:not(.focus):hover, .rb-rig:not(.focus):focus-visible { border-color: rgba(var(--accent-rgb), .45); }
-.rb-rig:not(.focus) :is(.rb-mode, .rb-band, .rb-meter, .rb-lvl) { display: none; }
+.rb-rig:not(.focus):not(.rb-aux) { cursor: pointer; }
+.rb-rig:not(.focus):not(.rb-aux):hover, .rb-rig:not(.focus):focus-visible { border-color: rgba(var(--accent-rgb), .45); }
+.rb-rig:not(.focus):not(.rb-aux) :is(.rb-mode, .rb-band, .rb-meter, .rb-lvl) { display: none; }
+/* A radio add-on (the UV-50PRO, 2026-11-28): shown in full, never the focus,
+   so it takes no click but its name's. */
+.rb-rig.rb-aux { cursor: default; }
+.rb-ch { color: var(--text); }
 .rb-rig.focus { background: rgba(var(--accent-rgb), .06); border-color: rgba(var(--accent-rgb), .35); }
 .rb-rig.tx { background: rgba(255,77,94,.08); border-color: rgba(255,77,94,.6); }
 .rb-rig.off { opacity: .6; }

@@ -12,7 +12,14 @@
 //   event(m)           a {"t": "addon", addon: name, ...} message
 //   off()              it was switched off: forget the device's state
 //   tab()              {dot: "ok"|"off"|"tx", off: bool, badge, title} for the nav
-//   card()             {state, lines: [html]} for the station's Shack
+//   card()             {state, lines: [html]} for the station's Shack; a radio
+//                      add-on may add big, sub (html) and meter {pct, text, tx}
+//                      as the HF radios' cards have
+//   rig()              a radio add-on's chip in the station's rig bar (UV-50PRO,
+//                      2026-11-28): {state: "ok"|"off"|"tx", f, chan, mode, band,
+//                      pct, lvl, title}; text only. The chip shows; it can't
+//                      tune, focus or STOP TX the radio (the bar's STOP TX is
+//                      for the HF radios' servers)
 //   data()             its current merged state, for other views (UX plan
 //                      5.3, PR 3a, 2026-11-19: this file keeps only the hello
 //                      snapshot); read through addons.data(name)
@@ -185,6 +192,13 @@ const addons = (() => {
       if (d.error) return { state: "off", lines: [esc(d.error)] };
       if (!d.on) return { state: "off", lines: ["Switched off", "Open →"] };
       return impl[name]?.card?.() || { state: "ok", lines: ["Open →"] };
+    },
+    // null when the add-on is not here, not loaded or switched off, or has
+    // no rig(): no chip in the bar.
+    rig(name) {
+      const d = desc[name];
+      if (!d || d.error || !d.on || !impl[name]?.rig) return null;
+      return impl[name].rig() || null;
     },
     // null when the add-on is not here, not loaded, switched off, or has no
     // data(): a reader shows that as unknown, never as an empty state.

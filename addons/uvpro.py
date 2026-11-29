@@ -33,6 +33,7 @@ Config (station.json "addons", or server.py --addons FILE):
     "uvpro": {
       "enabled": true,
       "address": "00:11:22:33:44:55",        # Linux: the radio's address; macOS: its CoreBluetooth UUID
+      "label": "UV-50PRO",                   # its name on the page (default "UV-PRO")
       "python": "~/.local/share/venvs/benlink/bin/python",
       "calls": ["N9ABC"],                    # the only calls the APRS beacon may use
       "hub": "http://127.0.0.1:7310",        # the packet hub (its status: no changes while a link is up)
@@ -271,6 +272,11 @@ class UvproAddon(Addon):
 
     def __init__(self, host, opts):
         super().__init__(host, opts)
+        # "label": the radio's name on the page (the tab, the Shack card, the
+        # rig bar), e.g. "UV-50PRO"; the protocol is the same (2026-11-28).
+        if opts.get("label"):
+            self.label = str(opts["label"])
+            self.title = f"BTECH {self.label}: channels, settings, battery and APRS beacon over Bluetooth"
         if not opts.get("address"):
             raise ValueError("uvpro needs \"address\": the radio's Bluetooth address (or macOS UUID)")
         hub = str(opts["hub"]).rstrip("/") if opts.get("hub") else None
