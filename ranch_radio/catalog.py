@@ -57,6 +57,12 @@ MODULES = [
      "code": "addons/js8call.py (relays js8_bridge.py), static/addons/js8call.js, js8call.css",
      "platforms": ["macos", "linux"],
      "ships": "the host file's addons block; needs the js8 module for anything to show"},
+    {"name": "varachat", "kind": "addon", "title": "The VARA Chat tab: keyboard chat over VARA HF (xara) with one "
+                                                    "station at a time; chat mode pauses Pat's VARA HF while it is on",
+     "code": "addons/varachat.py, vara_chat.py (xara's TNC ports; transmits only through the radio's VARA lane, "
+             "armed per call, listen window or session), static/addons/varachat.js, varachat.css",
+     "platforms": ["macos"],
+     "ships": "the host file's addons block; needs the vara module (xara as the VARA HF backend)"},
     {"name": "mesh", "kind": "addon", "title": "Meshtastic node on the page (channels, conversations, replies and reactions, "
                                                  "nodes with telemetry and requests, map with neighbour links, who hears us, settings); "
                                                  "on/off switch",

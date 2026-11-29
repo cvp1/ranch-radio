@@ -127,8 +127,11 @@ class RemoteLane:
     WebSocket to that radio's server, which holds the lane, the codec level
     and the end-of-session ID wait. The socket closing disarms the radio."""
 
-    def __init__(self, station, radio):
+    def __init__(self, station, radio, on_lost=None):
         self.station, self.radio, self.name = station, radio, radio.name
+        # on_lost(why): the radio disarmed (or asked to end) mid-session. A
+        # Winlink session aborts Pat; VARA chat (vara_chat.py) ends its link.
+        self.on_lost = on_lost or (lambda why: self.station.winlink.abort(why))
         self.ws = self.http = None
         self.radio_state = {"armed": False, "codec_db": None, "id": None}
         self._armed = asyncio.Event()
@@ -171,6 +174,20 @@ class RemoteLane:
         if not await st.winlink._ready():
             st.notice("The Winlink engine (Pat) is not answering; not connecting.", "warn", ws)
             return False
+        return await self.open(ws, self.scheme, winlink.url_freq_hz(url), winlink.url_hz(url), url)
+
+    async def open(self, ws, scheme, freq_hz, qsy_hz, what=None):
+        """Arm the radio's lane for `scheme` over its own WebSocket: True once
+        the radio says armed; False (the page told why) if it refused. What
+        arm() does after its Winlink checks; VARA chat calls it directly."""
+        st = self.station
+        self.end_wait_s, self._end_wait_bound = END_WAIT_S, False
+        self.page = ws
+        self.scheme = scheme
+        self._refusal = None
+        self._armed.clear()
+        self._disarmed.clear()
+        self._ending = False
         self.http = aiohttp.ClientSession()
         try:
             self.ws = await self.http.ws_connect(f"http://127.0.0.1:{self.radio.web}/ws"
@@ -186,8 +203,7 @@ class RemoteLane:
                 raise RuntimeError(f"its server has no {self.scheme} lane")
             self._reader = asyncio.ensure_future(self._read())
             await self.ws.send_str(json.dumps({"t": "winlink_arm", "v": True, "scheme": self.scheme,
-                                               "freq": winlink.url_freq_hz(url),
-                                               "qsy": winlink.url_hz(url)}))
+                                               "freq": freq_hz, "qsy": qsy_hz}))
             # Armed, or refused (a warning notice, or a disarm) as soon as the radio says.
             waits = [asyncio.ensure_future(self._armed.wait()), asyncio.ensure_future(self._disarmed.wait())]
             try:
@@ -202,7 +218,7 @@ class RemoteLane:
             st.notice(f"Winlink not started: {why}", "warn", ws)
             await self._close()
             return False
-        log.info("winlink: %s lane armed for %s", self.radio.name, url)
+        log.info("winlink: %s lane armed for %s", self.radio.name, what or self.scheme)
         return True
 
     def _take(self, d):
@@ -234,7 +250,7 @@ class RemoteLane:
                         # station ID (Mercury HF's session bound): Pat is
                         # aborted the usual way; its return ends the session
                         # (end() -> winlink_end), and the radio IDs, then disarms.
-                        asyncio.ensure_future(self.station.winlink.abort(str(m["end_request"])))
+                        asyncio.ensure_future(self.on_lost(str(m["end_request"])))
                     # the station-ID ledger reaches the pages through the radio's watch
                 elif m.get("t") == "notice":
                     if m.get("level") == "warn" and not self._armed.is_set():
@@ -251,7 +267,7 @@ class RemoteLane:
             self._disarmed.set()
             if self._armed.is_set() and not self._ending:
                 # The radio disarmed (or its server went away) mid-session.
-                await self.station.winlink.abort(f"the {self.radio.name} disarmed")
+                await self.on_lost(f"the {self.radio.name} disarmed")
 
     async def end(self, started, ok, reason, closing, notify):
         self._ending = True
@@ -724,10 +740,24 @@ class Station:
         if r not in able:
             return None, f"The {r.name} is not connected or has no {what} set up."
         if scheme == "varahf":
+            why = self.vara_chat_refusal()
+            if why:
+                return None, why
             why = self.vara_pat_refusal(r)
             if why:
                 return None, why
         return RemoteLane(self, r), None
+
+    def vara_chat_refusal(self):
+        """Why Pat may not use VARA HF now because VARA chat holds xara (it
+        serves one client at a time), or None."""
+        chat = self.addons.get("varachat") if self.addons and self.addons.is_on("varachat") else None
+        return chat.holds_vara() if chat is not None else None
+
+    def chat_lane(self, r, on_lost):
+        """A lane for VARA chat on radio r: armed like a Winlink session's
+        (the radio holds every gate), ended through on_lost if it disarms."""
+        return RemoteLane(self, r, on_lost=on_lost)
 
     def vara_pat_refusal(self, r):
         """Why Pat's config would let a VARA session key or tune outside the

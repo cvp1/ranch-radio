@@ -26,6 +26,12 @@ Environment:
   FAKE_XARA_EARLY_DISC "1": say DISCONNECTED as soon as "tx cw" is logged,
                     before the CW's T 0 (Pat returns mid-ID)
   FAKE_XARA_DIE_S   seconds into a session: exit 3 at once, mid-burst
+  FAKE_XARA_SCRIPT  "chat": a VARA chat link (tests/vara_chat_test.py): a
+                    CONNECT keys once and answers CONNECTED, or DISCONNECTED
+                    when the call is FAKE_XARA_NOANSWER; each line on the data
+                    port is keyed out and echoed back as "<them>: <line>";
+                    DISCONNECT ends with our QRT and CW ID; LISTEN ON with
+                    FAKE_XARA_INBOUND_S set: FAKE_XARA_CALLER (N0CALL) calls after that long
 """
 import json
 import os
@@ -159,7 +165,34 @@ class Session:
         time.sleep(CW_S)
         rig.set(False)
 
+    def run_chat(self, inbound=False):
+        event(route="chat", them=self.them, inbound=inbound)
+        if not inbound:
+            self.burst("tx c1 f1 Calling", 0.3)
+            if self.them == os.environ.get("FAKE_XARA_NOANSWER"):
+                self.stop = "noanswer"
+                self.say("DISCONNECTED")
+                return
+        self.say(f"CONNECTED {self.them if inbound else self.me} {self.me if inbound else self.them} {BW}")
+        while not self.stop:
+            time.sleep(0.05)
+        if self.stop in ("disconnect", "dropped"):
+            self.close_ours()
+        self.say("DISCONNECTED")
+        event(route="session_end", stop=self.stop)
+
+    def echo(self, line):
+        """A line from our data port: keyed out, then the other side's answer."""
+        self.burst("tx L3x1 Chat", 0.2)
+        if data_conn is not None:
+            try:
+                data_conn.sendall(f"{self.them}: {line}\r".encode())
+            except OSError:
+                pass
+
     def run(self):
+        if SCRIPT == "chat":
+            return self.run_chat()
         event(route="session", them=self.them)
         self.burst("tx c1 f1 Calling", 0.6)
         self.say(f"CONNECTED {self.me} {self.them} {BW}")
@@ -179,10 +212,23 @@ class Session:
 
 
 current = None
+data_conn = None
+mycall = CALL
+
+
+def inbound(conn, after):
+    global current
+    time.sleep(after)
+    if listening and (current is None or current.stop):
+        current = Session(conn, mycall, os.environ.get("FAKE_XARA_CALLER", "N0CALL"))
+        current.run_chat(inbound=True)
+
+
+listening = False
 
 
 def serve_cmd(conn):
-    global current
+    global current, mycall, listening
     buf = b""
     while True:
         try:
@@ -212,6 +258,15 @@ def serve_cmd(conn):
                 current = Session(conn, parts[1] if len(parts) > 1 else CALL, parts[2] if len(parts) > 2 else "?")
                 conn.sendall(b"OK\r")
                 threading.Thread(target=current.run, daemon=True).start()
+            elif word == "MYCALL":
+                mycall = line.split()[1] if len(line.split()) > 1 else CALL
+                conn.sendall(b"OK\r")
+            elif word == "LISTEN":
+                listening = line.upper().endswith("ON")
+                conn.sendall(b"OK\r")
+                if listening and os.environ.get("FAKE_XARA_INBOUND_S"):
+                    threading.Thread(target=inbound, args=(conn, float(os.environ["FAKE_XARA_INBOUND_S"])),
+                                     daemon=True).start()
             elif word in ("DISCONNECT", "ABORT"):
                 if current is not None and current.stop is None:
                     current.stop = "abort" if word == "ABORT" else "disconnect"
@@ -231,8 +286,22 @@ def listen(port, handler):
 
 
 def serve_data(conn):
-    while conn.recv(4096):
-        pass
+    global data_conn
+    data_conn = conn
+    buf = b""
+    while True:
+        try:
+            chunk = conn.recv(4096)
+        except OSError:
+            return
+        if not chunk:
+            return
+        buf += chunk
+        while b"\r" in buf:
+            line, buf = buf.split(b"\r", 1)
+            event(route="data", line=line.decode(errors="replace"))
+            if SCRIPT == "chat" and current is not None and not current.stop:
+                threading.Thread(target=current.echo, args=(line.decode(errors="replace"),), daemon=True).start()
 
 
 threading.Thread(target=listen, args=(PORT + 1, serve_data), daemon=True).start()

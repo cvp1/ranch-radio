@@ -217,6 +217,17 @@ MANIFESTS = {
         "ask": {},
         "needs": [],
     },
+    # The VARA Chat tab (vara_chat.py): xara's TNC while chat mode is on.
+    "varachat": {
+        "label": "VARA Chat",
+        "family": "addon",
+        "block": ("addons", "varachat"),
+        "os": ["macos"],
+        "requires": ["vara"],
+        "template": {"any": {"enabled": True}},
+        "ask": {},
+        "needs": [],
+    },
     "mesh": {
         "label": "Mesh (Meshtastic node)",
         "family": "addon",

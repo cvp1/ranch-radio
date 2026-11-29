@@ -768,6 +768,20 @@ class PatEngine:
             self.inbound = None
             self._send({"inbound": None})
 
+    def chat_refusal(self):
+        """Why VARA chat (vara_chat.py) may not take xara from Pat now, or
+        None: no session, connect, inbound call or listen window."""
+        if self._admitting or self._our_session():
+            return "a Winlink session is running"
+        if self.inbound:
+            return f"Pat is in a session with {self.inbound['call']}"
+        if self.pat_busy:
+            return ("Pat is busy (connected or dialing)" if self._status_live
+                    else "Pat's state is not known (no status from it)")
+        if self.listening or self._listen_busy:
+            return "a Winlink listen window is open"
+        return None
+
     def _busy_why(self):
         """Why a connect must not dial now (None = Pat is free)."""
         if self.inbound:
