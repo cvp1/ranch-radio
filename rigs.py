@@ -36,7 +36,10 @@ PROFILES = {
                "data_off_mod": [0x00, 0x66], "data_off_mod_usb": 0x03,
                # CI-V 17 "send CW message" (cw_keyer.py, 2026-11-29): the IC-7300
                # only until another Icom's keyer is checked on a real radio.
-               "features": _ICOM_FULL["features"] + ["cw_send"]},
+               # bkin: 16 47 break-in (00 off, 01 semi, 02 full). With it off
+               # the IC-7300 takes a 17 message and never keys (seen on the air,
+               # 2026-11-29), so it is read, shown and checked before sending.
+               "features": _ICOM_FULL["features"] + ["cw_send", "bkin"]},
     "ic705": {**_ICOM_FULL, "name": "IC-705", "addr": 0xA4, "max_watts": 10,
               "freq": [30_000, 470_000_000]},
     "ic7610": {**_ICOM_FULL, "name": "IC-7610", "addr": 0x98, "max_watts": 100,

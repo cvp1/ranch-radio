@@ -72,6 +72,9 @@ class SimRadio(Radio):
         self._task = None
         self._tune_until = 0.0
         self.audio_hint = {"noise": 0.1, "tone": 0.0, "voice": 0.0}
+        self.cw_ng = 0                   # as CivRadio: CW frames refused (never, here)
+        if "bkin" in caps["features"]:
+            self.state["bkin"] = 1       # semi break-in, as a CW operator leaves it
 
     async def start(self):
         self._update(connected=True)
@@ -91,6 +94,11 @@ class SimRadio(Radio):
             raise RuntimeError("this rig has no CW keyer over CAT")
         self.cw_sent = (self.cw_sent or []) + [(text, wpm)]
         self._cw_end_task_cancel()
+        if "bkin" in self.caps["features"] and self.state.get("bkin") not in (1, 2):
+            # As the IC-7300 with break-in off: taken, never keyed, no error.
+            # (A test sets bkin None from the panel: a radio that reads as
+            # fine and still doesn't key, for cw_keyer's KEY_WAIT_S.)
+            return
         self._update(tx=True)
         self._cw_end = asyncio.ensure_future(self._cw_done(cw_tx.duration_s(text, wpm)))
 

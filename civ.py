@@ -128,6 +128,8 @@ def poll_plan(caps):
         slow.append((0x16, b"\x40"))
     if "tuner" in feats:
         slow.append((0x1C, b"\x01"))
+    if "bkin" in feats:
+        slow.append((0x16, b"\x47"))       # CW break-in
     if "split" in feats:
         slow.append((0x0F, b""))
     if "vfo_b" in feats:
@@ -154,9 +156,9 @@ ORDERED_KEYS = {"tx", "tuner", "cw"}
 # 17 <ASCII text>, at most 30 characters a frame; 17 FF stops the keyer. Key
 # speed is 14 0C <two BCD digits pairs>, 0..255 over 6..48 WPM (Hamlib's
 # cw_lookup table: 6->0, 7->7, 20->84, 48->250; the line below meets those
-# within one count). Not yet checked on our IC-7300: whether BK-IN must be on
-# for 17 to transmit, its full character set, and prosigns as "^" + the pair
-# (the memory keyer's join). Sent here: letters, digits, space and / ? . , =,
+# within one count). On our IC-7300 (2026-11-29): with BK-IN off, 17 is
+# taken and nothing keys; with it on (semi), it keys. Not yet checked: its
+# full character set, and prosigns as "^" + the pair (the memory keyer's join). Sent here: letters, digits, space and / ? . , =,
 # prosigns joined with "^"; anything else was refused upstream (cw_morse).
 CW_FRAME_MAX = 30
 CW_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 /?.,=")
@@ -255,6 +257,8 @@ class CivRadio(Radio):
             self._mod_src = None                 # last 1A 05 <data_off_mod> reply
             self._mod_src_was = None             # the source to put back
         self._meter_raw = {}            # last raw reply per TX meter (change-only log)
+        self._last_written = None       # the frame an NG reply answers
+        self.cw_ng = 0                  # CW message frames the radio refused (cw_keyer watches it)
         self._tick = 0
         self._scope_buf = bytearray()
         self._scope_edges = None
@@ -365,6 +369,7 @@ class CivRadio(Radio):
 
     def _write(self, frame):
         os.write(self.fd, frame)
+        self._last_written = frame
         if is_ptt_frame(frame):
             self._ptt_sent_on, self._ptt_sent_at = bool(frame[6]), time.monotonic()
         elif len(frame) == 8 and frame[4:7] == b"\x1c\x01\x02":
@@ -558,7 +563,15 @@ class CivRadio(Radio):
         self._reply.set()
 
         if cmd == NG:
-            log.debug("radio rejected a command")
+            last = self._last_written
+            if last is not None and last[4] == 0x17 and last[5:6] != b"\xff":
+                # A CW message frame refused: the keyer sends nothing (cw_keyer
+                # stops and says so). The reply comes inside the pump's wait,
+                # before the next frame is written, so it is this frame's.
+                self.cw_ng += 1
+                log.warning("radio refused a CW message frame (NG)")
+            else:
+                log.debug("radio rejected a command")
         elif cmd in (0x00, 0x03) and len(body) >= 5:
             self._update(freq=from_bcd_le(body[:5]))
         elif cmd in (0x01, 0x04) and body:
@@ -590,6 +603,8 @@ class CivRadio(Radio):
                 self._update(nb=bool(v))
             elif sub == 0x40:
                 self._update(nr=bool(v))
+            elif sub == 0x47 and "bkin" in self.caps["features"]:
+                self._update(bkin=v)
         elif cmd == 0x11 and body:
             self._update(att=body[0] != 0)
         elif cmd == 0x1C and len(body) >= 2:
@@ -728,6 +743,8 @@ class CivRadio(Radio):
             self._queue(key, 0x16, bytes([0x22, int(v)]))
         elif key == "nr":
             self._queue(key, 0x16, bytes([0x40, int(v)]))
+        elif key == "bkin":
+            self._queue(key, 0x16, bytes([0x47, v]))
         elif key == "att":
             self._queue(key, 0x11, bytes([self.caps["att_on"] if v else 0]))
         elif key == "tx":

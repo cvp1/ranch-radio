@@ -98,7 +98,7 @@ class FakeRadio:
     async def ctl(self, request):
         ws = self.ws = web.WebSocketResponse()
         await ws.prepare(request)
-        hello = {"t": "hello", "state": {}}
+        hello = {"t": "hello", "state": {"power": 255, "bkin": 0, "freq": 7_030_000}}
         if not self.old:
             hello["cw"] = {"wired": True, "license_class": "general"}
         await ws.send_str(json.dumps(hello))
@@ -116,6 +116,8 @@ class FakeRadio:
                 await ws.send_str(json.dumps({"t": "cw", "state": "sending", "text": m["text"], "wpm": m["wpm"],
                                               "secs": self.secs}))
                 self._done = asyncio.ensure_future(self._finish(ws, m["text"]))
+            elif m["t"] == "set":
+                await ws.send_str(json.dumps({"t": "state", "d": {m["k"]: m["v"]}}))
             elif m["t"] == "cw_abort":
                 if self._done is None:          # cw_keyer.stop: says "stopped" only for a message it had
                     continue
@@ -167,13 +169,27 @@ async def main():
     await say(reg, "send", text="  CQ   TEST  ", wpm=24)
     check("Send: cw_send to the radio, words squeezed", await until(lambda: radio.sends() == ["CQ TEST"]), True)
     check("  with its speed", [m.get("wpm") for m in radio.got if m["t"] == "cw_send"], [24])
+    check("  no power asked: none sent (the radio's own stands)", "watts" in radio.got[-1], False)
+    check("the radio's power and break-in read from its hello", a.radio_set, {"power": 255, "bkin": 0})
+    check("  and offered to the page", a.snapshot()["radio_set"], {"power": 255, "bkin": 0})
+    await say(reg, "bkin", v=1)
+    check("Set Semi: a set of bkin 1 to the radio",
+          await until(lambda: any(m == {"t": "set", "k": "bkin", "v": 1} for m in radio.got)), True)
+    check("  the radio's state change read back", await until(lambda: a.radio_set.get("bkin") == 1), True)
+    n = len(radio.got)
+    await say(reg, "bkin", v=5)
+    await say(reg, "bkin", v=True)
+    await asyncio.sleep(0.3)
+    check("  a break-in value that isn't 0/1/2: nothing sent", len(radio.got), n)
     await until(lambda: a.tx and a.tx["state"] == "done")
-    await say(reg, "send", text="ONE", wpm=24)
+    await say(reg, "send", text="ONE", wpm=24, watts=25)
     await until(lambda: a.tx and a.tx["state"] == "sending")
-    await say(reg, "send", text="TWO", wpm=24)
-    await say(reg, "send", text="THREE", wpm=24)
+    await say(reg, "send", text="TWO", wpm=24, watts=25)
+    await say(reg, "send", text="THREE", wpm=24, watts=25)
     check("typed ahead: waits while one goes out", list(t for t, _ in a.queue), ["TWO", "THREE"])
     check("  then goes after done, in order", await until(lambda: radio.sends()[-3:] == ["ONE", "TWO", "THREE"]), True)
+    check("  each with the power the page asked for (queued ones too)",
+          [m.get("watts") for m in radio.got if m["t"] == "cw_send"][-3:], [25, 25, 25])
     await until(lambda: a.tx and a.tx["state"] == "done" and not a.queue)
     await say(reg, "send", text="BUSY", wpm=24)
     await until(lambda: a.tx and a.tx["state"] == "sending")

@@ -1598,7 +1598,7 @@ class Station(TxAudio):
             await self.tx_stop(ws, shutdown=m.get("shutdown") is True)
         elif t == "cw_send":
             wpm = m.get("wpm")
-            await self.cw.send(ws, str(m.get("text") or ""), wpm if wpm is not None else 20)
+            await self.cw.send(ws, str(m.get("text") or ""), wpm if wpm is not None else 20, watts=m.get("watts"))
         elif t == "cw_abort":
             await self.cw.stop("Stop pressed")
         elif t == "tx_resume":

@@ -135,6 +135,8 @@ class Cw(Addon):
         self._dirty_text = {}          # channel id -> text not yet sent to the pages
         self._ctl = None               # the radio's control socket (scope lines in, cw_send out)
         self.radio_cw = {}             # the radio server's cw snapshot (its hello): wired, license class
+        self.radio_set = {}            # the radio's own power and break-in (hello and state)
+        self.watts = None              # the power the page asked for with its last send
         self.tx = None                 # {"state", "text", "wpm", "secs", "why"}: the last word from the radio's keyer
         self.queue = collections.deque()   # [(text, wpm)] typed ahead
         self.repeat = None             # {"text", "wpm", "left", "gap", "since", "task"}
@@ -435,6 +437,7 @@ class Cw(Addon):
                 "channels": self._channels(), "activity": self._activity(), "log": self.log[:100],
                 "received": self._received_view(),
                 "tx": self.tx, "queue": [t for t, _ in self.queue], "radio_cw": self.radio_cw,
+                "radio_set": self.radio_set,
                 "repeat": None if self.repeat is None else {k: self.repeat[k] for k in ("text", "wpm", "left", "gap")}}
 
     async def command(self, ws, verb, m):
@@ -450,7 +453,15 @@ class Cw(Addon):
             self.emit({"event": "log", "log": []})
             return
         if verb == "send":
-            await self._page_send(ws, m.get("text"), m.get("wpm"), repeat=m.get("repeat"), gap=m.get("gap"))
+            await self._page_send(ws, m.get("text"), m.get("wpm"), repeat=m.get("repeat"), gap=m.get("gap"),
+                                  watts=m.get("watts"))
+            return
+        if verb == "bkin":
+            v = m.get("v")
+            if v not in (0, 1, 2) or isinstance(v, bool):
+                self.notice("CW: break-in is 0 (off), 1 (semi) or 2 (full).", "warn", ws)
+                return
+            await self._radio_send({"t": "set", "k": "bkin", "v": v})
             return
         if verb == "abort":
             self._stop_auto("Stop pressed")
@@ -475,10 +486,14 @@ class Cw(Addon):
             return "this radio can't send CW through its server; nothing sent."
         return None
 
-    async def _page_send(self, ws, text, wpm, repeat=None, gap=None):
+    async def _page_send(self, ws, text, wpm, repeat=None, gap=None, watts=None):
         text = " ".join(str(text or "").split())
         if not text:
             return
+        if watts is not None and (not isinstance(watts, int) or isinstance(watts, bool)):
+            self.notice("CW: the power must be a whole number of watts.", "warn", ws)
+            return
+        self.watts = watts             # the radio server checks it against the radio's range
         why = self.send_refusal()
         if why:
             self.notice(f"CW: {why}", "warn", ws)
@@ -517,6 +532,8 @@ class Cw(Addon):
             self.notice("CW: not connected to the radio's server; nothing sent.", "warn")
             return False
         if m.get("t") == "cw_send":
+            if self.watts is not None:
+                m = {**m, "watts": self.watts}     # queued and repeated messages too
             self.tx = {"state": "asked", "text": m["text"], "wpm": m["wpm"]}
             self._emit_tx()
             asyncio.ensure_future(self._ask_expires(self.tx))
@@ -545,6 +562,10 @@ class Cw(Addon):
         if m.get("t") == "hello":
             self.radio_cw = m.get("cw") or {}
             self.emit({"event": "radio_cw", "radio_cw": self.radio_cw})
+            self._radio_state(m.get("state") or {})
+            return
+        if m.get("t") == "state":
+            self._radio_state(m.get("d") or {})
             return
         if m.get("t") != "cw":
             return
@@ -555,6 +576,12 @@ class Cw(Addon):
         elif state == "done":
             self._after_done()
         self._emit_tx()
+
+    def _radio_state(self, d):
+        new = {k: d[k] for k in ("power", "bkin") if k in d and d[k] != self.radio_set.get(k)}
+        if new:
+            self.radio_set.update(new)
+            self.emit({"event": "radio_set", "radio_set": self.radio_set})
 
     def _after_done(self):
         if self.queue:
