@@ -32,7 +32,6 @@ kickstart are fakes, Pat's config is a temp file.
 """
 import asyncio
 import copy
-import functools
 import json
 import os
 import stat
@@ -112,6 +111,7 @@ def host(d, vara_modem="xara", mercury_built=True):
     exe = d / "mercury"
     if mercury_built:
         exe.write_bytes(b"\x7fELF..." + mercury_tnc.PATCH_MARK + b"...")
+        os.chmod(exe, 0o755)
     h["winlink"]["mercury"]["bin"] = str(exe)
     hp = d / "hosts" / f"{h['host']}.json"
     hp.parent.mkdir(exist_ok=True)
@@ -128,16 +128,16 @@ def pat_edits():
     orig = Path(p).read_bytes()
     seen = {}
 
-    def writer(path, text, mode):        # the write itself: was the backup already there, and equal?
+    def writer(path, text, mode, **kw):        # the write itself: was the backup already there, and equal?
         baks = sorted(Path(path).parent.glob("pat.json.*.bak"))
         seen["backup_before_write"] = bool(baks) and baks[0].read_bytes() == orig
-        pat_edit._write(path, text, mode)
+        pat_edit._write(path, text, mode, **kw)
     said = []
-    bak = pat_edit.apply(p, "mercury", 8340, home, log=said.append, writer=writer)
+    bak = pat_edit.apply(p, "mercury", 8340, home, 4533, log=said.append, writer=writer)
     cfg = json.loads(Path(p).read_text())
     check("pat: the backup existed and matched the original before the write", seen.get("backup_before_write"), True)
     check("pat: the backup is dated, beside the config, the original bytes",
-          (bak.parent == Path(p).parent, ".20" in bak.name, bak.read_bytes() == orig), (True, True, True))
+          (bak.parent == Path(p).resolve().parent, ".20" in bak.name, bak.read_bytes() == orig), (True, True, True))
     check("pat: to Mercury -> varahf.addr on 8340, service_codes [PUBLIC, MERCURY]",
           (cfg["varahf"]["addr"], cfg["service_codes"]), ("localhost:8340", ["PUBLIC", "MERCURY"]))
     check("pat: nothing else changed (rig, ptt_ctrl, the password)",
@@ -147,20 +147,20 @@ def pat_edits():
     check("pat: the password is in no log line", any(PW in s for s in said), False)
     check("pat: the real vara_refusal now passes for Mercury", pat_edit_ok(p, 8340, "mercury"), None)
     check("pat: a second run changes nothing (no new backup)",
-          (pat_edit.apply(p, "mercury", 8340, home, log=said.append), len(list(d.glob("pat.json.*.bak")))), (None, 1))
-    pat_edit.apply(p, "xara", 8300, home, log=said.append)
+          (pat_edit.apply(p, "mercury", 8340, home, 4533, log=said.append), len(list(d.glob("pat.json.*.bak")))), (None, 1))
+    pat_edit.apply(p, "xara", 8300, home, 4533, log=said.append)
     cfg = json.loads(Path(p).read_text())
     check("pat: back to xara -> 8300, and MERCURY we added is gone (service_codes unset again)",
           (cfg["varahf"]["addr"], "service_codes" in cfg), ("localhost:8300", False))
     check("pat: two dated backups, distinct names", len(list(d.glob("pat.json.*.bak"))), 2)
     # The operator's own MERCURY stays
     p2 = patcfg(d / "pat2.json", addr="localhost:8340", codes=["PUBLIC", "MERCURY"])
-    pat_edit.apply(p2, "xara", 8300, d / "home2", log=said.append)
+    pat_edit.apply(p2, "xara", 8300, d / "home2", 4533, log=said.append)
     check("pat: an operator's own MERCURY stays when going back to xara",
           json.loads(Path(p2).read_text())["service_codes"], ["PUBLIC", "MERCURY"])
     # Codes already there plus another
     p3 = patcfg(d / "pat3.json", codes=["PUBLIC", "EMCOMM"])
-    pat_edit.apply(p3, "mercury", 8340, d / "home3", log=said.append)
+    pat_edit.apply(p3, "mercury", 8340, d / "home3", 4533, log=said.append)
     check("pat: other codes kept, MERCURY appended", json.loads(Path(p3).read_text())["service_codes"],
           ["PUBLIC", "EMCOMM", "MERCURY"])
 
@@ -175,10 +175,10 @@ def pat_corrupt():
     p = patcfg(d / "pat.json")
     orig = Path(p).read_bytes()
 
-    def bad(path, text, mode):
+    def bad(path, text, mode, **kw):
         Path(path).write_text(text[: len(text) // 2])    # a torn write
     try:
-        pat_edit.apply(p, "mercury", 8340, d / "home", log=lambda s: None, writer=bad)
+        pat_edit.apply(p, "mercury", 8340, d / "home", 4533, log=lambda s: None, writer=bad)
         raised = None
     except pat_edit.PatEditError as e:
         raised = str(e)
@@ -196,7 +196,7 @@ def pat_unreadable():
         p = d / f"pat-{len(name)}.json"
         p.write_bytes(body)
         try:
-            pat_edit.apply(str(p), "mercury", 8340, d / "home", log=lambda s: None)
+            pat_edit.apply(str(p), "mercury", 8340, d / "home", 4533, log=lambda s: None)
             why = None
         except pat_edit.PatEditError as e:
             why = str(e)
@@ -204,7 +204,7 @@ def pat_unreadable():
               (why is not None, p.read_bytes() == body, list(d.glob(p.name + ".*.bak")), PW in (why or "")),
               (True, True, [], False))
     try:
-        pat_edit.apply(str(d / "missing.json"), "mercury", 8340, d / "home", log=lambda s: None)
+        pat_edit.apply(str(d / "missing.json"), "mercury", 8340, d / "home", 4533, log=lambda s: None)
         why = None
     except pat_edit.PatEditError as e:
         why = str(e)
@@ -338,9 +338,9 @@ def backend_corrupt_write():
     h, hp = host(d)
     orig = pat_edit._write
 
-    def torn(path, text, mode):
+    def torn(path, text, mode, **kw):
         if isinstance(text, bytes):                   # putting the original back: a real write
-            return orig(path, text, mode)
+            return orig(path, text, mode, **kw)
         Path(path).write_text(text[:20])
     pat_edit._write = torn
     try:
@@ -434,8 +434,8 @@ def plans_stale():
     st, why = try_apply(P, g["id"])
     req = json.loads((home / vara_switch.REQUEST).read_text())
     check("good plan: queued, the agent started once, the request names exactly that plan",
-          (why, st and st["state"], kicks, req), (None, "queued", [1], {"id": g["id"], "to": "mercury", "finish": False,
-                                                                      "host": h["host"]}))
+          (why, st and st["state"], kicks, [req.get(k) for k in ("id", "to", "finish", "host")]),
+          (None, "queued", [1], [g["id"], "mercury", False, h["host"]]))
     _, why = try_apply(P, g["id"])
     check("good plan: spent (a second apply is refused)", "unknown" in (why or ""), True)
     check("while it is queued, a new plan is refused", bool(P.make(hp, "xara")["refusal"]), True)
@@ -452,6 +452,7 @@ def plans_mercury_missing():
     hb["winlink"]["pat_config"] = str(d / "nope.json")
     hp.write_text(json.dumps(hb))
     (d / "mercury").write_bytes(mercury_tnc.PATCH_MARK)
+    os.chmod(d / "mercury", 0o755)
     plan = vara_switch.Plans(ops=xara_ops(home), kick=lambda: 0, home=home).make(hp, "mercury")
     check("no Pat config -> refused, nothing would change", ("nothing would change" in (plan["refusal"] or ""), plan["id"]),
           (True, None))
@@ -490,8 +491,7 @@ def job_and_restart():
     P = vara_switch.Plans(ops=ops, kick=lambda: None, home=home)
     st = P.apply(P.make(hp, "mercury")["id"])
     check("job: queued before it runs", st["state"], "queued")
-    rc = vara_switch.run_job(hp, home=home, log=lambda s: None,
-                             apply_fn=functools.partial(vara_backend.apply, ops=ops, install=noinstall))
+    rc = vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)
     v = mid.get("view") or {}
     check("restart: mid-switch, a new station reads 'running' with the switch's lines so far",
           ((v.get("status") or {}).get("state"), any("Pat's config" in x for x in (v.get("status") or {}).get("lines", [])),
@@ -505,7 +505,7 @@ def job_and_restart():
     check("job: the request moved aside, never removed",
           ((home / vara_switch.REQUEST).exists(), (home / (vara_switch.REQUEST + ".done")).exists()), (False, True))
     check("job: a stray start with no request does nothing",
-          vara_switch.run_job(hp, home=home, log=lambda s: None, apply_fn=lambda *a, **k: 1 / 0), 0)
+          vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=FakeOps(home, (), (), ())), 0)
     # A failure: its words are the bell
     d2 = tmpdir()
     home2 = d2 / "home"
@@ -515,8 +515,7 @@ def job_and_restart():
     ops2.bootout = lambda label, out: 1                   # the old agent won't go
     P2 = vara_switch.Plans(ops=ops2, kick=lambda: None, home=home2)
     P2.apply(P2.make(hp2, "mercury")["id"])
-    vara_switch.run_job(hp2, home=home2, log=lambda s: None,
-                        apply_fn=functools.partial(vara_backend.apply, ops=ops2, install=noinstall))
+    vara_switch.run_job(str(hp2), home=home2, log=lambda s: None, ops=ops2, install=noinstall)
     b = vara_switch.view(hp2, home2)["bell"]
     check("job failed: the bell carries vara_backend's own stop line",
           (b["level"], "still loaded after bootout" in b["msg"]), ("warn", True))
@@ -536,11 +535,25 @@ def render_doctor():
     plain = json.loads((ROOT / "examples/hosts/mac-shack.json").read_text())
     check("render: no Mercury block -> no switch agent",
           any(render.VARA_SWITCH_LABEL in x.path for x in render.artifacts(plain, home=str(home))), False)
-    check("doctor: not installed -> warn", [ch.status for ch in doctor.vara_switch_checks(h, str(home))], [doctor.WARN])
+    yes = lambda label: True  # noqa: E731
+    check("doctor: file not installed -> warn (loaded told apart)",
+          [ch.status for ch in doctor.vara_switch_checks(h, str(home), loaded=yes)], [doctor.WARN, doctor.OK])
     p = home / a.path
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_bytes(a.text().encode() if isinstance(a.text(), str) else a.text())
-    check("doctor: installed as rendered -> ok", [ch.status for ch in doctor.vara_switch_checks(h, str(home))], [doctor.OK])
+    check("doctor: installed as rendered and loaded -> ok",
+          [ch.status for ch in doctor.vara_switch_checks(h, str(home), loaded=yes)], [doctor.OK, doctor.OK])
+    un = doctor.vara_switch_checks(h, str(home), loaded=lambda label: False)
+    check("K doctor: file matches but the agent is not loaded -> warn, the real load command",
+          ([c.status for c in un], "launchctl bootstrap gui/$(id -u)" in un[-1].fix), ([doctor.OK, doctor.WARN], True))
+    from ranch_radio import service
+    real = service._loaded
+    service._loaded = lambda label: False
+    try:
+        why = vara_switch.kickstart()
+    finally:
+        service._loaded = real
+    check("K kickstart, agent not loaded -> names the launchctl bootstrap line", "launchctl bootstrap gui/$(id -u)" in why, True)
 
 
 section("pat edits", pat_edits)
@@ -554,6 +567,263 @@ section("plans mercury", plans_mercury_missing)
 section("station readonly", station_readonly)
 section("job and restart", job_and_restart)
 section("render doctor", render_doctor)
+
+
+# ---------------------------------------------------------------- round 2 (panel on 9c61e7a)
+
+def queued(d, ops=None, to="mercury"):
+    """A host, a good plan applied (queued), its Plans and kick list."""
+    home = d / "home"
+    (home / render.AGENTS).mkdir(parents=True, exist_ok=True)
+    h, hp = host(d)
+    ops = ops or xara_ops(home)
+    kicks = []
+    P = vara_switch.Plans(ops=ops, kick=lambda: kicks.append(1), home=home)
+    st = P.apply(P.make(hp, to)["id"])
+    return home, h, hp, ops, P, st, kicks
+
+
+def a_binding():
+    for what in ("host", "pat", "mercury"):
+        d = tmpdir()
+        home, h, hp, ops, P, st, kicks = queued(d)
+        if what == "host":       # another port, written after the approval and before the job
+            hp.write_text(hp.read_text().replace('"port": 8340', '"port": 8350'))
+        elif what == "pat":
+            pc = Path(h["winlink"]["pat_config"])
+            pc.write_text(pc.read_text().replace("N9ABC", "N9ABD"))
+        else:                    # D: Mercury removed after the preview
+            (d / "mercury").rename(d / "mercury.gone")
+        ops.calls.clear()
+        rc = vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)
+        s2 = vara_switch.read_status(home)
+        check(f"A/D {what} changed between apply and the job -> the job refuses, zero ops, nothing changed",
+              (rc, ops.calls, s2["state"], (home / vara_backend.FENCE).exists(), vara_backend.pending_of(home)),
+              (1, [], "failed", False, None))
+    d = tmpdir()
+    home, h, hp, ops, P, st, kicks = queued(d)
+    os.chmod(d / "mercury", 0o644)
+    rc = vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)
+    check("D Mercury made non-executable after the preview -> refused before any change",
+          (rc, [c for c in ops.calls if c[0] != "idle"], "not executable" in vara_switch.read_status(home)["bell"]["msg"]),
+          (1, [], True))
+
+
+def b_one_slot():
+    import threading
+    d = tmpdir()
+    home = d / "home"
+    h, hp = host(d)
+    ops = xara_ops(home)
+    kicks = []
+    P = vara_switch.Plans(ops=ops, kick=lambda: kicks.append(1), home=home)
+    a, b = P.make(hp, "mercury")["id"], P.make(hp, "mercury")["id"]
+    gate = threading.Barrier(2, timeout=10)
+    real_idle = ops.idle
+
+    def idle(hh, r):                        # both applies past their idle probe at once
+        if r is None:
+            gate.wait()
+        return real_idle(hh, r)
+    ops.idle = idle
+    res = {}
+
+    def go(pid):
+        res[pid] = try_apply(P, pid)
+    ts = [threading.Thread(target=go, args=(x,)) for x in (a, b)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(20)
+    ok = [pid for pid, (st, why) in res.items() if st and st.get("state") == "queued"]
+    req = json.loads((home / vara_switch.REQUEST).read_text())
+    check("B two pages apply at once -> exactly one queued, the other refused, one kickstart",
+          (len(ok), sum(1 for st, why in res.values() if why and "already running" in why), kicks, req["id"] == (ok or [None])[0]),
+          (1, 1, [1], True))
+    # a job only writes while it owns its id
+    st = vara_switch.read_status(home)
+    st["id"] = "someone-else"
+    vara_switch._write_json(home / vara_switch.STATUS, st)
+    rc = vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)
+    check("B a job whose id is not the queued one does nothing and leaves that request",
+          (rc, vara_switch.read_status(home)["id"], (home / vara_switch.REQUEST).exists()), (1, "someone-else", True))
+
+
+def c_update():
+    import fcntl
+    from types import SimpleNamespace as NS
+    from ranch_radio import cli, service, updater
+    d = tmpdir()
+    home, h, hp, ops, P, st, kicks = queued(d)
+    calls = []
+    saved = (cli.load_host, cli._guard, updater.lock, updater.status, cli._states, service.restart, cli._say)
+    cli.load_host = lambda name: h
+    cli._guard = lambda hh, aa: None
+    updater.lock = lambda hm: 7
+    updater.status = lambda root: calls.append("status") or (_ for _ in ()).throw(RuntimeError("pulled"))
+    cli._states = lambda hh, hm: calls.append("install") or iter(())
+    service.restart = lambda *x, **k: calls.append("restart") or ([], [])
+    said = []
+    cli._say = lambda hh, aa, title, text: said.append(text)
+    try:
+        rc = cli.cmd_update(NS(host=h["host"], apply=True, home=str(home), check=False, scheduled=False, no_pull=False))
+    finally:
+        cli.load_host, cli._guard, updater.lock, updater.status, cli._states, service.restart, cli._say = saved
+    check("C update --apply while a switch is queued -> refused: no pull, no install, no restart",
+          (rc, calls, any("VARA HF modem switch" in x for x in said)), (1, [], True))
+    # rollback never boots the switch agent out
+    downs = []
+    saved = (service._loaded, service._mac_down, service._mac_up)
+    service._loaded = lambda label: True
+    service._mac_down = lambda label, out: downs.append(("down", label))
+    service._mac_up = lambda label, path, out: downs.append(("up", label)) or 0
+    try:
+        (home / render.AGENTS / f"{render.VARA_SWITCH_LABEL}.plist").write_text("<plist/>")
+        service.roll_back(h, [{"label": render.VARA_SWITCH_LABEL, "path": f"{render.AGENTS}/{render.VARA_SWITCH_LABEL}.plist",
+                               "radio": None, "station": False, "loaded": True, "new": False}], home=home)
+    finally:
+        service._loaded, service._mac_down, service._mac_up = saved
+    check("C a rollback with the switch agent in its journal never boots it out", downs, [])
+    # the job refuses while an update holds its lock
+    lp = updater.state_path(home).with_name("update.lock")
+    lp.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lp, os.O_RDWR | os.O_CREAT)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    try:
+        ops.calls.clear()
+        rc = vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)
+    finally:
+        os.close(fd)
+    check("C the switch job refuses while an update holds its lock: zero ops",
+          (rc, ops.calls, "update" in vara_switch.read_status(home)["bell"]["msg"]), (1, [], True))
+
+
+def e_f_pat_shapes():
+    d = tmpdir()
+    base = '{"mycall": "N9ABC", "secure_login_password": "%s", "varahf": {%s, "rig": "ic7300", "ptt_ctrl": false},' \
+           ' "hamlib_rigs": {"ic7300": {"address": "localhost:4533"}}%s}'
+    for name, body in [("duplicate addr", base % (PW, '"addr": "localhost:8300", "addr": "localhost:9"', "")),
+                       ("addr and Addr", base % (PW, '"addr": "localhost:8300", "Addr": "localhost:9"', "")),
+                       ("service_codes twice, two spellings", base % (PW, '"addr": "localhost:8300"',
+                                                                     ', "service_codes": ["PUBLIC"], "Service_Codes": []'))]:
+        p = d / f"pat-{len(name)}.json"
+        p.write_text(body)
+        before = p.read_bytes()
+        try:
+            pat_edit.apply(str(p), "mercury", 8340, d / "home", 4533, log=lambda s: None)
+            why = None
+        except pat_edit.PatEditError as e:
+            why = str(e)
+        check(f"E {name} -> refused, unchanged, no password shown",
+              (why is not None, p.read_bytes() == before, PW in (why or "")), (True, True, False))
+    p = d / "pat-ptt.json"
+    p.write_text((base % (PW, '"addr": "localhost:8300"', "")).replace('"ptt_ctrl": false', '"ptt_ctrl": true'))
+    before = p.read_bytes()
+    try:
+        pat_edit.apply(str(p), "mercury", 8340, d / "home", 4533, log=lambda s: None)
+        why = None
+    except pat_edit.PatEditError as e:
+        why = str(e)
+    check("F ptt_ctrl true: the proposed config would still be refused -> refused before writing",
+          (bool(why and "ptt_ctrl" in why), p.read_bytes() == before, list(d.glob("pat-ptt.json.*.bak"))), (True, True, []))
+    d2 = tmpdir()
+    h, hp = host(d2)
+    pc = Path(h["winlink"]["pat_config"])
+    pc.write_text(pc.read_text().replace('"ptt_ctrl": false', '"ptt_ctrl": true'))
+    plan = vara_switch.Plans(ops=xara_ops(d2 / "home"), kick=lambda: 0, home=d2 / "home").make(hp, "mercury")
+    check("F plan: Pat would still refuse after the edit -> refused at plan time, no id",
+          ("ptt_ctrl" in (plan["refusal"] or ""), plan["id"]), (True, None))
+    # other keys kept, unambiguous ones untouched
+    p = d / "pat-extra.json"
+    p.write_text(base % (PW, '"addr": "localhost:8300", "Other": 1, "other": 2', ', "Extra": {"a": 1}'))
+    pat_edit.apply(str(p), "mercury", 8340, d / "home3", 4533, log=lambda s: None)
+    cfg = json.loads(p.read_text())
+    check("E unrelated keys (even case-twins Pat does not read) kept", (cfg["varahf"]["Other"], cfg["varahf"]["other"],
+                                                                         cfg["Extra"]), (1, 2, {"a": 1}))
+
+
+def g_symlink_conflict():
+    d = tmpdir()
+    real = patcfg(d / "real-pat.json")
+    link = d / "pat.json"
+    link.symlink_to(real)
+    pat_edit.apply(str(link), "mercury", 8340, d / "home", 4533, log=lambda s: None)
+    check("G a symlinked config: the link stays a link, its target is edited, the backup beside the target",
+          (link.is_symlink(), json.loads(Path(real).read_text())["varahf"]["addr"], len(list(d.glob("real-pat.json.*.bak")))),
+          (True, "localhost:8340", 1))
+    p = patcfg(d / "conf.json")
+    mine = b'{"operator": "saved this"}'
+
+    def operator_saves(path, text, mode, **kw):
+        Path(path).write_bytes(mine)                     # the operator's save lands at the writer boundary
+        pat_edit._write(path, text, mode, **kw)
+    try:
+        pat_edit.apply(p, "mercury", 8340, d / "home2", 4533, log=lambda s: None, writer=operator_saves)
+        why = None
+    except pat_edit.PatEditError as e:
+        why = str(e)
+    check("G an operator's save during the edit wins: refused, their bytes kept, the edit kept aside",
+          (bool(why and "changed while" in why), Path(p).read_bytes(), len(list(d.glob("conf.json.*.unapplied")))),
+          (True, mine, 1))
+
+
+def h_marker_first():
+    d = tmpdir()
+    home = d / "home"
+    p = patcfg(d / "pat.json")
+
+    class Died(BaseException):
+        pass
+
+    def dies_after_replace(path, text, mode, **kw):
+        pat_edit._write(path, text, mode, **kw)
+        raise Died()
+    try:
+        pat_edit.apply(p, "mercury", 8340, home, 4533, log=lambda s: None, writer=dies_after_replace)
+    except Died:
+        pass
+    m = pat_edit._marker(home) or {}
+    check("H the run dies right after replacing Pat's file -> the MERCURY marker is already there",
+          (json.loads(Path(p).read_text())["service_codes"], m.get("added")), (["PUBLIC", "MERCURY"], True))
+    pat_edit.apply(p, "mercury", 8340, home, 4533, log=lambda s: None)      # the retry: nothing to change
+    pat_edit.apply(p, "xara", 8300, home, 4533, log=lambda s: None)
+    check("H ... and going back to xara still removes the MERCURY we added", "service_codes" in json.loads(Path(p).read_text()),
+          False)
+
+
+def i_expiry():
+    d = tmpdir()
+    home, h, hp, ops, P, st, kicks = queued(d)
+    s0 = vara_switch.read_status(home)
+    s0["at"] -= vara_switch.QUEUED_S + 5
+    vara_switch._write_json(home / vara_switch.STATUS, s0)
+    v = vara_switch.view(hp, home)
+    check("I a request never picked up -> durably expired on disk (not just shown)",
+          (v["status"]["state"], json.loads((home / vara_switch.STATUS).read_text())["state"],
+           (home / vara_switch.REQUEST).exists()), ("expired", "expired", False))
+    ops.calls.clear()
+    rc = vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)
+    check("I the agent starting late after that does nothing", (ops.calls, vara_switch.read_status(home)["state"]),
+          ([], "expired"))
+    s1 = dict(s0, id="live", state="running", pid=os.getpid(), started=time.time() - 3 * 3600)
+    vara_switch._write_json(home / vara_switch.STATUS, s1)
+    vara_switch.view(hp, home)
+    check("I a running job with a live process keeps the slot however long it runs",
+          (vara_switch.in_flight(home), vara_switch.read_status(home)["state"]), (True, "running"))
+    s1["pid"] = 999999
+    vara_switch._write_json(home / vara_switch.STATUS, s1)
+    vara_switch.view(hp, home)
+    check("I running with its process gone -> durably lost", vara_switch.read_status(home)["state"], "lost")
+    _ = rc
+
+
+section("A/D binding to the job", a_binding)
+section("B one slot", b_one_slot)
+section("C update vs switch", c_update)
+section("E/F Pat shapes", e_f_pat_shapes)
+section("G symlink, conflict", g_symlink_conflict)
+section("H marker first", h_marker_first)
+section("I expiry", i_expiry)
 _ = (testkit, time)
 print(f"\n{'FAILED' if fails else 'passed'}: {fails} failure(s)")
 sys.exit(1 if fails else 0)

@@ -705,6 +705,16 @@ def cmd_update(a):
     if a.apply and updater.lock(home) is None:
         _say(h, a, "update skipped", "ranch-radio: another update is running on this machine; try again when it's done")
         return 1
+    if a.apply:
+        # A VARA HF modem switch (the Winlink page) restarts the same agents
+        # this installs and restarts: never both at once. The switch job
+        # holds the update lock while it runs; this covers a queued one and
+        # a fence left by the CLI's own vara-backend.
+        from . import vara_switch
+        why = vara_switch.update_refusal(home)
+        if why:
+            _say(h, a, "update skipped", f"ranch-radio: {why}. Nothing was installed or restarted")
+            return 1
     st = updater.load_state(home, log=lambda *_: None)
 
     if not a.no_pull:
@@ -924,7 +934,7 @@ def cmd_vara_switch_job(a):
     switch (ranch_radio/vara_switch.py), outside the station it restarts."""
     from . import vara_switch
     hname = this_host()
-    return vara_switch.run_job(host_path(hname))
+    return vara_switch.run_job(str(host_path(hname)))
 
 
 def cmd_radios(a):

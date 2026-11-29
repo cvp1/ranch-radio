@@ -1464,14 +1464,19 @@ const winlink = (() => {
     }
     const st = vara.status, el = $("#wl-vara-status");
     const lines = (st?.lines || []).slice(-8);
-    let head = "";
+    // What is true NOW (a pending switch, an active fence) comes first; a
+    // stored result is the previous switch's, and says so.
+    const live = varaRunning() ? "" : pend
+      ? `VARA HF sessions are refused until the switch to ${VARA_NAME[pend] || pend} finishes (ARDOP still works)`
+      : vara.fenced ? "A VARA HF modem switch holds the radio (nothing arms, keys or tunes)" : "";
+    let head = "", prev = "";
     if (st && varaRunning()) head = `Switching to ${VARA_NAME[st.to] || st.to}…` + (st.state === "queued" ? " (starting the switch agent)" : "");
+    else if (live) { head = live; prev = vara.bell ? `Previous switch: ${vara.bell.msg}` : ""; }
     else if (vara.bell) head = vara.bell.msg;
-    else if (pend) head = `VARA HF sessions are refused until the switch to ${VARA_NAME[pend] || pend} finishes (ARDOP still works)`;
-    else if (vara.fenced) head = "A VARA HF modem switch holds the radio (nothing arms, keys or tunes)";
     el.hidden = !head;
-    el.className = "wl-vara-status" + (vara.bell?.level === "warn" || (pend && !varaRunning()) ? " warn" : vara.bell && !varaRunning() ? " ok" : "");
+    el.className = "wl-vara-status" + (live || vara.bell?.level === "warn" ? " warn" : vara.bell && !varaRunning() ? " ok" : "");
     el.innerHTML = head ? `<div class="wl-vara-head">${esc(head)}</div>` +
+      (prev ? `<div class="wl-vara-prev">${esc(prev)}</div>` : "") +
       (lines.length && (varaRunning() || vara.bell?.level === "warn") ? `<pre>${esc(lines.join("\n"))}</pre>` : "") : "";
     if (varaRunning() || vara.fenced) varaTimer = setTimeout(varaAsk, VARA_POLL_MS);
   }

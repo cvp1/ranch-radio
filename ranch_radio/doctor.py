@@ -431,21 +431,28 @@ def _mercury_probe(h):
     return out
 
 
-def vara_switch_checks(h, home=None):
+def vara_switch_checks(h, home=None, loaded=None):
     """The Winlink page's VARA HF modem toggle runs as its own one-shot agent
-    (vara_switch.py): rendered for a Mac with Mercury HF set up, and installed
-    as rendered (install loads it; nothing starts until the page asks)."""
+    (vara_switch.py): rendered for a Mac with Mercury HF set up, its file
+    installed as rendered, and loaded (two checks: a matching file that
+    launchd never loaded can't be kickstarted). loaded(label): a stand-in."""
     from . import render
     home = home or os.path.expanduser("~")
-    arts = [(a, s) for a, _, s in render.installed_states(h, home) if a.path.endswith(f"/{render.VARA_SWITCH_LABEL}.plist")]
+    label = render.VARA_SWITCH_LABEL
+    arts = [(a, s) for a, _, s in render.installed_states(h, home) if a.path.endswith(f"/{label}.plist")]
     if not arts:
-        return [Check("mercury", MISSING, f"{render.VARA_SWITCH_LABEL} does not render (the page can't switch the modem)",
+        return [Check("mercury", MISSING, f"{label} does not render (the page can't switch the modem)",
                       "a Mac with a station and a winlink.mercury block renders it")]
-    state = arts[0][1]
-    if state == "same":
-        return [Check("mercury", OK, f"{render.VARA_SWITCH_LABEL} installed (the Winlink page's modem switch)")]
-    return [Check("mercury", WARN, f"{render.VARA_SWITCH_LABEL} is {state}: the Winlink page can't switch the modem",
-                  "ranch-radio install")]
+    art, state = arts[0]
+    out = [Check("mercury", OK, f"{label}: its file is installed as rendered") if state == "same" else
+           Check("mercury", WARN, f"{label}: its file is {state}; the Winlink page can't switch the modem",
+                 "ranch-radio install --apply")]
+    if loaded is None:
+        from .service import _loaded as loaded
+    out.append(Check("mercury", OK, f"{label} is loaded (the Winlink page's modem switch)") if loaded(label) else
+               Check("mercury", WARN, f"{label} is not loaded: the Winlink page's modem switch can't start",
+                     f"launchctl bootstrap gui/$(id -u) ~/{art.path}"))
+    return out
 
 
 def mercury_checks(h, probe=None):
