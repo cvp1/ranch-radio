@@ -22,7 +22,10 @@ changes nothing. With --apply, under the host-file lock for the whole run
      new agent and wait for its listeners, owned by its process (Mercury:
      127.0.0.1 only, on exactly its ports); check the agents
   6. with the station and the lane radio idle (an ARDOP session is not
-     cut): Pat's config on disk must already name the new modem. If not,
+     cut): with --edit-pat (the Winlink page's toggle always passes it),
+     Pat's two keys are written first (ranch_radio/pat_edit.py: a dated
+     backup, temp + replace, read back). Pat's config on disk must then
+     name the new modem. If not,
      stop: print the two edits and `vara-backend <to> --apply --finish`.
      VARA HF stays refused (a durable pending state that does not expire;
      ARDOP may run) until --finish succeeds. Pat is never restarted on a
@@ -218,6 +221,17 @@ class Ops:
     def pat_refusal(self, h, to):
         return pat_refusal(h, to)
 
+    def edit_pat(self, h, to, log):
+        """Pat's varahf.addr and service_codes for backend `to` (pat_edit):
+        None when they were written and read back, else why not."""
+        from . import pat_edit
+        from .doctor import _pat_path
+        try:
+            pat_edit.apply(_pat_path(h), to, h["winlink"][to]["port"], self.home, log=log)
+        except pat_edit.PatEditError as e:
+            return str(e)
+        return None
+
     def wait(self, pred, timeout):
         return service._until(pred, timeout)
 
@@ -362,7 +376,7 @@ def _say_out(out, log):
             log(f"  {line}: exit {code} {err}")
 
 
-def _finish(h, to, ops, home, log, wait_s):
+def _finish(h, to, ops, home, log, wait_s, edit_pat=False):
     """Steps 6-7, under the switch's fence: everything idle (the station and
     the lane radio: an ARDOP session the pending state let through is not
     cut, C3), Pat's config, the modem still listening (C6), the station (Pat)
@@ -393,12 +407,20 @@ def _finish(h, to, ops, home, log, wait_s):
             # The modem keys through this lane: no finish without it (Q3).
             return stop(1, f"stopped before restarting Pat: the radio server {r['label']} is not on "
                            f"{to}'s lane ({why}). Run `ranch-radio vara-backend {to} --apply` again")
+    if edit_pat:
+        # Before the check below, which then reads what was written (the
+        # Winlink page's one click goes all the way). A refusal: VARA stays
+        # refused (pending), Pat is not restarted.
+        why = ops.edit_pat(h, to, log)
+        if why:
+            return stop(1, f"stopped before restarting Pat: {why}. VARA HF stays refused; fix it, then "
+                           f"`ranch-radio vara-backend {to} --apply --finish --edit-pat`")
     why = ops.pat_refusal(h, to)
     if why:
         _pend(home, to)
         _unfence(home)
         log(f"stopped before restarting Pat: {why}.")
-        log("Pat's config, by hand (ranch-radio never writes it):")
+        log("Pat's config, by hand (or add --edit-pat, which writes these two with a dated backup):")
         log(f"  varahf.addr = \"localhost:{b['port']}\"")
         if to == "mercury":
             log("  service_codes = [\"PUBLIC\", \"MERCURY\"]   (Mercury gateways are listed under MERCURY)")
@@ -433,7 +455,7 @@ def _finish(h, to, ops, home, log, wait_s):
     return 0
 
 
-def apply(h, path, to, ops=None, home=None, log=print, install=None, wait_s=10.0, finish=False):
+def apply(h, path, to, ops=None, home=None, log=print, install=None, wait_s=10.0, finish=False, edit_pat=False):
     """Run the switch (plan()'s steps). 0 done; 2 stopped for Pat's edits
     (--finish completes it); 1 stopped on a failure (logged). install(h,
     home) writes the rendered files that differ. h is re-read from path."""
@@ -460,7 +482,7 @@ def apply(h, path, to, ops=None, home=None, log=print, install=None, wait_s=10.0
                 log(f"refused: {label_of(h, to)} must be loaded and {label_of(h, other(to))} not; "
                     f"run it without --finish")
                 return 1
-            return _finish(h, to, ops, home, log, wait_s)
+            return _finish(h, to, ops, home, log, wait_s, edit_pat)
         target = target_of(h, to)                        # rendered before any change (M1 #6)
         _fence(home)
         try:
@@ -471,7 +493,7 @@ def apply(h, path, to, ops=None, home=None, log=print, install=None, wait_s=10.0
         if rc:
             _unfence(home)               # the switch's lockout only; pending stays if it was set (C7, R5)
             return rc
-        return _finish(target, to, ops, home, log, wait_s)
+        return _finish(target, to, ops, home, log, wait_s, edit_pat)
 
 
 def _switch(h, target, path, to, ops, home, log, install, wait_s):
@@ -569,7 +591,7 @@ def _switch(h, target, path, to, ops, home, log, install, wait_s):
     return 0
 
 
-def main(h, path, to, do_apply, log=print, ops=None, home=None, finish=False):
+def main(h, path, to, do_apply, log=print, ops=None, home=None, finish=False, edit_pat=False):
     steps, refusal = plan(h, to)
     if refusal:
         log(f"ranch-radio: {refusal}")
@@ -581,4 +603,4 @@ def main(h, path, to, do_apply, log=print, ops=None, home=None, finish=False):
         log(f"\nDry run. Pass --apply to run it (on the Mac itself: ranch-radio vara-backend "
             f"{shlex.quote(to)} --apply).")
         return 0
-    return apply(h, path, to, ops=ops, home=home, log=log, finish=finish)
+    return apply(h, path, to, ops=ops, home=home, log=log, finish=finish, edit_pat=edit_pat)

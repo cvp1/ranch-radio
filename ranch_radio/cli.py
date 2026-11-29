@@ -914,7 +914,17 @@ def cmd_vara_backend(a):
         sys.exit(f"ranch-radio: vara-backend --apply runs on {hname} itself (it loads and stops its agents)")
     if a.finish and not a.apply:
         sys.exit("ranch-radio: --finish goes with --apply")
-    return vara_backend.main(h, host_path(hname), a.backend, a.apply, finish=a.finish)
+    if a.edit_pat and not a.apply:
+        sys.exit("ranch-radio: --edit-pat goes with --apply")
+    return vara_backend.main(h, host_path(hname), a.backend, a.apply, finish=a.finish, edit_pat=a.edit_pat)
+
+
+def cmd_vara_switch_job(a):
+    """The org.ranch-radio.vara-switch agent: the Winlink page's planned
+    switch (ranch_radio/vara_switch.py), outside the station it restarts."""
+    from . import vara_switch
+    hname = this_host()
+    return vara_switch.run_job(host_path(hname))
 
 
 def cmd_radios(a):
@@ -1041,6 +1051,10 @@ def main(argv=None):
     vb.add_argument("--apply", action="store_true")
     vb.add_argument("--finish", action="store_true",
                     help="after Pat's two edits: restart the station (and Pat) and lift the VARA fence")
+    vb.add_argument("--edit-pat", action="store_true",
+                    help="write Pat's varahf.addr and service_codes first (a dated backup beside it, read back)")
+    sub.add_parser("vara-switch-job", help="run by the org.ranch-radio.vara-switch agent: the switch the "
+                                           "Winlink page planned (not for typing)")
     ls = sub.add_parser("logsync", help="the logbook sync's ledger: status, the backfill review, and needs")
     ls.add_argument("action", choices=["status", "backfill", "needs"])
     ls.add_argument("--apply", metavar="HASH", help="backfill: release exactly the set the report with this hash listed")
@@ -1056,4 +1070,5 @@ def main(argv=None):
             "start": cmd_start, "update": cmd_update, "new-addon": cmd_new_addon,
             "logsync": cmd_logsync, "demo": cmd_demo, "logs": cmd_logs, "status": cmd_status,
             "stop": cmd_stop, "restart": cmd_restart,
-            "backup": cmd_backup, "vara-backend": cmd_vara_backend}[a.cmd](a) or 0
+            "backup": cmd_backup, "vara-backend": cmd_vara_backend,
+            "vara-switch-job": cmd_vara_switch_job}[a.cmd](a) or 0

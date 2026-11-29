@@ -282,6 +282,7 @@ def machine(h, budget_s=None, include_available=False):
         out.append(vara_config_check(h))
     if "mercury" in present and h["os"] in MANIFESTS["mercury"]["os"] and not late("mercury", "Mercury HF's build, agent and listeners"):
         out += mercury_checks(h)
+        out += vara_switch_checks(h)
     if "vara" not in present and h["os"] == "macos" and not late("vara", "a leftover xara"):
         out += xara_leftover_checks(h)
     if "logsync" in present and not late("logsync", "TQSL, credential files, the UDP intake"):
@@ -390,7 +391,7 @@ def vara_config_check(h):
     why = vara_refusal(path, b.get("port"), lane, backend=backend)
     if why:
         return Check(module, WARN, f"VARA sessions will be refused: {why}",
-                     "set it by hand in Pat's config (ranch-radio never writes it)")
+                     "set it by hand in Pat's config (or switch the VARA HF modem from the Winlink page, which writes it)")
     return Check(module, OK, f"Pat's VARA settings in {path}: {MODEM_NAMES[backend]} here, "
                              f"QSY through the lane, Pat never keys")
 
@@ -428,6 +429,23 @@ def _mercury_probe(h):
     except OSError as e:
         out["lsof_error"] = str(e)
     return out
+
+
+def vara_switch_checks(h, home=None):
+    """The Winlink page's VARA HF modem toggle runs as its own one-shot agent
+    (vara_switch.py): rendered for a Mac with Mercury HF set up, and installed
+    as rendered (install loads it; nothing starts until the page asks)."""
+    from . import render
+    home = home or os.path.expanduser("~")
+    arts = [(a, s) for a, _, s in render.installed_states(h, home) if a.path.endswith(f"/{render.VARA_SWITCH_LABEL}.plist")]
+    if not arts:
+        return [Check("mercury", MISSING, f"{render.VARA_SWITCH_LABEL} does not render (the page can't switch the modem)",
+                      "a Mac with a station and a winlink.mercury block renders it")]
+    state = arts[0][1]
+    if state == "same":
+        return [Check("mercury", OK, f"{render.VARA_SWITCH_LABEL} installed (the Winlink page's modem switch)")]
+    return [Check("mercury", WARN, f"{render.VARA_SWITCH_LABEL} is {state}: the Winlink page can't switch the modem",
+                  "ranch-radio install")]
 
 
 def mercury_checks(h, probe=None):
@@ -479,7 +497,7 @@ def mercury_checks(h, probe=None):
         why = err or mercury_service_codes_refusal(fields, _pat_path(h))
         out.append(Check("mercury", OK, "Pat's service_codes include MERCURY") if why is None else
                    Check("mercury", WARN, f"no Mercury gateways in the RMS list: {why}",
-                         "set it by hand in Pat's config (ranch-radio never writes it)"))
+                         "set it by hand in Pat's config (or switch the VARA HF modem from the Winlink page, which writes it)"))
     elif loaded.get(mercury_tnc.LABEL):
         out.append(Check("mercury", WARN, f"{mercury_tnc.LABEL} is loaded but VARA HF is xara here",
                          "ranch-radio vara-backend xara --apply"))
