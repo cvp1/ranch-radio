@@ -9,7 +9,7 @@ changes nothing. With --apply, under the host-file lock for the whole run
      anything changes (a refusal there changes nothing)
   1. fence: while the fence file exists the radio server refuses every new
      Winlink arm, key and ATU tune (server.cutover_fenced; arms check it
-     again at commit); then every radio with a lane must answer and be idle
+     again at commit); then the station and every radio with a lane must answer and be idle
      as service.idle means it (nothing keyed or tuning, no session, no
      unsaved STOP TX, no rigctl client): no answer counts as busy
   2. boot out the other backend's agent (it must really unload) and move
@@ -228,9 +228,11 @@ class Ops:
         from .doctor import _pat_path
         lane = next((r.get("lane") for r in h["radios"] if r.get("lane")), None)
         try:
-            # pat_expect: the Pat bytes a page approval was bound to (vara_switch.run_job)
+            # pat_expect / pat_target: the Pat bytes and resolved file a page
+            # approval was bound to (vara_switch.run_job)
             pat_edit.apply(_pat_path(h), to, h["winlink"][to]["port"], self.home, lane, log=log,
-                           expect_sha=getattr(self, "pat_expect", None))
+                           expect_sha=getattr(self, "pat_expect", None),
+                           expect_target=getattr(self, "pat_target", None))
         except pat_edit.PatEditError as e:
             return str(e)
         return None
@@ -341,7 +343,8 @@ def plan(h, to):
     new_l, old_l = label_of(h, to), label_of(h, old)
     b = w[to]
     steps = [
-        "fence the radio (no new session, key or tune); every radio with a Winlink lane must answer and be idle",
+        "fence the radio (no new session, key or tune); the station and every radio with a Winlink lane must "
+        "answer and be idle",
         f"launchctl bootout {old_l}, if loaded; move ~/{render.AGENTS}/{old_l}.plist to ~/.Trash/{old_l}-<date>.plist",
         f"wait until no {PROC[old]} process runs and nothing listens on {', '.join(map(str, ports_of(h, old)))}",
         f"write winlink.vara_modem = {to!r} to hosts/{h['host']}.json; install what it renders",
@@ -513,13 +516,14 @@ def apply(h, path, to, ops=None, home=None, log=print, install=None, wait_s=10.0
 
 def _switch(h, target, path, to, ops, home, log, install, wait_s):
     old = other(to)
-    # 1. positive idle, under the fence
-    for r in h["radios"]:
-        if r.get("lane"):
-            ok, why = ops.idle(h, r)
-            if not ok:
-                log(f"refused: {why}; end or disarm the session first (the switch never cuts one)")
-                return 1
+    # 1. positive idle, under the fence: the station too (Pat is restarted with
+    # it at the end; busy there would stop the switch half-way, pending),
+    # then every radio with a lane. Before anything is booted out.
+    for r in [None] + [r for r in h["radios"] if r.get("lane")]:
+        ok, why = ops.idle(h, r)
+        if not ok:
+            log(f"refused: {why}; end or disarm the session first (the switch never cuts one)")
+            return 1
     # The first disruptive step is next: from here VARA stays refused until
     # --finish succeeds, whatever happens to this process (R5). A refusal
     # above changed nothing, so it left any earlier state as it was.
