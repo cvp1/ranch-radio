@@ -31,6 +31,11 @@ IC-7300's default, 600 Hz). Tuning a channel in CW puts it on that pitch:
 zero-beat. A retune moves every pitch, so the channels start over; what
 they had said goes to the log first.
 
+What each frequency has said is kept across all of that (cw_received.py):
+one thread per frequency, every over heard there with when it started, so
+the panel's Received text stays put while the stations take turns. Clear
+on the panel empties it (and starts the decoders over).
+
 The panel's log keeps each finished channel (gone quiet, or cleared by a
 retune or our own transmission): its frequency, speed, callsigns and text,
 the newest `log_keep`.
@@ -89,6 +94,7 @@ class Cw(Addon):
         try:
             import cw_activity
             import cw_heard
+            import cw_received
             import cw_skimmer
         except ImportError as e:
             raise ValueError(f"needs numpy in the station's Python ({e}); ranch-radio doctor --fix installs it") from e
@@ -120,6 +126,8 @@ class Cw(Addon):
         self.scope_error = None
         self.listening = False
         self.log = []                  # finished channels, newest first
+        self.received = cw_received.Received()   # what each frequency has said, over by over
+        self._dirty_rx = []            # thread updates not yet sent to the pages
         self._new_skimmer()
         self.activity = self._activity_mod.Activity(segments=self.segments)
         self._dial = None              # (freq, mode) the channels' pitches were heard at
@@ -135,6 +143,7 @@ class Cw(Addon):
     def _new_skimmer(self):
         self.sk = self._skimmer_mod.Skimmer(lo_hz=self.lo_hz, hi_hz=self.hi_hz, max_channels=self.max_channels)
         self.meta = {}                 # channel id -> {"first": t, "dial": (freq, mode)}
+        self.received.forget_channels()   # a new skimmer's ids start over: its channels are new overs
 
     # --- where things are
 
@@ -258,23 +267,57 @@ class Cw(Addon):
                 self.meta[ev["id"]] = {"first": now, "dial": self._dial}
             elif e == "text":
                 self._dirty_text[ev["id"]] = self._dirty_text.get(ev["id"], "") + ev["text"]
+                self._received(ev, now)
             elif e == "gone":
                 self._dirty_text.pop(ev["id"], None)
+                self.received.end(ev["id"])
                 self._finish(ev["id"], "went quiet", now, ended=ev)
         self._flush(now)
 
+    def _received(self, ev, now):
+        """A channel's text onto its frequency's thread; coalesced until the
+        next text event (one update per thread and over)."""
+        dial = (self.meta.get(ev["id"]) or {}).get("dial") or self._dial or (None, None)
+        up = self.received.add(ev["id"], self.rf(ev["hz"], *dial), ev["hz"], ev["text"],
+                               wpm=ev.get("wpm"), snr_db=ev.get("snr_db"), now=now)
+        last = self._dirty_rx[-1] if self._dirty_rx else None
+        if last is not None and (last["id"], last["n"]) == (up["id"], up["n"]):
+            up["text"] = last["text"] + up["text"]
+            self._dirty_rx[-1] = up
+        else:
+            self._dirty_rx.append(up)
+
+    def _heard_in(self, t):
+        """What a thread's callers are: calls and DE over its recent overs,
+        CQ and name from the latest."""
+        h = self._heard.heard(t.text(1500), tail=1500)
+        last = self._heard.heard(t.overs[-1]["text"] if t.overs else "", tail=1500)
+        return {"calls": h["calls"], "counts": h["counts"], "de": last["de"] or h["de"],
+                "cq": last["cq"], "name": h["name"]}
+
+    def _received_view(self):
+        out = []
+        for v in self.received.snapshot():
+            out.append({**v, **self._heard_in(self.received.threads[v["id"]])})
+        return out
+
     def _flush(self, now):
         self._check_answer()
-        if self._dirty_text and now - self._last_emit >= EMIT_S:
+        if (self._dirty_text or self._dirty_rx) and now - self._last_emit >= EMIT_S:
             self._last_emit = now
             texts, self._dirty_text = self._dirty_text, {}
+            ups, self._dirty_rx = self._dirty_rx, []
+            for u in ups:
+                t = self.received.threads.get(u["id"])
+                if t is not None:
+                    u.update(self._heard_in(t))
             chans = {c["id"]: c for c in self._channels()}
             self.emit({"event": "text", "text": {str(k): v for k, v in texts.items()},
-                       "channels": [chans[k] for k in texts if k in chans]})
+                       "channels": [chans[k] for k in texts if k in chans], "received": ups})
         if now - self._last_list >= LIST_S:
             self._last_list = now
             self.emit({"event": "list", "channels": self._channels(), "activity": self._activity(),
-                       "dial": self._dial_now()})
+                       "dial": self._dial_now(), "received_live": self.received.live()})
 
     def _dial_now(self):
         """The radio's frequency, mode and whether it's on the air, for the page."""
@@ -390,13 +433,17 @@ class Cw(Addon):
                 "listening": self.listening, "error": self.error, "scope_error": self.scope_error,
                 "scope": self.use_scope, "cw_pitch": self.cw_pitch, "dial": self._dial_now(),
                 "channels": self._channels(), "activity": self._activity(), "log": self.log[:100],
+                "received": self._received_view(),
                 "tx": self.tx, "queue": [t for t, _ in self.queue], "radio_cw": self.radio_cw,
                 "repeat": None if self.repeat is None else {k: self.repeat[k] for k in ("text", "wpm", "left", "gap")}}
 
     async def command(self, ws, verb, m):
         if verb == "clear":
             self._finish_all("cleared")
-            self.notice("CW: decoders cleared; listening again.", "info", ws)
+            self.received.clear()
+            self._dirty_rx = []
+            self.emit({"event": "received", "received": []})
+            self.notice("CW: decoders and received text cleared; listening again.", "info", ws)
             return
         if verb == "log_clear":
             self.log = []

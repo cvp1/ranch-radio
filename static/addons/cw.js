@@ -24,14 +24,18 @@
 //                 Esc stops. Everything is the radio server's to allow
 //                 (cw_keyer.py): what it says (refused and why, sending,
 //                 done, stopped) is shown as is.
-//   Decoding      every signal in the receive audio, each a card: frequency,
-//                 speed, SNR, CQ, the callsigns heard (click: their call;
-//                 double click: the call card), the text as it comes.
-//                 Zero-beat tunes the focus radio onto it in CW. Filters: CQ
-//                 only; a minimum SNR.
+//   Received      every CW signal heard, one card per frequency (the add-on's
+//                 cw_received threads): frequency, speed, SNR, CQ, the
+//                 callsigns heard (click: their call; double click: the
+//                 call card), and every over heard there on its own
+//                 timestamped line. Cards stay in frequency order and stay
+//                 after the signal stops (dimmed, "quiet 2 min"); the same
+//                 station coming back adds a line. Zero-beat tunes the focus
+//                 radio onto it in CW. Filters: CQ only; a minimum SNR.
+//                 Clear empties it and starts the decoders over.
 //   On the band   where CW is keyed across the radio's scope (keyed now, or
 //                 lately), strongest first; Tune puts the focus radio on it.
-//   Log           what each finished signal said, newest first.
+//   Log           each over as it finished, newest first.
 //
 // Every tune goes through api.tune (the station's tuneFocus: the lock, the
 // focus radio, Winlink armed are its to refuse); nothing here keys the
@@ -75,6 +79,7 @@
 
   const khz = (f) => (Number.isFinite(f) ? (f / 1000).toFixed(2) : "?");
   const ago = (s) => (s < 60 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
+  const hm = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const when = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const mhz = (f) => (typeof fmtFreq === "function" ? fmtFreq(f) : (f / 1e6).toFixed(6));
   const pct = (v, top) => Math.max(4, Math.min(100, Math.round((100 * (Number(v) || 0)) / top)));
@@ -191,32 +196,154 @@
       <span class="cw-sub">CW on the scope, strongest first</span></div>${rows}</div>`;
   }
 
-  function channels() {
-    const all = snap.channels || [], listened = listenedTo();
-    const ch = all.filter((c) => (!view.cqOnly || c.cq) && (c.snr_db == null || c.snr_db >= view.minSnr));
-    const rows = !ch.length ? `<div class="cw-empty">${all.length ? "Nothing matches the filter."
-      : "No CW in the passband yet. Tune to a signal, or open the filter wider."}</div>`
-      : ch.map((c) => `<div class="cw-ch${c.cq ? " cq" : ""}${listened && c.id === listened.id ? " listening" : ""}" data-id="${Number(c.id)}">
-        <div class="cw-ch-head">
-          <span class="cw-f">${c.rf ? khz(c.rf) : `${Math.round(c.hz)} Hz`}</span>
-          ${listened && c.id === listened.id ? `<span class="cw-listen" title="Their call and name fill from this signal">◉ listening</span>` : ""}
-          ${c.cq ? `<b class="cw-cqtag">CQ</b>` : ""}
-          <span class="cw-meta">${c.wpm ? `${Number(c.wpm)} WPM` : "measuring speed"}${c.de ? ` · de ${esc(c.de)}` : ""}</span>
-          <span class="cw-bar-db" title="${Number(c.snr_db)} dB SNR"><i style="width:${pct(c.snr_db, 30)}%"></i></span>
-          <span class="cw-meta">${Number(c.snr_db)} dB</span>
-          <span class="cw-calls">${calls(c.calls)}</span>
-          ${c.rf ? `<button type="button" class="chip chip-mini cw-tune" data-f="${Number(c.rf)}" title="Tune onto it in CW, right on your pitch">Zero-beat</button>` : ""}
-        </div>
-        <div class="cw-text">${esc(c.text || "")}</div></div>`).join("");
-    return `<div class="panel cw-sec cw-deccard"><div class="cw-sec-head"><h3>Decoding</h3>
-      <span class="cw-sub">every signal in the receive audio</span>
+  // ---- received: one card per frequency, every over heard there (cw_received.py)
+  //
+  // Cards stay put: in frequency order, kept (dimmed, "quiet 2 min") after
+  // the signal stops, carried on as a new timestamped over when it comes
+  // back. Only what changed is touched: a card's head when its facts change,
+  // its text by appending, so scrolling back and selecting text survive the
+  // decodes arriving. The text box follows the newest line unless you've
+  // scrolled up to read.
+
+  const threads = () => snap.received || (snap.received = []);
+
+  function thread(id) {
+    const l = threads();
+    let t = l.find((x) => x.id === id);
+    if (!t) { t = { id, overs: [] }; l.push(t); }
+    return t;
+  }
+
+  function applyRx(ups) {
+    for (const u of ups || []) {
+      const t = thread(u.id);
+      const { n, at, text: said, ...facts } = u;
+      Object.assign(t, facts);
+      if (n === t.overs.length && t.overs.length) t.overs[t.overs.length - 1].text += said;
+      else { t.overs.push({ at, text: said }); if (t.overs.length > 40) t.overs.splice(0, t.overs.length - 40); }
+    }
+  }
+
+  function liveRx(live) {
+    if (!live) return;
+    const by = {};
+    for (const x of live) by[x.id] = x;
+    for (const t of threads()) if (by[t.id]) { t.ch = by[t.id].ch; t.last = by[t.id].last; }
+  }
+
+  function shownThreads() {
+    return threads().filter((t) => (!view.cqOnly || t.cq) && (t.snr_db == null || t.snr_db >= view.minSnr))
+      .slice().sort((a, b) => (a.rf ?? Infinity) - (b.rf ?? Infinity) || a.id - b.id);
+  }
+
+  function decHead() {
+    const n = threads().length;
+    return `<div class="cw-sec-head"><h3>Received</h3>
+      <span class="cw-sub">every CW signal heard, by frequency; each over timestamped</span>
       <span class="cw-tools">
         <label><input type="checkbox" class="cw-cq" ${view.cqOnly ? "checked" : ""}> CQ only</label>
         <label>SNR ≥ <select class="cw-snr">${[0, 6, 10, 15, 20].map((v) =>
           `<option value="${v}" ${v === view.minSnr ? "selected" : ""}>${v} dB</option>`).join("")}</select></label>
-        <button type="button" class="chip chip-mini cw-clear" title="Start every decoder over">Clear</button>
+        <button type="button" class="chip chip-mini cw-clear" title="Empty the received text and start every decoder over">Clear${n ? ` (${n})` : ""}</button>
         <button type="button" class="chip chip-mini cw-logbtn">${view.showLog ? "Hide" : "Show"} log (${(snap.log || []).length})</button>
-      </span></div>${rows}</div>`;
+      </span></div>`;
+  }
+
+  function cardHead(t, live, listening, now) {
+    const meta = live
+      ? `${live.wpm ? `${Number(live.wpm)} WPM` : t.wpm ? `${Number(t.wpm)} WPM` : "measuring speed"}${t.de ? ` · de ${esc(t.de)}` : ""}`
+      : `quiet ${ago(Math.max(0, now - (t.last || now)))}${t.wpm ? ` · was ${Number(t.wpm)} WPM` : ""}${t.de ? ` · de ${esc(t.de)}` : ""}`;
+    const snr = live ? live.snr_db : t.snr_db;
+    return `<span class="cw-f">${Number.isFinite(t.rf) ? khz(t.rf) : `${Math.round(t.hz || 0)} Hz`}</span>
+      ${live ? `<span class="cw-dot cw-live" title="${live.keyed ? "keyed now" : "heard now"}"></span>` : ""}
+      ${listening ? `<span class="cw-listen" title="Their call and name fill from this signal">◉ listening</span>` : ""}
+      ${t.cq ? `<b class="cw-cqtag">CQ</b>` : ""}
+      <span class="cw-meta">${meta}</span>
+      ${snr != null ? `<span class="cw-bar-db" title="${Number(snr)} dB SNR"><i style="width:${pct(snr, 30)}%"></i></span>
+      <span class="cw-meta">${Number(snr)} dB</span>` : ""}
+      <span class="cw-calls">${calls(t.calls)}</span>
+      ${Number.isFinite(t.rf) ? `<button type="button" class="chip chip-mini cw-tune" data-f="${Number(t.rf)}" title="Tune onto it in CW, right on your pitch">Zero-beat</button>` : ""}`;
+  }
+
+  function overLine(o) {
+    const d = document.createElement("div");
+    d.className = "cw-over";
+    const a = document.createElement("span");
+    a.className = "cw-at"; a.textContent = o.at ? hm(o.at) : "";
+    if (o.at) a.title = new Date(o.at * 1000).toLocaleString();
+    const s = document.createElement("span");
+    s.className = "cw-said"; s.textContent = o.text || "";
+    d.append(a, s);
+    return d;
+  }
+
+  // The text box: append new overs, extend the last one, rebuild only when
+  // the oldest were trimmed away.
+  function syncText(box, t) {
+    const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 12;
+    const lines = box.children, overs = t.overs || [];
+    const first = overs.length ? `${overs[0].at}` : "";
+    if (box.dataset.first !== first || lines.length > overs.length) {
+      box.replaceChildren(...overs.map(overLine));
+      box.dataset.first = first;
+    } else {
+      for (let i = 0; i < overs.length; i++) {
+        if (i >= lines.length) { box.append(overLine(overs[i])); continue; }
+        const s = lines[i].lastChild;
+        if (s.textContent !== overs[i].text) s.textContent = overs[i].text;
+      }
+    }
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  }
+
+  function renderDec() {
+    const sec = rx.querySelector(".cw-deccard");
+    const hd = decHead();
+    if (sec.dataset.head !== hd) { sec.querySelector(".cw-dechead").innerHTML = hd; sec.dataset.head = hd; }
+    const list = sec.querySelector(".cw-chs");
+    const shown = shownThreads(), all = threads(), listened = listenedTo();
+    const live = {};
+    for (const c of snap.channels || []) live[c.id] = c;
+    const now = Date.now() / 1000;
+    const empty = list.querySelector(".cw-empty");
+    if (!shown.length) {
+      const msg = all.length ? "Nothing matches the filter."
+        : "No CW in the passband yet. Tune to a signal, or open the filter wider.";
+      list.replaceChildren();
+      const e = document.createElement("div"); e.className = "cw-empty"; e.textContent = msg; list.append(e);
+      return;
+    }
+    if (empty) empty.remove();
+    const have = {};
+    for (const el of [...list.children]) have[el.dataset.tid] = el;
+    let prev = null;
+    for (const t of shown) {
+      let el = have[t.id];
+      delete have[t.id];
+      if (!el) {
+        el = document.createElement("div");
+        el.dataset.tid = String(t.id);
+        el.innerHTML = `<div class="cw-ch-head"></div><div class="cw-text"></div>`;
+      }
+      const lc = t.ch != null ? live[t.ch] : null;
+      const listening = !!(listened && lc && lc.id === listened.id);
+      el.className = `cw-ch${t.cq ? " cq" : ""}${listening ? " listening" : ""}${lc ? "" : " quiet"}`;
+      el.dataset.id = lc ? String(lc.id) : "";
+      const h = cardHead(t, lc, listening, now);
+      const head = el.firstElementChild;
+      if (head.dataset.h !== h) { head.innerHTML = h; head.dataset.h = h; }
+      syncText(el.lastElementChild, t);
+      const want = prev ? prev.nextElementSibling : list.firstElementChild;
+      if (want !== el) list.insertBefore(el, want);
+      prev = el;
+    }
+    for (const el of Object.values(have)) el.remove();
+  }
+
+  function renderBand() {
+    const h = band();
+    const host = rx.querySelector(".cw-bandhost");
+    if (host.dataset.h !== h) { host.innerHTML = h; host.dataset.h = h; }
   }
 
   function logList() {
@@ -226,8 +353,14 @@
       `<div class="cw-log"><span class="cw-meta">${when(e.at)}–${when(e.end)} · ${e.rf ? `${khz(e.rf)} kHz` : "?"}${e.wpm ? ` · ${Number(e.wpm)} WPM` : ""}${e.cq ? " · CQ" : ""} · ${esc(e.why)}</span>
         <span class="cw-calls">${calls(e.calls)}</span><div class="cw-text">${esc(e.text)}</div></div>`).join("");
     return `<div class="panel cw-sec"><div class="cw-sec-head"><h3>Log</h3>
-      <span class="cw-sub">what each finished signal said, newest first</span>
+      <span class="cw-sub">each over as it finished, newest first</span>
       <span class="cw-tools">${l.length ? `<button type="button" class="chip chip-mini cw-logclear">Clear log</button>` : ""}</span></div>${rows}</div>`;
+  }
+
+  function renderLog() {
+    const h = logList();
+    const host = rx.querySelector(".cw-loghost");
+    if (host.dataset.h !== h) { host.innerHTML = h; host.dataset.h = h; }
   }
 
   // ---- who you're listening to
@@ -280,26 +413,37 @@
     autoFill();
     renderHead();
     if (!rx) return;
-    rx.innerHTML = `<div class="cw-rxgrid">${channels()}${band()}</div>${logList()}`;
-    const q = (s) => rx.querySelector(s);
-    q(".cw-cq").onchange = (e) => { view.cqOnly = e.target.checked; keep(); render(); };
-    q(".cw-snr").onchange = (e) => { view.minSnr = Number(e.target.value) || 0; keep(); render(); };
-    q(".cw-clear").onclick = () => api.send("clear");
-    q(".cw-logbtn").onclick = () => { view.showLog = !view.showLog; keep(); render(); };
-    const lc = q(".cw-logclear");
-    if (lc) lc.onclick = () => api.send("log_clear");
-    rx.querySelectorAll(".cw-tune").forEach((b) => {
-      const ch = b.closest(".cw-ch");
-      b.onclick = () => tune(Number(b.dataset.f), null, ch ? Number(ch.dataset.id) : -1);
-    });
-    rx.querySelectorAll(".cw-call").forEach((b) => {
-      b.onclick = (e) => { e.stopPropagation(); setCall(b.dataset.call); };
-      b.ondblclick = (e) => {
-        e.stopPropagation();
-        if (window.callcard) window.callcard.open(b.dataset.call, b, { mode: "CW" });
-      };
-    });
+    if (!rx.querySelector(".cw-deccard")) {
+      rx.innerHTML = `<div class="cw-rxgrid"><div class="panel cw-sec cw-deccard"><div class="cw-dechead"></div>
+        <div class="cw-chs"></div></div><div class="cw-bandhost"></div></div><div class="cw-loghost"></div>`;
+      bindRx();
+    }
+    renderDec(); renderBand(); renderLog();
     txStatus();
+  }
+
+  // One set of handlers for everything in the receive side, however often
+  // its parts are redrawn.
+  function bindRx() {
+    rx.addEventListener("change", (e) => {
+      if (e.target.matches(".cw-cq")) { view.cqOnly = e.target.checked; keep(); render(); }
+      else if (e.target.matches(".cw-snr")) { view.minSnr = Number(e.target.value) || 0; keep(); render(); }
+    });
+    rx.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || !rx.contains(b)) return;
+      if (b.matches(".cw-call")) { e.stopPropagation(); setCall(b.dataset.call); }
+      else if (b.matches(".cw-tune")) {
+        const ch = b.closest(".cw-ch");
+        tune(Number(b.dataset.f), null, ch && ch.dataset.id !== "" ? Number(ch.dataset.id) : (ch ? -1 : null));
+      } else if (b.matches(".cw-clear")) api.send("clear");
+      else if (b.matches(".cw-logbtn")) { view.showLog = !view.showLog; keep(); render(); }
+      else if (b.matches(".cw-logclear")) api.send("log_clear");
+    });
+    rx.addEventListener("dblclick", (e) => {
+      const b = e.target.closest(".cw-call");
+      if (b && window.callcard) { e.stopPropagation(); window.callcard.open(b.dataset.call, b, { mode: "CW" }); }
+    });
   }
 
   // ---- send
@@ -506,13 +650,16 @@
       const i = list.findIndex((x) => String(x.id) === String(id));
       if (i < 0) list.push(c); else list[i] = c;
     }
+    applyRx(m.received);
     render();
   }
 
   function event(m) {
     if (m.event === "status") { snap.error = m.error; snap.listening = m.listening; snap.scope_error = m.scope_error; }
     else if (m.event === "text") { text(m); return; }
-    else if (m.event === "list") { snap.channels = m.channels; snap.activity = m.activity; if (m.dial) snap.dial = m.dial; }
+    else if (m.event === "list") {
+      snap.channels = m.channels; snap.activity = m.activity; if (m.dial) snap.dial = m.dial; liveRx(m.received_live);
+    } else if (m.event === "received") snap.received = m.received || [];
     else if (m.event === "logged") snap.log = [m.entry].concat(snap.log || []).slice(0, 100);
     else if (m.event === "log") snap.log = m.log || [];
     else if (m.event === "tx") { snap.tx = m.tx; snap.queue = m.queue; snap.repeat = m.repeat; txStatus(); return; }
@@ -529,7 +676,12 @@
       txEl = body.querySelector(".cw-txhost"); rx = body.querySelector(".cw-rxhost");
       buildGuide(); buildTx(); render();
     },
-    hello(s) { snap = s || {}; render(); },
+    hello(s) {
+      snap = s || {};
+      const l = rx && rx.querySelector(".cw-chs");
+      if (l) l.replaceChildren();          // a new snapshot: its threads, not the last server's
+      render();
+    },
     event,
     off() { snap = {}; render(); },
     data() { return snap; },

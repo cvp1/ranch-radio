@@ -247,6 +247,10 @@ async def main():
     host.watches["ic7300"].rig["freq"] = 14_040_030
     feed(a, clean, t0=3000)
     check("  a move under 50 Hz is not a retune", [e["why"] for e in a.log], ["retuned"])
+    rec = a.snapshot()["received"]
+    check("  received text outlives the retune: still at the frequency it was heard on",
+          any(CQ in " ".join(" ".join(o["text"] for o in t["overs"]).split()) and abs(t["rf"] - 14_030_100) <= 10
+              for t in rec), True)
 
     # --- gone quiet
     host = Host()
@@ -257,6 +261,19 @@ async def main():
     check("a signal that goes quiet is logged with its text",
           [(e["why"], " ".join(e["text"].split())) for e in a.log], [("went quiet", CQ)])
     check("  announced to the pages", any(m.get("event") == "logged" for m in host.sent), True)
+    rec = a.snapshot()["received"]
+    check("  and its received text stays, quiet (no live channel)",
+          [(t["ch"], " ".join(t["overs"][0]["text"].split()), t["de"], t["cq"]) for t in rec], [(None, CQ, "N9ABC", True)])
+    ups = [u for m in host.sent if m.get("event") == "text" for u in m.get("received", [])]
+    check("  the pages were sent it as it came (the thread's updates add up to its text)",
+          " ".join("".join(u["text"] for u in ups).split()), CQ)
+    check("  the list says the thread is quiet", [m for m in host.sent if m.get("event") == "list"][-1]["received_live"][0]["ch"],
+          None)
+    feed(a, clean, t0=1100)
+    rec = a.snapshot()["received"]
+    check("the same station back: the same thread, a second over with its time",
+          (len(rec), [" ".join(o["text"].split()) for o in rec[0]["overs"]], rec[0]["overs"][-1]["at"] >= 1100),
+          (1, [CQ, CQ], True))
 
     # --- commands
     host = Host()
@@ -265,6 +282,9 @@ async def main():
     feed(a, clean)
     await reg.command(None, {"t": "addon", "addon": "cw", "do": "clear"})
     check("clear: channels logged, decoders start over", ([e["why"] for e in a.log], a._channels()), (["cleared"], []))
+    check("  and the received text emptied, on every page",
+          (a.snapshot()["received"], [m.get("received") for m in host.sent if m.get("event") == "received"][-1:]),
+          ([], [[]]))
     await reg.command(None, {"t": "addon", "addon": "cw", "do": "log_clear"})
     check("log_clear", a.log, [])
 
