@@ -310,6 +310,11 @@ def check_values(h):
     for where, v in _at(h, ("radios", "*", "tx_timeout")):
         if not (isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0):
             raise HostError(f"{host}: {_where(where)} = {v!r}: must be a number of seconds")
+    # The control operator's class, for typed CW (cw_tx.py: where it may be
+    # sent). Absent: General, as for Winlink's data sub-bands.
+    for where, v in _at(h, ("radios", "*", "license_class")):
+        if v not in ("extra", "advanced", "general", "technician", "novice"):
+            raise HostError(f"{host}: {_where(where)} = {v!r}: one of extra, advanced, general, technician, novice")
 
 
 SAFE_WORD = re.compile(r"[A-Za-z0-9_@%+=:,./~-]+")
@@ -1051,6 +1056,8 @@ def server_args(h, r, pth):
         a += ["--audio-device", r["audio_device"]]
     if r.get("tx_timeout"):
         a += ["--tx-timeout", str(r["tx_timeout"])]
+    if r.get("license_class"):
+        a += ["--license-class", r["license_class"]]
     a += ["--stop-state", pth(f"{STOP_STATE}/{r['id']}.json")]   # STOP TX survives a restart
     if r.get("tx") is False:                    # receive only (init, until there's a callsign)
         a += ["--no-tx"]

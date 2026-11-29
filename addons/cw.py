@@ -2,9 +2,15 @@
 receive audio decoded at once (a skimmer), and where CW is keyed across the
 radio's scope; a click on either tunes the focus radio to it in CW mode.
 
-Receive only. It listens to the radio's /audio and its control socket's
-scope lines exactly as a page does (127.0.0.1, the station's token and
-credential) and sends nothing back: no audio, no CAT. Tuning is the page's
+It listens to the radio's /audio and its control socket's scope lines
+exactly as a page does (127.0.0.1, the station's token and credential).
+Sending is the radio server's (cw_keyer.py: every transmit gate, the
+license class's privileges, the time limit, STOP TX): the panel's Send goes
+to it as {"t": "cw_send"} over that control socket, and this add-on only
+keeps what waits its turn (typed ahead, at most QUEUE_MAX) and a repeated
+CQ (at most REPEAT_MAX, listening REPEAT_GAP between, stopped when someone
+is decoded within ANSWER_HZ of us). A refusal or a stop from the radio, a
+Stop on the page, or the socket closing clears both. Tuning is the page's
 (api.tune -> the station's tuneFocus, which refuses as the page does:
 locked, Winlink armed, not the focus radio). While the radio transmits,
 nothing is decoded and the decoders start over after (our own signal and
@@ -45,6 +51,8 @@ Options (the host file's addons block):
            "log_keep": 200}          # finished channels kept in the log
 """
 import asyncio
+import collections
+import json
 import logging
 import struct
 import time
@@ -62,6 +70,10 @@ RETUNE_HZ = 50                  # a dial move bigger than this starts the channe
 SCOPE_FRAME = 0x01              # server.py: <B kind, <d start, <d end, levels
 SCOPE_HEAD = struct.calcsize("<Bdd")
 MIN_TEXT = 3                    # a finished channel with less than this said is not logged
+QUEUE_MAX = 10                  # messages typed ahead
+REPEAT_MAX = 10                 # a repeated CQ goes out at most this many times
+REPEAT_GAP = (3, 60)            # seconds listened between repeats
+ANSWER_HZ = 200                 # a decoded signal this close to our frequency answered the CQ
 
 
 class Cw(Addon):
@@ -112,6 +124,11 @@ class Cw(Addon):
         self._dial = None              # (freq, mode) the channels' pitches were heard at
         self._pending = bytearray()
         self._dirty_text = {}          # channel id -> text not yet sent to the pages
+        self._ctl = None               # the radio's control socket (scope lines in, cw_send out)
+        self.radio_cw = {}             # the radio server's cw snapshot (its hello): wired, license class
+        self.tx = None                 # {"state", "text", "wpm", "secs", "why"}: the last word from the radio's keyer
+        self.queue = collections.deque()   # [(text, wpm)] typed ahead
+        self.repeat = None             # {"text", "wpm", "left", "gap", "since", "task"}
         self._last_emit = self._last_list = 0.0
 
     def _new_skimmer(self):
@@ -151,9 +168,7 @@ class Cw(Addon):
         self._new_skimmer()
         self.activity = self._activity_mod.Activity(segments=self.segments)
         self._dial = None
-        self._tasks = [asyncio.ensure_future(self._audio_loop())]
-        if self.use_scope:
-            self._tasks.append(asyncio.ensure_future(self._scope_loop()))
+        self._tasks = [asyncio.ensure_future(self._audio_loop()), asyncio.ensure_future(self._scope_loop())]
 
     async def stop(self):
         tasks, self._tasks = self._tasks, []
@@ -165,6 +180,7 @@ class Cw(Addon):
             except (asyncio.CancelledError, Exception):     # noqa: BLE001 (stopping must not raise)
                 pass
         self._finish_all("switched off")
+        self._stop_auto("switched off")
         self.listening = False
 
     def degraded(self):
@@ -247,6 +263,7 @@ class Cw(Addon):
         self._flush(now)
 
     def _flush(self, now):
+        self._check_answer()
         if self._dirty_text and now - self._last_emit >= EMIT_S:
             self._last_emit = now
             texts, self._dirty_text = self._dirty_text, {}
@@ -307,16 +324,27 @@ class Cw(Addon):
             r = self._radio()
             try:
                 if r is None or not r.present:
-                    raise ConnectionError("no radio up to read the scope of")
+                    raise ConnectionError("no radio up to read the scope of (or send CW through)")
                 async with aiohttp.ClientSession() as s, \
                         s.ws_connect(self._url(r, "ws"), heartbeat=5, headers=self._headers(),
                                      max_msg_size=1 << 20) as ws:
                     self._scope_set(None)
-                    async for msg in ws:
-                        if msg.type == aiohttp.WSMsgType.BINARY:
-                            self._scope(msg.data, r)
-                        elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.ERROR):
-                            break
+                    self._ctl = ws
+                    try:
+                        async for msg in ws:
+                            if msg.type == aiohttp.WSMsgType.BINARY:
+                                if self.use_scope:
+                                    self._scope(msg.data, r)
+                            elif msg.type == aiohttp.WSMsgType.TEXT:
+                                self._radio_text(msg.data)
+                            elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.ERROR):
+                                break
+                    finally:
+                        self._ctl = None
+                        self._stop_auto("lost the radio's control socket")
+                        if self._busy():
+                            self.tx = {"state": "unknown", "why": "lost the radio's control socket mid-message"}
+                            self._emit_tx()
                 raise ConnectionError(f"{r.name}'s control socket closed")
             except asyncio.CancelledError:
                 raise
@@ -351,7 +379,9 @@ class Cw(Addon):
         return {"radio": r.name if r is not None else None, "radio_id": r.id if r is not None else None,
                 "listening": self.listening, "error": self.error, "scope_error": self.scope_error,
                 "scope": self.use_scope, "cw_pitch": self.cw_pitch,
-                "channels": self._channels(), "activity": self._activity(), "log": self.log[:100]}
+                "channels": self._channels(), "activity": self._activity(), "log": self.log[:100],
+                "tx": self.tx, "queue": [t for t, _ in self.queue], "radio_cw": self.radio_cw,
+                "repeat": None if self.repeat is None else {k: self.repeat[k] for k in ("text", "wpm", "left", "gap")}}
 
     async def command(self, ws, verb, m):
         if verb == "clear":
@@ -362,7 +392,128 @@ class Cw(Addon):
             self.log = []
             self.emit({"event": "log", "log": []})
             return
+        if verb == "send":
+            await self._page_send(ws, m.get("text"), m.get("wpm"), repeat=m.get("repeat"), gap=m.get("gap"))
+            return
+        if verb == "abort":
+            self._stop_auto("Stop pressed")
+            await self._radio_send({"t": "cw_abort"})
+            return
         await super().command(ws, verb, m)
+
+    # --- sending: everything is the radio server's to allow (cw_keyer.py);
+    # this keeps the typed-ahead queue and a repeated CQ, and stops both the
+    # moment the radio refuses or stops anything.
+
+    async def _page_send(self, ws, text, wpm, repeat=None, gap=None):
+        text = " ".join(str(text or "").split())
+        if not text:
+            return
+        if not isinstance(wpm, int) or isinstance(wpm, bool):
+            self.notice("CW: the speed must be a whole number of WPM.", "warn", ws)
+            return
+        if repeat is not None:
+            if not isinstance(repeat, int) or isinstance(repeat, bool) or not 1 <= repeat <= REPEAT_MAX:
+                self.notice(f"CW: repeat 1..{REPEAT_MAX} times.", "warn", ws)
+                return
+            if not isinstance(gap, int) or isinstance(gap, bool) or not REPEAT_GAP[0] <= gap <= REPEAT_GAP[1]:
+                self.notice(f"CW: listen {REPEAT_GAP[0]}..{REPEAT_GAP[1]} s between repeats.", "warn", ws)
+                return
+            self._stop_auto("a new repeat")
+            self.repeat = {"text": text, "wpm": wpm, "left": repeat - 1, "gap": gap, "since": None, "task": None}
+        if self._busy():
+            if repeat is not None or len(self.queue) >= QUEUE_MAX:
+                self.notice("CW: still sending; " + ("Stop first to start a repeat." if repeat is not None
+                                                     else f"at most {QUEUE_MAX} messages wait."), "warn", ws)
+                if repeat is not None:
+                    self.repeat = None
+                return
+            self.queue.append((text, wpm))
+            self._emit_tx()
+            return
+        await self._radio_send({"t": "cw_send", "text": text, "wpm": wpm})
+
+    def _busy(self):
+        return self.tx is not None and self.tx.get("state") in ("asked", "sending")
+
+    async def _radio_send(self, m):
+        ws = self._ctl
+        if ws is None or ws.closed:
+            self._stop_auto("not connected")
+            self.notice("CW: not connected to the radio's server; nothing sent.", "warn")
+            return False
+        if m.get("t") == "cw_send":
+            self.tx = {"state": "asked", "text": m["text"], "wpm": m["wpm"]}
+            self._emit_tx()
+        await ws.send_str(json.dumps(m))
+        return True
+
+    def _radio_text(self, data):
+        try:
+            m = json.loads(data)
+        except ValueError:
+            return
+        if m.get("t") == "hello":
+            self.radio_cw = m.get("cw") or {}
+            self.emit({"event": "radio_cw", "radio_cw": self.radio_cw})
+            return
+        if m.get("t") != "cw":
+            return
+        state = m.get("state")
+        self.tx = {k: m.get(k) for k in ("state", "text", "wpm", "secs", "why")}
+        if state in ("refused", "stopped"):
+            self._stop_auto(m.get("why") or state)      # the radio said no, or stopped: nothing more goes out
+        elif state == "done":
+            self._after_done()
+        self._emit_tx()
+
+    def _after_done(self):
+        if self.queue:
+            text, wpm = self.queue.popleft()
+            asyncio.ensure_future(self._radio_send({"t": "cw_send", "text": text, "wpm": wpm}))
+        elif self.repeat is not None:
+            if self.repeat["left"] <= 0:
+                self.repeat = None
+                return
+            self.repeat["since"] = time.time()
+            self.repeat["task"] = asyncio.ensure_future(self._repeat_after(self.repeat))
+
+    async def _repeat_after(self, rep):
+        await asyncio.sleep(rep["gap"])
+        if self.repeat is rep and not self._busy():
+            rep["left"] -= 1
+            rep["since"] = None
+            await self._radio_send({"t": "cw_send", "text": rep["text"], "wpm": rep["wpm"]})
+
+    def _stop_auto(self, why):
+        """Forget the queue and any repeat (a refusal, a stop, a lost socket)."""
+        had = bool(self.queue) or self.repeat is not None
+        self.queue.clear()
+        if self.repeat is not None and self.repeat.get("task") is not None:
+            self.repeat["task"].cancel()
+        self.repeat = None
+        if had:
+            log.info("cw: queue and repeat cleared: %s", why)
+            self._emit_tx()
+
+    def _check_answer(self):
+        """A repeated CQ stops when a station is decoded near our frequency
+        while we listen between repeats: someone came back."""
+        rep = self.repeat
+        if rep is None or rep["since"] is None:
+            return
+        dial = self._dial[0] if self._dial else None
+        for c in self._channels():
+            if c["rf"] is not None and _near(c["rf"], dial, ANSWER_HZ) and c["text"].strip():
+                meta = self.meta.get(c["id"]) or {}
+                if meta.get("first", 0) >= rep["since"] - 1:
+                    self._stop_auto("answered")
+                    self.notice(f"CW: answered on {c['rf'] / 1000:.2f} kHz; the repeat stopped.", "info")
+                    return
+
+    def _emit_tx(self):
+        self.emit({"event": "tx", "tx": self.tx, "queue": [t for t, _ in self.queue],
+                   "repeat": None if self.repeat is None else {k: self.repeat[k] for k in ("text", "wpm", "left", "gap")}})
 
 
 def _int(v, name, lo, hi):

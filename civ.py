@@ -147,7 +147,62 @@ def poll_plan(caps):
 TUNE_OURS_S = 30.0   # a tune we started counts as ours this long at most
 
 # Frames that must keep strict order: they start or stop a transmission.
-ORDERED_KEYS = {"tx", "tuner"}
+ORDERED_KEYS = {"tx", "tuner", "cw"}
+
+# --- CW messages (CI-V 17), 2026-11-29 ----------------------------------------
+# From Hamlib's icom.c (icom_send_morse / icom_stop_morse, read 2026-11-29):
+# 17 <ASCII text>, at most 30 characters a frame; 17 FF stops the keyer. Key
+# speed is 14 0C <two BCD digits pairs>, 0..255 over 6..48 WPM (Hamlib's
+# cw_lookup table: 6->0, 7->7, 20->84, 48->250; the line below meets those
+# within one count). Not yet checked on our IC-7300: whether BK-IN must be on
+# for 17 to transmit, its full character set, and prosigns as "^" + the pair
+# (the memory keyer's join). Sent here: letters, digits, space and / ? . , =,
+# prosigns joined with "^"; anything else was refused upstream (cw_morse).
+CW_FRAME_MAX = 30
+CW_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 /?.,=")
+
+
+def cw_key_speed(wpm):
+    """6..48 WPM -> the 14 0C value 0..255 (Hamlib's table, within one count)."""
+    wpm = max(6, min(48, int(wpm)))
+    return 0 if wpm == 6 else min(255, round(7 + (wpm - 7) * (250 - 7) / (48 - 7)))
+
+
+def cw_frames(text):
+    """Text (cw_morse tokens joined) -> the radio's message frames: words
+    kept whole where they fit, at most CW_FRAME_MAX characters each.
+    ValueError for a character the keyer is not known to send."""
+    import cw_morse
+    words, cur = [], []
+    for t in cw_morse.tokens(text):
+        if t == " ":
+            if cur:
+                words.append("".join(cur))
+                cur = []
+            continue
+        piece = "^" + t[1:-1] if t.startswith("<") else t
+        if not set(piece.lstrip("^")) <= CW_CHARS:
+            raise ValueError(f"the radio's keyer is not known to send {t!r}")
+        cur.append(piece)
+    if cur:
+        words.append("".join(cur))
+    frames, line = [], ""
+    for w in words:
+        while len(w) > CW_FRAME_MAX:            # one long "word": cut it
+            if line:
+                frames.append(line)
+                line = ""
+            frames.append(w[:CW_FRAME_MAX])
+            w = w[CW_FRAME_MAX:]
+        cand = f"{line} {w}" if line else w
+        if len(cand) <= CW_FRAME_MAX:
+            line = cand
+        else:
+            frames.append(line + " ")           # the space between words goes with the frame
+            line = w
+    if line:
+        frames.append(line)
+    return frames
 
 
 def is_ptt_frame(frame):
@@ -230,12 +285,49 @@ class CivRadio(Radio):
             return 0
         keep, dropped = collections.deque(), 0
         for key, frame in self._ordered:
-            if (key == "tx" and frame[-2] == 1) or (key == "tuner" and frame[-2] == 2):
-                dropped += 1
+            if ((key == "tx" and frame[-2] == 1) or (key == "tuner" and frame[-2] == 2)
+                    or (key == "cw" and frame[4] == 0x17 and frame[5:6] != b"\xff")):
+                dropped += 1               # a CW message frame: it would key the radio after the latch
                 continue
             keep.append((key, frame))
         self._ordered = keep
         return dropped
+
+    async def send_cw(self, text, wpm):
+        """Hand a message to the radio's keyer: its speed, then its frames,
+        each next one queued when the one before is ~80 % sent (the keyer's
+        buffer size is not documented; Hamlib sends one frame at a time).
+        Returns once the first frame is queued; stop_cw ends the rest."""
+        import cw_tx
+        frames = cw_frames(text)
+        await self.stop_cw_pending()
+        self._queue("cw", 0x14, b"\x0c" + to_bcd_be(cw_key_speed(wpm), 2))
+        self._queue("cw", 0x17, frames[0].encode("ascii"))
+        if len(frames) > 1:
+            self._cw_task = asyncio.ensure_future(self._cw_pace(frames[1:], wpm, frames[0], cw_tx))
+
+    async def _cw_pace(self, rest, wpm, prev, cw_tx):
+        try:
+            for f in rest:
+                await asyncio.sleep(max(0.2, 0.8 * cw_tx.duration_s(prev.replace("^", ""), wpm)))
+                self._queue("cw", 0x17, f.encode("ascii"))
+                prev = f
+        except asyncio.CancelledError:
+            pass
+
+    async def stop_cw_pending(self):
+        t = getattr(self, "_cw_task", None)
+        if t is not None and not t.done():
+            t.cancel()
+        self._cw_task = None
+        self._ordered = collections.deque((k, f) for k, f in self._ordered
+                                          if not (k == "cw" and f[4] == 0x17 and f[5:6] != b"\xff"))
+
+    async def stop_cw(self):
+        """Stop the keyer now: the frames not yet sent are dropped and 17 FF
+        goes out ahead of anything queued after it."""
+        await self.stop_cw_pending()
+        self._queue("cw", 0x17, b"\xff")
 
     async def wait_tx_off_written(self, timeout):
         """True once no transmit frame is queued and the last PTT frame

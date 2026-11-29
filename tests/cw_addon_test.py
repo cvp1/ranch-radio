@@ -177,7 +177,7 @@ async def main():
     check("  near where it is (one scope point)", bool(act) and abs(act[0]["hz"] - 14_032_000) <= 110, True)
     check("listened with the station's token, to both", (radio.tokens["audio"][:1], radio.tokens["ws"][:1]),
           ([TOKEN], [TOKEN]))
-    check("receive only: not one frame or message sent to the radio", radio.back, {"audio": 0, "ws": 0})
+    check("nothing sent to the radio unasked (no frame, no message)", radio.back, {"audio": 0, "ws": 0})
     await reg.stop()
     await radio.stop()
 
@@ -274,7 +274,7 @@ async def main():
     await reg.start()
     await until(lambda: len(reg.degraded()) == 2, timeout=3)
     check("a radio that isn't up: degraded() says so", reg.degraded(),
-          ["cw: IC-7300 isn't up", "cw: no radio up to read the scope of"])
+          ["cw: IC-7300 isn't up", "cw: no radio up to read the scope of (or send CW through)"])
     await reg.stop()
 
     # --- options

@@ -1,0 +1,183 @@
+"""The CW tab's page (static/addons/cw.js, cw.css) in a real browser: no
+server, the page's own CSS and scripts, a stub add-on registry.
+
+  Receiving
+  - a decoded channel: its frequency, speed, CQ, caller and text; text from
+    the air is text (nothing runs, no element added)
+  - Zero-beat and Tune ask api.tune for the radio frequency in CW, on its
+    band, aimed at the add-on's radio
+  - a callsign clicked becomes {CALL}
+  Sending
+  - F1 fills {MYCALL} and sends at the speed set; with {MYCALL} empty it
+    says so and sends nothing
+  - {NR} counts up after each use, zero-padded
+  - Enter in the line sends it and clears it; typing survives text arriving
+  - keys in the panel: F1 sends the macro, Esc sends abort, PgUp/PgDn speed
+  - Repeat CQ on: F1 sends repeat and gap
+  - the radio's word shown as text: refused and why, sending, queue
+  - a radio without CW sending: says so, sends nothing
+
+    python3 tests/cw_page_test.py
+"""
+import http.server
+import json
+import os
+import shutil
+import sys
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+import testkit  # noqa: E402
+from cdp_browser import Browser  # noqa: E402
+
+MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+CHROME = (os.environ.get("CHROME") or shutil.which("chromium") or shutil.which("google-chrome")
+          or (MAC_CHROME if os.path.exists(MAC_CHROME) else None))
+if not CHROME:
+    raise SystemExit("no chromium found (set CHROME=)")
+fails = 0
+
+
+def check(name, got, want):
+    global fails
+    ok = got == want
+    fails += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f"\n     got:  {got!r}\n     want: {want!r}"), flush=True)
+
+
+EVIL = "<img src=x onerror=window.__pwn=1>"
+css = "".join((ROOT / f).read_text() for f in ("static/app.css", "static/themes.css", "static/addons/cw.css"))
+
+
+class Blank(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"<!doctype html><html><head></head><body></body></html>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+web = http.server.ThreadingHTTPServer(("127.0.0.1", testkit.free_port()), Blank)
+threading.Thread(target=web.serve_forever, daemon=True).start()
+b = Browser(CHROME, testkit.free_port(), size="1200,900")
+
+
+def setup(expr):
+    r = b.js(expr)
+    if isinstance(r, str) and r.startswith("JS error"):
+        raise SystemExit(f"setup failed: {r}")
+    return r
+
+
+Q = "(s) => document.querySelector('#j ' + s)"
+TEXT = "(s) => (document.querySelector('#j ' + s)?.textContent || '')"
+CH = {"id": 3, "hz": 700.0, "rf": 7_030_100, "wpm": 22.0, "snr_db": 18.0, "keyed": False, "credible": True,
+      "quality": 0.95, "text": "CQ CQ DE N9ABC N9ABC K " + EVIL, "calls": ["N9ABC"], "de": "N9ABC", "cq": True}
+HELLO = {"radio": "IC-7300", "radio_id": "ic7300", "listening": True, "error": None, "scope_error": None,
+         "scope": True, "cw_pitch": 600, "channels": [CH],
+         "activity": [{"hz": 7_012_000, "db": 30, "keyed": True, "busy_s": 20, "last_s": 0, "spells": 2,
+                       "toggles_per_s": 2, "duty": 0.5}],
+         "log": [], "tx": None, "queue": [], "repeat": None, "radio_cw": {"wired": True}}
+
+
+def sent():
+    return b.js("__sent.splice(0)")
+
+
+def key(k, target="'.cw-txhost'"):
+    setup(f"({Q})({target}).dispatchEvent(new KeyboardEvent('keydown', {{key: '{k}', bubbles: true}}))")
+
+
+def set_field(k, v):
+    setup(f"(() => {{ const e = ({Q})('.cw-in[data-k=\"{k}\"]'); e.value = {json.dumps(v)}; e.dispatchEvent(new Event('change')); }})()")
+
+
+try:
+    b.goto(f"http://127.0.0.1:{web.server_address[1]}/")
+    setup("""(() => {
+      document.documentElement.dataset.theme = 'midnight';
+      const s = document.createElement('style'); s.textContent = %s; document.head.appendChild(s);
+      window.__impl = {}; window.addons = {register(n, impl) { window.__impl[n] = impl; }};
+      document.body.innerHTML = '<div class="addon-body" id="j"></div>';
+      localStorage.clear();
+    })()""" % json.dumps(css))
+    for f in ("static/common.js", "static/addons/cw.js"):
+        setup((ROOT / f).read_text())
+    setup("window.__toasts = []; window.toast = (m) => __toasts.push(m);")
+    setup("window.__sent = []; window.__tunes = [];"
+          " __impl.cw.mount(document.getElementById('j'), {send: (v, x) => __sent.push([v, x || null]),"
+          " canTune: () => true, tune: (o) => { __tunes.push(o); return Promise.resolve({ok: true}); }});"
+          " __impl.cw.hello(" + json.dumps(HELLO) + ")")
+
+    ch = b.js(f"({TEXT})('.cw-ch')")
+    check("a channel: frequency, speed, CQ, caller", all(w in ch for w in ("7030.10", "22 WPM", "CQ", "de N9ABC")), True)
+    check("  its text, from the air, as text", EVIL in b.js(f"({TEXT})('.cw-ch .cw-text')"), True)
+    check("  nothing ran, no element added", b.js("[window.__pwn, document.querySelectorAll('#j img').length]"), [None, 0])
+
+    setup(f"({Q})('.cw-ch .cw-tune').click()")
+    check("Zero-beat: api.tune at its radio frequency in CW, on 40 m, the add-on's radio",
+          b.js("__tunes.splice(0)"), [{"band": "40m", "freq": 7_030_100, "mode": "CW", "radio": "ic7300"}])
+    setup(f"({Q})('.cw-act .cw-tune').click()")
+    check("Tune (on the band): the same, at the scope's frequency", [t["freq"] for t in b.js("__tunes.splice(0)")], [7_012_000])
+
+    setup(f"({Q})('.cw-macro').click()")
+    check("F1 with {MYCALL} empty: says so, sends nothing", (sent(), "{MYCALL}" in (b.js("__toasts.at(-1)") or "")), ([], True))
+    set_field("mycall", "n0call")
+    setup(f"({Q})('.cw-macro').click()")
+    check("F1: {MYCALL} filled, sent at the speed set", sent(), [["send", {"text": "CQ CQ DE N0CALL N0CALL K", "wpm": 22}]])
+
+    setup(f"({Q})('.cw-call').click()")
+    check("a callsign clicked becomes {CALL}", b.js(f"({Q})('.cw-in[data-k=\"call\"]').value"), "N9ABC")
+    setup("[...document.querySelectorAll('#j .cw-macro')][6].click()")
+    setup("[...document.querySelectorAll('#j .cw-macro')][6].click()")
+    check("{NR} counts up after each use, zero-padded", [x[1]["text"] for x in sent()],
+          ["N9ABC 5NN 001", "N9ABC 5NN 002"])
+
+    setup(f"(() => {{ const l = ({Q})('.cw-line'); l.focus(); l.value = 'tnx fer call'; }})()")
+    setup("__impl.cw.event(" + json.dumps({"event": "text", "text": {"3": " QRZ"}, "channels": [{**CH, "text": "CQ QRZ"}]}) + ")")
+    check("typing survives text arriving (value and focus)",
+          b.js(f"[({Q})('.cw-line').value, document.activeElement === ({Q})('.cw-line')]"), ["tnx fer call", True])
+    key("Enter", "'.cw-line'")
+    check("Enter sends the line", sent(), [["send", {"text": "tnx fer call", "wpm": 22}]])
+    check("  and clears it", b.js(f"({Q})('.cw-line').value"), "")
+
+    key("F1")
+    check("F1 in the panel sends the macro", [x[0] for x in sent()], ["send"])
+    key("Escape")
+    check("Esc sends abort", sent(), [["abort", None]])
+    key("PageUp")
+    check("PgUp: 2 WPM faster", b.js(f"({Q})('.cw-wpm').value"), "24")
+    key("PageDown")
+    key("PageDown")
+    check("PgDn: 2 WPM slower", b.js(f"({Q})('.cw-wpm').value"), "20")
+
+    setup(f"(() => {{ ({Q})('.cw-rep').checked = true; ({Q})('.cw-macro').click(); }})()")
+    check("Repeat CQ on: F1 sends repeat and gap", sent(), [["send", {"text": "CQ CQ DE N0CALL N0CALL K", "wpm": 20,
+                                                                      "repeat": 3, "gap": 8}]])
+
+    setup("__impl.cw.event(" + json.dumps({"event": "tx", "tx": {"state": "refused", "why": "Not sent: " + EVIL},
+                                             "queue": [], "repeat": None}) + ")")
+    check("refused: the radio's reason, as text", b.js(f"({TEXT})('.cw-txstat')"), "Not sent: Not sent: " + EVIL)
+    check("  nothing ran", b.js("[window.__pwn, document.querySelectorAll('#j img').length]"), [None, 0])
+    setup("__impl.cw.event(" + json.dumps({"event": "tx", "tx": {"state": "sending", "text": "CQ TEST", "wpm": 20, "secs": 3.1},
+                                             "queue": ["TU"], "repeat": None}) + ")")
+    st = b.js(f"({TEXT})('.cw-txstat')")
+    check("sending: what, how fast, how long; what waits", all(w in st for w in ("CQ TEST", "20 WPM", "3.1 s", "waiting: TU")), True)
+
+    setup("__impl.cw.event(" + json.dumps({"event": "radio_cw", "radio_cw": {"wired": False}}) + ")")
+    check("a radio without CW sending: says so", "isn't wired" in b.js(f"({TEXT})('.cw-txstat')"), True)
+    setup(f"(() => {{ ({Q})('.cw-rep').checked = false; ({Q})('.cw-macro').click(); }})()")
+    check("  and sends nothing", sent(), [])
+finally:
+    b.close()
+    web.shutdown()
+
+print(f"\n{'all passed' if not fails else f'{fails} FAILED'}")
+sys.exit(1 if fails else 0)
