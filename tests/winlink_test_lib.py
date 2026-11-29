@@ -38,6 +38,8 @@ STATION_VALUE_FLAGS = {"--winlink-pat": ("winlink", "pat"), "--winlink-pat-confi
                        "--mesh-feed-cred": ("mesh", "feed_cred"),
                        "--p2pdir-url": ("winlink", "_p2pdir_url"),
                        "--p2pdir-maintain": ("winlink", "_p2pdir_maintain"),
+                       "--license-url": ("winlink", "_license_url"),
+                       "--license-class": ("winlink", "license_class"),
                        "--winlink-listen-hf": ("winlink", "listen_hf"),
                        "--winlink-ardop-logs": ("winlink", "ardop_logs")}
 STATION_BARE_FLAGS = {"--mesh-feed-tx": ("mesh", "feed_tx")}
@@ -231,6 +233,10 @@ def start(env_extra=None, *extra, winlink=True, wait_pat=True):
     p2pdir_maintain = wl.pop("_p2pdir_maintain", None)
     wl.setdefault("directory", {"url": p2pdir_url, **({"maintain": p2pdir_maintain} if p2pdir_maintain else {})}
                   if p2pdir_url else False)
+    # The license lookup: off unless a test names its own (local) URL, so no
+    # test ever asks the real callook.info.
+    license_url = wl.pop("_license_url", None)
+    wl.setdefault("license_lookup", {"url": license_url} if license_url else False)
     listen = wl.pop("_listen", None)
     max_h = wl.pop("_listen_max_h", None)
     if listen:                                   # METHOD=MHZ -> the host file's block

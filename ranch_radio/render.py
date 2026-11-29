@@ -476,6 +476,7 @@ def validate(h):
     listen_plan(h)
     listen_hf_plan(h)
     _validate_directory(h)
+    _validate_license_lookup(h)
     _validate_peers(h)
     _validate_logsync(h)
     _validate_wavelog_cat(h)
@@ -556,6 +557,24 @@ def _validate_directory(h):
         raise HostError(f"{h['host']}: {e}") from None
 
 
+def _validate_license_lookup(h):
+    """winlink.license_lookup (the license class of Pat's MyCall, for the HF
+    data sub-bands): absent means on with callook.info; false switches it off
+    (General privileges); an object names a url with {call} in it. And
+    winlink.license_class, the class the operator states (no lookup then)."""
+    w = h.get("winlink") or {}
+    if "license_lookup" not in w and "license_class" not in w:
+        return
+    lc = _feature("license_class")
+    try:
+        if "license_lookup" in w:
+            lc.config(w["license_lookup"])
+        if "license_class" in w:
+            lc.fixed(w["license_class"])
+    except lc.LicenseConfigError as e:
+        raise HostError(f"{h['host']}: {e}") from None
+
+
 def _validate_peers(h):
     """station.peers: the other stations whose radios this one may use
     (station_peers.py); each https one pinned."""
@@ -571,7 +590,7 @@ def _validate_peers(h):
 
 def _feature(name):
     """A station feature's stdlib-only checker at the repo root (listen_plan,
-    p2p_directory_config), loaded by name. The radio server reaches render
+    p2p_directory_config, license_class), loaded by name. The radio server reaches render
     (levels.py), so a static import would tie every transmit-safety test to a
     Winlink feature change; the feature's own tests cover this wiring, and
     tests/affected_test.py keeps both the seam and the stdlib-only rule."""

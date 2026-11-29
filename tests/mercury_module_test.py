@@ -1291,7 +1291,7 @@ async def q5_admission():
     e.lane_for = lambda url, via: (types.SimpleNamespace(arm=arm, name="telnet"), None)
     e._ready, e._busy_why, e._outbox, e._sizes = yes, lambda: None, outbox, zero
     real_check = wm.check_url
-    wm.check_url = lambda url, band_of: None
+    wm.check_url = lambda url, band_of, *cls: None
     try:
         t = asyncio.ensure_future(e.connect(WS(), "telnet:///N0CALL"))
         await asyncio.wait_for(inside.wait(), 5)
