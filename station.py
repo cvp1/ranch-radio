@@ -131,7 +131,7 @@ class RemoteLane:
         self.station, self.radio, self.name = station, radio, radio.name
         # on_lost(why): the radio disarmed (or asked to end) mid-session. A
         # Winlink session aborts Pat; VARA chat (vara_chat.py) ends its link.
-        self.on_lost = on_lost or (lambda why: self.station.winlink.abort(why))
+        self._on_lost = on_lost
         self.ws = self.http = None
         self.radio_state = {"armed": False, "codec_db": None, "id": None}
         self._armed = asyncio.Event()
@@ -144,6 +144,13 @@ class RemoteLane:
     @property
     def armed(self):
         return bool(self.radio_state.get("armed"))
+
+    async def on_lost(self, why):
+        """The radio disarmed or asked to end: VARA chat's own callback, else
+        Pat is aborted. Looked up here, not bound at __init__, so a lane
+        built without it (tests use __new__) still aborts Pat."""
+        cb = getattr(self, "_on_lost", None)
+        await (cb(why) if cb is not None else self.station.winlink.abort(why))
 
     def state(self):
         return {**self.radio_state, "scheme": getattr(self, "scheme", "ardop")}
