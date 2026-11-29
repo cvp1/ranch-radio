@@ -37,6 +37,7 @@ import time
 from aiohttp import WSCloseCode, WSMsgType, web
 
 import codec_level
+import cw_keyer
 import modem_status
 import rigctl_server
 import rigs
@@ -217,6 +218,8 @@ class Station(TxAudio):
         # auto-tune) until a page presses Resume. Held here, not in a page, so
         # a reload or a second page sees it. {"at": epoch, "by": who} or None.
         # Kept on disk too (StopState), so a restart comes back stopped.
+        # CW sent from text through the radio's own keyer (cw_keyer.py; 2026-11-29).
+        self.cw = cw_keyer.Keyer(self, getattr(args, "license_class", "general") or "general")
         self.stop_state = StopState(getattr(args, "stop_state", None))
         self.tx_stopped = self.stop_state.load()
         # Whether the file says stopped now (2026-11-23, bug bash): what a
@@ -1286,6 +1289,10 @@ class Station(TxAudio):
             if dropped:
                 log.warning("unkey: dropped %d queued key command(s) before they were sent", dropped)
         self.ptt_owner = None
+        if isinstance(owner, cw_keyer.CwSender):
+            # The radio's keyer sends on its own: stop it before the unkey
+            # below, whatever ended this (a limit, STOP TX, another release).
+            await self.cw.owner_released(owner, reason)
         if owner is not None and getattr(owner, "lane", None) == "winlink":
             # The one place a lane's transmission ends, whatever ended it (its
             # T 0, a disconnect, the keepalive or time limit, a disarm, the
@@ -1352,7 +1359,10 @@ class Station(TxAudio):
                 t.cancel()
         self.pending_freq = None
         tuning = self.radio.state.get("tuner") == 2
-        steps = [("unkey", lambda: self.unkey(why, force=True))]
+        steps = [("unkey", lambda: self.unkey(why, force=True)),
+                 # A CW message still in the radio's keyer (or its next part
+                 # still to go): stopped even if nobody holds the key.
+                 ("CW keyer", lambda: self.cw.stop(why))]
         if tuning:
             # The unkey cuts a tune (as the F7 watchdog does); tuner 1 (ATU
             # on, not tuning) says so too, for a radio that ignores the unkey.
@@ -1454,6 +1464,7 @@ class Station(TxAudio):
                                                   **({"vara_backend": "mercury"} if self.mercury else {})},
                                       "mesh": self.addons.own_snapshot("mesh") if self.addons else None,
                                       "addons": self.addons.snapshot() if self.addons else {},
+                                      "cw": self.cw.snapshot(),
                                       "role": getattr(ws, "rr_role", "operator")}))
         self._hold_broadcast(ws)
         watch = asyncio.ensure_future(self._session_watch(ws)) if getattr(ws, "rr_expiry", None) else None
@@ -1480,6 +1491,7 @@ class Station(TxAudio):
             self.clients.discard(ws)
             if self.ptt_owner is ws:
                 await self.unkey("operator disconnected")
+            await self.cw.page_closed(ws)
             if self.winlink_owner is ws:
                 await self.winlink_disarm("operator's page closed")
             if self.js8_codec_owner is ws:
@@ -1487,7 +1499,7 @@ class Station(TxAudio):
 
     # A read-only page (auth readonly-lan, no operator session) may send only
     # these: STOP TX always works, whoever presses it (review plan PR 4).
-    READONLY_OK = frozenset({"tx_stop", "ping", "page_log", "codec_get"})
+    READONLY_OK = frozenset({"tx_stop", "cw_abort", "ping", "page_log", "codec_get"})
 
     async def _readonly_refused(self, ws, m):
         """True when ws is read-only and m is not allowed: refused, said, and a
@@ -1584,6 +1596,11 @@ class Station(TxAudio):
                 await self.radio.set(k, v)
         elif t == "tx_stop":
             await self.tx_stop(ws, shutdown=m.get("shutdown") is True)
+        elif t == "cw_send":
+            wpm = m.get("wpm")
+            await self.cw.send(ws, str(m.get("text") or ""), wpm if wpm is not None else 20)
+        elif t == "cw_abort":
+            await self.cw.stop("Stop pressed")
         elif t == "tx_resume":
             await self.tx_resume(ws)
         elif t == "hold_release":
@@ -2117,6 +2134,9 @@ def main():
     p.add_argument("--tune-timeout", type=float, default=20,
                    help="max seconds for an ATU tune this server started (front-panel tunes are never cut)")
     p.add_argument("--tx-timeout", type=int, default=180, help="max seconds per transmission")
+    p.add_argument("--license-class", default="general",
+                   choices=("extra", "advanced", "general", "technician", "novice"),
+                   help="the control operator's license class: where typed CW may be sent (cw_tx.py)")
     p.add_argument("--stop-state", metavar="FILE",
                    help="keep STOP TX here, so a restart comes back stopped (default: memory only)")
     p.add_argument("-v", "--verbose", action="store_true")

@@ -33,7 +33,10 @@ PROFILES = {
                # manual: 00=MIC, 01=ACC, 02=MIC/ACC, 03=USB; the MK2 moved it
                # to 00 84). The page's voice in plain USB/LSB needs USB there;
                # it is set for the transmission and put back (mac-shack, 2026-10-18).
-               "data_off_mod": [0x00, 0x66], "data_off_mod_usb": 0x03},
+               "data_off_mod": [0x00, 0x66], "data_off_mod_usb": 0x03,
+               # CI-V 17 "send CW message" (cw_keyer.py, 2026-11-29): the IC-7300
+               # only until another Icom's keyer is checked on a real radio.
+               "features": _ICOM_FULL["features"] + ["cw_send"]},
     "ic705": {**_ICOM_FULL, "name": "IC-705", "addr": 0xA4, "max_watts": 10,
               "freq": [30_000, 470_000_000]},
     "ic7610": {**_ICOM_FULL, "name": "IC-7610", "addr": 0x98, "max_watts": 100,

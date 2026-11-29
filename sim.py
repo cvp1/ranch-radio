@@ -81,6 +81,35 @@ class SimRadio(Radio):
         if self._task:
             self._task.cancel()
 
+    # The radio's CW keyer (CI-V 17 on the IC-7300; cw_keyer.py): keyed for
+    # the message's length, as break-in would. Tests read cw_sent / cw_stops.
+    cw_sent = None
+
+    async def send_cw(self, text, wpm):
+        import cw_tx
+        if "cw_send" not in self.caps.get("features", []):
+            raise RuntimeError("this rig has no CW keyer over CAT")
+        self.cw_sent = (self.cw_sent or []) + [(text, wpm)]
+        self._cw_end_task_cancel()
+        self._update(tx=True)
+        self._cw_end = asyncio.ensure_future(self._cw_done(cw_tx.duration_s(text, wpm)))
+
+    async def _cw_done(self, secs):
+        await asyncio.sleep(secs)
+        self._update(tx=False)
+
+    def _cw_end_task_cancel(self):
+        t = getattr(self, "_cw_end", None)
+        if t is not None and not t.done():
+            t.cancel()
+            return True
+        return False
+
+    async def stop_cw(self):
+        self.cw_stops = getattr(self, "cw_stops", 0) + 1
+        if self._cw_end_task_cancel():
+            self._update(tx=False)
+
     async def _apply(self, key, value):
         if key == "tuner" and value == 2:
             self._tune_until = time.monotonic() + 2.5

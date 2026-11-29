@@ -389,6 +389,20 @@ MANIFESTS = {
         "ask": {},
         "needs": [],
     },
+    "cw": {
+        "label": "CW (decoder and band activity)",
+        "family": "addon",
+        "block": ("addons", "cw"),
+        "os": ["macos", "linux"],
+        # Listens to the first radio unless "radio" names one; receive only.
+        "template": {"any": {"enabled": True}},
+        "rules": {},
+        "ask": {},
+        # numpy in the station's own Python, for cw_skimmer.py (loaded by
+        # this add-on only; cw_activity.py and cw_morse.py are stdlib).
+        "needs": [{"pymod": "numpy", "fix": "pip install numpy (into the station's Python)",
+                   "auto": "{pip} install -q numpy"}],
+    },
     "imaging": {
         "label": "Imaging (SSTV and weather fax)",
         "family": "addon",
