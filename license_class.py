@@ -7,6 +7,10 @@ only: render.py checks the host-file block through config().
   Host file: winlink.license_lookup. Absent: on, callook.info. false: off
   (every call is treated as General, as before). An object: {"url": "..."}
   with {call} where the callsign goes (https://, or http:// on this machine).
+  Or winlink.license_class ("extra", "advanced", "general", "technician",
+  "novice"): the operator states the class and nothing is looked up. It
+  wins over the lookup; it is the operator's word, so set it only for the
+  class of the call Pat logs in with.
 
 What a lookup can do: Amateur Extra opens the bottom of 80/40/20/15 m;
 Technician and Novice close HF data except 10 m (28.0-28.3 MHz, 97.307(f)(9)).
@@ -37,6 +41,16 @@ CALL = re.compile(r"[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z]")
 
 class LicenseConfigError(ValueError):
     pass
+
+
+def fixed(value):
+    """The host file's winlink.license_class, checked: a class the operator
+    states for this station's call (no lookup then), or None when absent."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or value.lower() not in NAMES:
+        raise LicenseConfigError(f"winlink.license_class = {value!r}: one of {', '.join(NAMES)}")
+    return value.lower()
 
 
 def config(block):

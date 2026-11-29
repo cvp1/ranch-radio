@@ -231,5 +231,34 @@ refused("winlink.directory.maintain not text", station_h, setp(("winlink", "dire
 refused("winlink.directory.maintain a newline in it", station_h,
         setp(("winlink", "directory"), {"maintain": "/srv/x\n--evil"}))
 
+# winlink.license_lookup (the license class of Pat's MyCall): false, or a URL
+# with {call} in it (https://, or http:// on this machine). Positive controls first.
+for ok_block in (False, True, {}, {"url": "https://example.org/{call}/json"},
+                 {"url": "http://127.0.0.1:8123/{call}/json"}):
+    h = copy.deepcopy(station_h)
+    h["winlink"]["license_lookup"] = ok_block
+    try:
+        validate(h)
+        check(f"winlink.license_lookup {ok_block!r} accepted", True, True)
+    except HostError as e:
+        check(f"winlink.license_lookup {ok_block!r} accepted", str(e), True)
+refused("winlink.license_lookup plain http off this machine", station_h,
+        setp(("winlink", "license_lookup"), {"url": "http://example.org/{call}/json"}))
+refused("winlink.license_lookup no {call}", station_h,
+        setp(("winlink", "license_lookup"), {"url": "https://example.org/json"}))
+refused("winlink.license_lookup an unknown key", station_h,
+        setp(("winlink", "license_lookup"), {"url": "https://example.org/{call}", "ttl": 1}))
+refused("winlink.license_lookup 'on'", station_h, setp(("winlink", "license_lookup"), "on"))
+for ok_cls in ("extra", "General", "technician"):
+    h = copy.deepcopy(station_h)
+    h["winlink"]["license_class"] = ok_cls
+    try:
+        validate(h)
+        check(f"winlink.license_class {ok_cls!r} accepted", True, True)
+    except HostError as e:
+        check(f"winlink.license_class {ok_cls!r} accepted", str(e), True)
+refused("winlink.license_class 'wizard'", station_h, setp(("winlink", "license_class"), "wizard"))
+refused("winlink.license_class a number", station_h, setp(("winlink", "license_class"), 3))
+
 print(f"\n{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

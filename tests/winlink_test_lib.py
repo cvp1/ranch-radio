@@ -39,6 +39,7 @@ STATION_VALUE_FLAGS = {"--winlink-pat": ("winlink", "pat"), "--winlink-pat-confi
                        "--p2pdir-url": ("winlink", "_p2pdir_url"),
                        "--p2pdir-maintain": ("winlink", "_p2pdir_maintain"),
                        "--license-url": ("winlink", "_license_url"),
+                       "--license-class": ("winlink", "license_class"),
                        "--winlink-listen-hf": ("winlink", "listen_hf"),
                        "--winlink-ardop-logs": ("winlink", "ardop_logs")}
 STATION_BARE_FLAGS = {"--mesh-feed-tx": ("mesh", "feed_tx")}

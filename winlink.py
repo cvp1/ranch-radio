@@ -468,10 +468,17 @@ class PatEngine:
         # sub-bands a connect may use. Off (or unknown) is General, as before.
         # A caller that names nothing gets no lookup; the station passes the
         # host file's winlink.license_lookup (absent there means on).
+        # winlink.license_class, when set, is the operator's own word: no lookup.
         self.license = None
         self._license_seen = None
         try:
-            lurl = license_class_mod.config(getattr(args, "winlink_license_lookup", False))
+            self.license_fixed = license_class_mod.fixed(getattr(args, "winlink_license_class", None))
+        except license_class_mod.LicenseConfigError as e:
+            log.error("winlink: license class ignored (General privileges): %s", e)
+            self.license_fixed = None
+        try:
+            lurl = (None if self.license_fixed else
+                    license_class_mod.config(getattr(args, "winlink_license_lookup", False)))
         except license_class_mod.LicenseConfigError as e:
             log.error("winlink: license lookup off (General privileges): %s", e)
             lurl = None
@@ -515,9 +522,14 @@ class PatEngine:
     async def license_class(self, scheme):
         """The license class an HF data connect on this scheme is checked
         against: Pat's MyCall's, looked up; "general" when unknown or not HF."""
-        if scheme not in HF_MODEMS or self.license is None or not self.mycall:
+        if scheme not in HF_MODEMS:
             return "general"
-        cls, why = await self.license.lookup(self.mycall)
+        if self.license_fixed:
+            cls, why = self.license_fixed, "the host file's winlink.license_class"
+        elif self.license is None or not self.mycall:
+            return "general"
+        else:
+            cls, why = await self.license.lookup(self.mycall)
         if (self.mycall, cls, why) != self._license_seen:
             self._license_seen = (self.mycall, cls, why)
             log.info("winlink: %s is %s (%s); HF data at %s privileges", self.mycall,

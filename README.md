@@ -458,7 +458,9 @@ also gets the bottom 25 kHz of 80, 40, 20 and 15 m; Technician and Novice get
 10 m only (28.0-28.3 MHz). If the lookup can't answer (offline, a club or
 non-US call), General's sub-bands apply. Turn the lookup off with
 `"license_lookup": false` in the host file's `winlink` block (every call is
-then General).
+then General), or state the class yourself with `"license_class": "extra"`
+(or `advanced`, `general`, `technician`, `novice`): then nothing is looked
+up. Set it only to the class of the call Pat logs in with.
 
 **P2P directory.** In Peer mode the panel lists stations that asked to be
 listed for P2P Winlink (a public directory; spec and "get listed" at

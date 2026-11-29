@@ -8,6 +8,8 @@ fake_pat's N9ABC.
   - Technician: 20 m data (14.105 MHz) is refused naming Technician
     privileges, the lane stays disarmed, and no session reached Pat
   - telnet never asks for a class
+  - the host file's winlink.license_class ("extra") wins: 14.010 MHz is
+    admitted though the lookup would say Technician, and it is never asked
 
     .venv/bin/python tests/winlink_license_test.py
 """
@@ -107,6 +109,24 @@ try:
     page.close()
 finally:
     L.stop(server)
+
+# --- the host file states the class: no lookup at all
+Callook.oper, Callook.asked = "TECHNICIAN", []
+state = os.path.join(tempfile.mkdtemp(prefix="wllic-"), "addons.json")
+server, flog = L.start({"FAKE_PAT_TX_S": "1"}, "--addons-state", state, "--license-url", LOOK_URL,
+                       "--license-class", "extra")
+try:
+    page = page_with_mycall()
+    page.send({"t": "winlink_connect", "url": "ardop:///N0DAJ?bw=2000MAX&freq=14010"})
+    e = page.wait(lambda e: (e.get("t") == "winlink" and e.get("armed") is True)
+                  or (e.get("t") == "notice" and "privileges" in e.get("msg", "")), 10)
+    check("license_class extra: 14.010 MHz admitted", bool(e and e.get("armed")), True)
+    page.wait(ended, 20)
+    check("license_class set: the lookup was never asked", Callook.asked, [])
+    page.close()
+finally:
+    out = L.stop(server)
+check("the stated class is logged", "winlink.license_class" in out, True)
 
 look.shutdown()
 print(f"\n{'all passed' if not fails else f'{fails} FAILED'}")

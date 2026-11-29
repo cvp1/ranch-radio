@@ -560,13 +560,17 @@ def _validate_directory(h):
 def _validate_license_lookup(h):
     """winlink.license_lookup (the license class of Pat's MyCall, for the HF
     data sub-bands): absent means on with callook.info; false switches it off
-    (General privileges); an object names a url with {call} in it."""
+    (General privileges); an object names a url with {call} in it. And
+    winlink.license_class, the class the operator states (no lookup then)."""
     w = h.get("winlink") or {}
-    if "license_lookup" not in w:
+    if "license_lookup" not in w and "license_class" not in w:
         return
     lc = _feature("license_class")
     try:
-        lc.config(w["license_lookup"])
+        if "license_lookup" in w:
+            lc.config(w["license_lookup"])
+        if "license_class" in w:
+            lc.fixed(w["license_class"])
     except lc.LicenseConfigError as e:
         raise HostError(f"{h['host']}: {e}") from None
 

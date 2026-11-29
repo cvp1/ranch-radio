@@ -10,4 +10,6 @@
   class can't be found (offline, a club or non-US call) the station uses
   General's sub-bands, as before. The refusal names the class.
   **Host file:** `winlink.license_lookup` (absent: on; `false`: off, General
-  for every call; `{"url": "...{call}..."}` for another lookup).
+  for every call; `{"url": "...{call}..."}` for another lookup), or
+  `winlink.license_class` (`"extra"`, `"advanced"`, `"general"`,
+  `"technician"`, `"novice"`) to state the class yourself, with no lookup.

@@ -1,4 +1,4 @@
-"""license_class.py: the host-file block, the callsign inside what a station
+"""license_class.py: the host-file blocks (lookup, and the stated class), the callsign inside what a station
 sends, callook's answer, and the lookup's cache (an answer 24 h, a failure
 10 min), with a fake get and clock. Pure; no network.
 Run: python3 tests/license_class_test.py"""
@@ -37,6 +37,14 @@ check("http:// off this machine: refused", raises(lc.config, {"url": "http://exa
 check("no {call} in the URL: refused", raises(lc.config, {"url": "https://example.org/x"}), True)
 check("an unknown setting: refused", raises(lc.config, {"url": lc.DEFAULT_URL, "cache": 1}), True)
 check("a string: refused", raises(lc.config, "on"), True)
+
+# --- the host file's winlink.license_class (the operator's own word)
+check("license_class absent", lc.fixed(None), None)
+check("license_class 'extra'", lc.fixed("extra"), "extra")
+check("license_class 'Extra' (any case)", lc.fixed("Extra"), "extra")
+check("license_class 'technician'", lc.fixed("technician"), "technician")
+check("license_class 'wizard': refused", raises(lc.fixed, "wizard"), True)
+check("license_class true: refused", raises(lc.fixed, True), True)
 
 # --- the licensed call inside what a station sends
 for sent, want in (("N9ABC", "N9ABC"), ("n9abc", "N9ABC"), ("N9ABC-5", "N9ABC"), ("N9ABC/P", "N9ABC"),
