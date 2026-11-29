@@ -127,3 +127,9 @@
 .cw .cw-on .cw-dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); animation: pulse 1s infinite; }
 .cw .cw-log { padding: 8px 2px; border-top: 1px dashed var(--line); }
 .cw .cw-log .cw-calls { margin-left: 8px; }
+/* Their call filled from the signal you're listening to */
+.cw .cw-autotag { font: 600 10.5px var(--mono); padding: 1px 6px; border-radius: 5px; color: var(--muted); border: 1px solid var(--line); }
+.cw .cw-autotag:empty { display: none; }
+.cw .cw-autotag.on { color: var(--ok); border-color: rgba(var(--ok-rgb), .4); background: rgba(var(--ok-rgb), .08); }
+.cw .cw-ch.listening { box-shadow: 0 0 0 1px rgba(var(--ok-rgb), .55); }
+.cw .cw-listen { font: 700 10.5px var(--mono); color: var(--ok); letter-spacing: .04em; }

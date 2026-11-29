@@ -9,9 +9,15 @@
 //                 set. Red while the radio is on the air.
 //   How to use    numbered steps, open until your call is set, then folded.
 //   Send          two clearly separate stations: THEIR station (the one you
-//                 work: call, name, the RST you give, a contest serial; a
-//                 callsign clicked anywhere fills their call) and MY station
-//                 (yours, set once: call, name, QTH). F1-F8 macros, each
+//                 work: call, name, the RST you give, a contest serial) and
+//                 MY station
+//                 (yours, set once: call, name, QTH). Their call and name
+//                 fill themselves from the signal you're listening to (the
+//                 one you last tuned or zero-beat, else the one within
+//                 FOLLOW_HZ of the dial): the call after DE, else one heard
+//                 at least twice, never yours; a name after NAME or OP. A
+//                 value you typed or a callsign you clicked is never
+//                 overwritten until you tune to another signal. F1-F8, each
 //                 showing what it will send right now, edited in place.
 //                 Type and Enter (typed ahead while one goes out), speed
 //                 (PgUp/PgDn), a repeated CQ that stops when someone answers,
@@ -61,6 +67,11 @@
   try { Object.assign(view, JSON.parse(localStorage.getItem("cw.view") || "{}")); } catch { /* defaults */ }
   const keep = () => { try { localStorage.setItem("cw.view", JSON.stringify(view)); } catch { /* private mode */ } };
   let editing = false;
+  let follow = null;                 // the channel id you tuned or zero-beat onto
+  const FOLLOW_HZ = 150;             // a channel this close to the dial is the one you're listening to
+  // Saved before auto-fill existed (2026-11-29): no saved value was typed as a hold.
+  if (tx.callAuto === undefined) tx.callAuto = true;
+  if (tx.nameAuto === undefined) tx.nameAuto = true;
 
   const khz = (f) => (Number.isFinite(f) ? (f / 1000).toFixed(2) : "?");
   const ago = (s) => (s < 60 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
@@ -68,7 +79,12 @@
   const mhz = (f) => (typeof fmtFreq === "function" ? fmtFreq(f) : (f / 1e6).toFixed(6));
   const pct = (v, top) => Math.max(4, Math.min(100, Math.round((100 * (Number(v) || 0)) / top)));
 
-  function tune(f, said) {
+  function tune(f, said, chId = null) {
+    if (chId != null) {
+      // A new signal: whoever it is fills their call and name again.
+      follow = chId; tx.callAuto = true; tx.nameAuto = true; keepTx();
+      render();
+    }
     const b = typeof bandOf === "function" ? bandOf(f) : null;
     if (!b) { toast(`${khz(f)} kHz is not in a ham band here`, "warn"); return; }
     if (!api.canTune()) { toast("This page can't tune; use the station page.", "warn"); return; }
@@ -176,13 +192,14 @@
   }
 
   function channels() {
-    const all = snap.channels || [];
+    const all = snap.channels || [], listened = listenedTo();
     const ch = all.filter((c) => (!view.cqOnly || c.cq) && (c.snr_db == null || c.snr_db >= view.minSnr));
     const rows = !ch.length ? `<div class="cw-empty">${all.length ? "Nothing matches the filter."
       : "No CW in the passband yet. Tune to a signal, or open the filter wider."}</div>`
-      : ch.map((c) => `<div class="cw-ch${c.cq ? " cq" : ""}" data-id="${Number(c.id)}">
+      : ch.map((c) => `<div class="cw-ch${c.cq ? " cq" : ""}${listened && c.id === listened.id ? " listening" : ""}" data-id="${Number(c.id)}">
         <div class="cw-ch-head">
           <span class="cw-f">${c.rf ? khz(c.rf) : `${Math.round(c.hz)} Hz`}</span>
+          ${listened && c.id === listened.id ? `<span class="cw-listen" title="Their call and name fill from this signal">◉ listening</span>` : ""}
           ${c.cq ? `<b class="cw-cqtag">CQ</b>` : ""}
           <span class="cw-meta">${c.wpm ? `${Number(c.wpm)} WPM` : "measuring speed"}${c.de ? ` · de ${esc(c.de)}` : ""}</span>
           <span class="cw-bar-db" title="${Number(c.snr_db)} dB SNR"><i style="width:${pct(c.snr_db, 30)}%"></i></span>
@@ -213,7 +230,54 @@
       <span class="cw-tools">${l.length ? `<button type="button" class="chip chip-mini cw-logclear">Clear log</button>` : ""}</span></div>${rows}</div>`;
   }
 
+  // ---- who you're listening to
+
+  function listenedTo() {
+    const list = snap.channels || [];
+    if (follow != null) {
+      const c = list.find((x) => x.id === follow);
+      if (c) return c;
+    }
+    const d = (snap.dial || {}).freq;
+    if (!Number.isFinite(d)) return null;
+    let best = null;
+    for (const c of list) {
+      if (!Number.isFinite(c.rf) || Math.abs(c.rf - d) > FOLLOW_HZ) continue;
+      if (!best || Math.abs(c.rf - d) < Math.abs(best.rf - d)) best = c;
+    }
+    return best;
+  }
+
+  const mine = (c) => !!tx.mycall && (c === tx.mycall || c.split("/").includes(tx.mycall));
+
+  // Their call from a channel: the sender after DE, else a call heard at
+  // least twice (once is often a misread), never yours.
+  function callOf(c) {
+    if (c.de && !mine(c.de)) return c.de;
+    let best = null, n = 1;
+    for (const [k, v] of Object.entries(c.counts || {})) if (!mine(k) && v > n) { best = k; n = v; }
+    return best;
+  }
+
+  function autoFill() {
+    const c = listenedTo();
+    if (!c) return false;
+    let changed = false;
+    const call = callOf(c);
+    if (call && tx.callAuto && tx.call !== call) {
+      tx.call = call; tx.callFrom = c.rf || null; changed = true;
+      if (tx.nameAuto) tx.name = "";                // a new station: its name is not the last one's
+    }
+    // A name only from the sender's own words (the channel's DE is them).
+    if (c.name && tx.nameAuto && c.de && c.de === tx.call && tx.name !== c.name.charAt(0) + c.name.slice(1).toLowerCase()) {
+      tx.name = c.name.charAt(0) + c.name.slice(1).toLowerCase(); changed = true;
+    }
+    if (changed) { keepTx(); syncFields(); }
+    return changed;
+  }
+
   function render() {
+    autoFill();
     renderHead();
     if (!rx) return;
     rx.innerHTML = `<div class="cw-rxgrid">${channels()}${band()}</div>${logList()}`;
@@ -224,7 +288,10 @@
     q(".cw-logbtn").onclick = () => { view.showLog = !view.showLog; keep(); render(); };
     const lc = q(".cw-logclear");
     if (lc) lc.onclick = () => api.send("log_clear");
-    rx.querySelectorAll(".cw-tune").forEach((b) => { b.onclick = () => tune(Number(b.dataset.f)); });
+    rx.querySelectorAll(".cw-tune").forEach((b) => {
+      const ch = b.closest(".cw-ch");
+      b.onclick = () => tune(Number(b.dataset.f), null, ch ? Number(ch.dataset.id) : -1);
+    });
     rx.querySelectorAll(".cw-call").forEach((b) => {
       b.onclick = (e) => { e.stopPropagation(); setCall(b.dataset.call); };
       b.ondblclick = (e) => {
@@ -272,6 +339,7 @@
 
   function setCall(c) {
     tx.call = String(c || "").toUpperCase();
+    tx.callAuto = false;                              // your choice: kept until you tune elsewhere
     keepTx(); syncFields(); render();
     toast(`CW: working ${tx.call}`);
   }
@@ -302,7 +370,8 @@
         <span class="cw-tools"><button type="button" class="chip chip-mini cw-edit${editing ? " on" : ""}">${editing ? "Editing macros" : "Edit macros"}</button></span></div>
       <div class="cw-stations">
         <fieldset class="cw-them"><legend><span class="cw-legend">Their station</span>
-          <span class="cw-sub">the one you're working · click any callsign to fill it</span></legend>
+          <span class="cw-sub">fills from the signal you're listening to · click a callsign to pick one</span>
+          <span class="cw-autotag"></span></legend>
           <div class="cw-fields">${field("call", "Their call", 9, "N9ABC", "big")}${field("name", "Their name", 9, "first name")}
           ${field("rst", "RST you give", 4, "599")}${field("nr", "Contest serial", 4, "001")}</div>
         </fieldset>
@@ -335,6 +404,8 @@
           const lim = { wpm: [6, 48], nr: [1, 99999], repeat: [1, 10], gap: [3, 60] }[k];
           if (Number.isFinite(n)) tx[k] = Math.max(lim[0], Math.min(lim[1], n));
         } else tx[k] = ["call", "mycall"].includes(k) ? el.value.trim().toUpperCase() : el.value.trim();
+        if (k === "call") tx.callAuto = !tx.call;      // typed: yours; emptied: fills again
+        if (k === "name") tx.nameAuto = !tx.name;
         keepTx(); syncFields();
         if (k === "mycall" || k === "call") render();
       };
@@ -388,6 +459,11 @@
       b.title = `Sends: ${p}`;
       b.classList.toggle("gap", fill(t).missing.length > 0);
     });
+    const tag = txEl.querySelector(".cw-autotag");
+    if (tag) {
+      tag.textContent = !tx.call ? "" : tx.callAuto ? `auto${tx.callFrom ? ` · ${khz(tx.callFrom)}` : ""}` : "set by you";
+      tag.classList.toggle("on", !!tx.call && tx.callAuto);
+    }
     const sum = txEl.querySelector(".cw-mysum");
     if (sum) {
       sum.textContent = tx.mycall ? [tx.mycall, tx.myname, tx.myqth].filter(Boolean).join(" · ") : "not set yet: the macros need your call";

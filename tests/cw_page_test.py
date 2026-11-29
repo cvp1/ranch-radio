@@ -209,6 +209,39 @@ try:
     setup(f"(() => {{ ({Q})('.cw-mlabel[data-i=\"5\"]').value = 'Rig'; ({Q})('.cw-mtext[data-i=\"5\"]').value = 'RIG IC7300 PWR 100W'; ({Q})('.cw-msave').click(); }})()")
     check("a macro edited in place and kept", b.js("JSON.parse(localStorage.getItem('cw.tx')).macros[5]"), ["Rig", "RIG IC7300 PWR 100W"])
     check("  and shown", "Rig" in b.js("document.querySelectorAll('#j .cw-macro')[5].textContent"), True)
+
+    # --- their call and name fill from the signal you're listening to
+    def lst(chs, freq=7_030_000):
+        setup("__impl.cw.event(" + json.dumps({"event": "list", "channels": chs, "activity": [],
+                                                 "dial": {"freq": freq, "mode": "CW", "tx": False}}) + ")")
+
+    def ch(i, rf, de=None, counts=None, name=None):
+        return {**CH, "id": i, "rf": rf, "cq": False, "de": de, "calls": list(counts or {}), "counts": counts or {},
+                "name": name, "text": "x"}
+    their = f"({Q})('.cw-in[data-k=\"call\"]').value"
+    set_field("call", "")
+    set_field("name", "")
+    lst([ch(10, 7_030_050, de="K7ZZZ", counts={"K7ZZZ": 1}, name="BOB")])
+    check("the signal at the dial: their call from its DE", b.js(their), "K7ZZZ")
+    check("  their name from its NAME", b.js(f"({Q})('.cw-in[data-k=\"name\"]').value"), "Bob")
+    check("  marked auto, with where from", b.js(f"({TEXT})('.cw-autotag')"), "auto · 7030.05")
+    check("  that card marked listening", b.js(f"({Q})('.cw-ch[data-id=\"10\"]').classList.contains('listening')"), True)
+    lst([ch(10, 7_030_050, de="K7ZZZ"), ch(13, 7_032_000, de="W2FAR")])
+    check("a signal 2 kHz off the dial: not the one you're listening to", b.js(their), "K7ZZZ")
+    set_field("call", "w0me")
+    lst([ch(10, 7_030_050, de="K7YYY")])
+    check("a call you typed is kept", (b.js(their), b.js(f"({TEXT})('.cw-autotag')")), ("W0ME", "set by you"))
+    lst([ch(10, 7_030_050, de="K7YYY"), ch(11, 7_031_000, counts={"N1ONE": 1, "N2TWO": 2})])
+    setup(f"({Q})('.cw-ch[data-id=\"11\"] .cw-tune').click()")
+    check("Zero-beat another signal: it fills again (no DE: the call heard twice)", b.js(their), "N2TWO")
+    lst([ch(10, 7_030_050, de="K7YYY"), ch(11, 7_031_000, de="N0CALL", counts={"N0CALL": 3, "N2TWO": 2})])
+    check("  your own call is never theirs", b.js(their), "N2TWO")
+    lst([ch(12, 7_030_020, counts={"WI6ODE": 1})])
+    setup(f"({Q})('.cw-ch[data-id=\"12\"] .cw-tune').click()")
+    set_field("call", "")
+    check("a call heard once, no DE (often a misread): not filled", b.js(their), "")
+    setup(f"({Q})('.cw-ch[data-id=\"12\"] .cw-call').click()")
+    check("  click it to take it anyway", (b.js(their), b.js(f"({TEXT})('.cw-autotag')")), ("WI6ODE", "set by you"))
 finally:
     b.close()
     web.shutdown()
