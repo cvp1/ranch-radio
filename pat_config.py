@@ -81,6 +81,13 @@ def read_pat_config(path):
         return None, f"Pat's config file {path} can't be read ({type(e).__name__})"
     if not isinstance(cfg, dict):
         return None, f"Pat's config file {path} is not a JSON object"
+    return fields_of(cfg), None
+
+
+def fields_of(cfg):
+    """read_pat_config's fields from an already-parsed config (a dict): the
+    VARA backend switch checks a proposed edit with vara_refusal before it
+    writes anything (ranch_radio/pat_edit.py)."""
     ax25 = _key(cfg, "ax25")
     vara = _key(cfg, "varahf")
     rig = _key(vara, "rig")
@@ -93,7 +100,7 @@ def read_pat_config(path):
             "agwpe_addr": _key(_key(cfg, "agwpe"), "addr"),
             "varahf_addr": _key(vara, "addr"), "varahf_rig": rig,
             "varahf_ptt_ctrl": _key(vara, "ptt_ctrl"), "varahf_rig_addr": rig_addr,
-            "service_codes": _key(cfg, "service_codes")}, None
+            "service_codes": _key(cfg, "service_codes")}
 
 
 LOOPBACK = ("localhost", "127.0.0.1", "::1")

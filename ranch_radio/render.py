@@ -37,6 +37,9 @@ UPDATE_SERVICE = "ranch-radio-update.service"
 UPDATE_TIMER = "ranch-radio-update.timer"
 UPDATE_AT = "10:00"
 UPDATE_LOG = "~/Library/Logs/ranch-radio-update.log"
+# The Winlink page's VARA HF modem toggle runs here (vara_switch.py; a Mac with Mercury HF set up).
+VARA_SWITCH_LABEL = "org.ranch-radio.vara-switch"
+VARA_SWITCH_LOG = "~/Library/Logs/ranch-radio-vara-switch.log"
 # The packet hub, and Direwolf when it is the hub's modem ("tnc": "direwolf").
 PACKET_LABEL = "org.ranch-radio.packet-hub"
 DIREWOLF_LABEL = "org.ranch-radio.direwolf"
@@ -1459,6 +1462,18 @@ def _macos(h, home):
             "StandardErrorPath": console, "StandardOutPath": console}))
         arts.append(Artifact("mercury", mercury_ini_rel(m["ini"]), "text",
                              mt.ini_text(m["call"].upper(), m["port"], m["broadcast_port"], m["lane_port"])))
+    if isinstance(m, dict) and st is not None:
+        # The Winlink page's VARA HF modem toggle (ranch_radio/vara_switch.py):
+        # the switch restarts the station, so it runs here, outside it. One
+        # shot: no RunAtLoad (install loads it, nothing starts), no KeepAlive
+        # (a switch that stopped is never re-run on its own); the station
+        # kickstarts it for one planned, approved request. Either backend.
+        log = pth(VARA_SWITCH_LOG)
+        arts.append(Artifact("mercury", f"{AGENTS}/{VARA_SWITCH_LABEL}.plist", "plist", {
+            "Label": VARA_SWITCH_LABEL, "ProcessType": "Interactive", "RunAtLoad": False, "KeepAlive": False,
+            "ProgramArguments": [py, f"{repo}/ranch-radio", "vara-switch-job"], "WorkingDirectory": repo,
+            "EnvironmentVariables": {"PATH": st.get("path", MAC_PATH)},
+            "StandardErrorPath": log, "StandardOutPath": log}))
 
     for r in js8_radios(h):
         # KeepAlive: a refused start (not the Ranch Radio build) exits and is

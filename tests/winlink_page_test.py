@@ -690,6 +690,80 @@ try:
         check("Mercury: an owed station ID shows as owed, not 'not tracked'", b.js(f"({TEXT})('#wl-id')"), "ID owed")
         b.js("window.fetch = window.__realFetch")
         set_via("ic7300")
+        # --- the VARA HF modem switch (the station's vara_switch module): the page's states, the
+        # station's answers injected; this station has no host file, so it shows none by itself
+        check("modem switch: hidden on a station without one", b.js(f"({VISIBLE})('#wl-vara')"), False)
+        b.js("window.__sent = []; window.__realSend = window.send; window.send = (m) => { window.__sent.push(m); }")
+        view = {"available": True, "current": "xara", "pending": None, "fenced": False, "status": None, "bell": None,
+                "options": [{"v": "xara", "label": "VARA HF (xara)"}, {"v": "mercury", "label": "Mercury HF"}]}
+        vs = lambda m: b.js(f"winlink.vara({json.dumps({'t': 'vara_switch', **m})})")  # noqa: E731
+        vs({"do": "status", "view": view})
+        check("modem switch: shown, xara on, xara not clickable",
+              (b.js(f"({VISIBLE})('#wl-vara')"), b.js("document.querySelector('#wl-vara-seg .on')?.dataset.v"),
+               b.js("document.querySelector('#wl-vara-seg [data-v=xara]').disabled")), (True, "xara", True))
+        b.js("document.querySelector('#wl-vara-seg [data-v=mercury]').click()")
+        check("modem switch: picking Mercury HF asks for a plan", b.js("window.__sent.at(-1)"),
+              {"t": "vara_switch", "do": "plan", "to": "mercury"})
+        plan = {"to": "mercury", "from": "xara", "finish": False, "steps": ["fence the radio", "boot out xara"],
+                "pat": [{"key": "varahf.addr", "from": "localhost:8300", "to": "localhost:8340"}],
+                "pat_path": "/Users/you/pat.json", "refusal": None, "recipe": None, "id": None,
+                "blockers": ["IC-7300 has 1 rigctl client connected (JTDX, WSJT-X...)"]}
+        vs({"do": "plan", "plan": plan})
+        check("modem switch: a busy radio -> the blocker by name, the steps, no Switch",
+              ("JTDX" in b.js(f"({TEXT})('#wl-vara-why')"), b.js("document.querySelectorAll('#wl-vara-steps li').length"),
+               b.js(f"({VISIBLE})('#wl-vara-go')")), (True, 2, False))
+        vs({"do": "plan", "plan": {**plan, "refusal": "Mercury HF is not built on this machine", "steps": [], "pat": [],
+                                   "blockers": [], "recipe": "git clone ... && make"}})
+        check("modem switch: Mercury not built -> the reason and the build recipe, no Switch",
+              ("not built" in b.js(f"({TEXT})('#wl-vara-why')"), b.js(f"({TEXT})('#wl-vara-recipe')"),
+               b.js(f"({VISIBLE})('#wl-vara-go')")), (True, "git clone ... && make", False))
+        vs({"do": "plan", "plan": {**plan, "blockers": [], "id": "abc123def456"}})
+        check("modem switch: a clear plan -> Pat's edit shown, Switch to Mercury HF",
+              ("localhost:8340" in b.js(f"({TEXT})('#wl-vara-pat')"), b.js(f"({TEXT})('#wl-vara-go')"),
+               b.js(f"({VISIBLE})('#wl-vara-go')")), (True, "Switch to Mercury HF", True))
+        b.js("document.querySelector('#wl-vara-go').click()")
+        check("modem switch: Switch sends exactly that plan's id", b.js("window.__sent.at(-1)"),
+              {"t": "vara_switch", "do": "apply", "id": "abc123def456"})
+        vs({"do": "apply", "status": {"id": "abc123def456", "to": "mercury", "state": "queued", "lines": []}})
+        check("modem switch: queued -> progress shown, the plan closed, both choices locked",
+              (b.js(f"({TEXT})('#wl-vara-status')").startswith("Switching to Mercury HF"), b.js(f"({VISIBLE})('#wl-vara-plan')"),
+               b.js("[...document.querySelectorAll('#wl-vara-seg button')].every((x) => x.disabled)")), (True, False, True))
+        # The station restarts under the page: its hello asks for the state again, which comes from disk.
+        b.js("window.__sent = []")
+        b.js("winlink.hello({ log: [], modems: ['ardop', 'varahf'] }, { winlink: true })")
+        check("modem switch: a hello (after the station's restart) asks for the switch's state",
+              b.js("window.__sent.some((m) => m.t === 'vara_switch' && m.do === 'status')"), True)
+        vs({"do": "status", "view": {**view, "fenced": True, "status": {
+            "id": "abc123def456", "to": "mercury", "state": "running", "lines": ["booted out ranch-radio.xara"]}}})
+        check("modem switch: running -> its last lines shown",
+              "booted out ranch-radio.xara" in b.js(f"({TEXT})('#wl-vara-status')"), True)
+        vs({"do": "status", "view": {**view, "current": "mercury", "bell": {"msg": "Mercury HF ready", "level": "info"},
+                                     "status": {"id": "abc123def456", "to": "mercury", "state": "done", "lines": []}}})
+        check("modem switch: done -> 'Mercury HF ready', Mercury HF on",
+              (b.js(f"({TEXT})('#wl-vara-status')"), b.js("document.querySelector('#wl-vara-seg .on')?.dataset.v")),
+              ("Mercury HF ready", "mercury"))
+        stop_line = "stopped: ranch-radio.xara is still loaded after bootout; mercury was NOT loaded"
+        vs({"do": "status", "view": {**view, "pending": {"to": "mercury"}, "current": "mercury",
+                                     "bell": {"msg": f"VARA HF switch to Mercury HF stopped: {stop_line}", "level": "warn"},
+                                     "status": {"id": "x", "to": "mercury", "state": "failed", "lines": [stop_line]}}})
+        check("modem switch: failed -> the exact stop line, warned; the current modem offers finish",
+              (stop_line in b.js(f"({TEXT})('#wl-vara-status')"),
+               b.js("document.querySelector('#wl-vara-status').classList.contains('warn')"),
+               b.js(f"({TEXT})('#wl-vara-seg [data-v=mercury]')")), (True, True, "Mercury HF · finish"))
+        vs({"do": "status", "view": {**view, "current": "mercury", "pending": {"to": "xara"},
+                                     "bell": {"msg": "Mercury HF ready", "level": "info"},
+                                     "status": {"id": "old", "to": "mercury", "state": "done", "lines": []}}})
+        check("J a newer pending switch over a stored success: the refusal first, the old result labelled previous",
+              (b.js(f"({TEXT})('.wl-vara-head')"), b.js(f"({TEXT})('.wl-vara-prev')"),
+               b.js("document.querySelector('#wl-vara-status').classList.contains('warn')")),
+              ("VARA HF sessions are refused until the switch to VARA HF (xara) finishes (ARDOP still works)",
+               "Previous switch: Mercury HF ready", True))
+        vs({"do": "status", "view": {**view, "current": "mercury", "fenced": True,
+                                     "bell": {"msg": "Mercury HF ready", "level": "info"},
+                                     "status": {"id": "old", "to": "mercury", "state": "done", "lines": []}}})
+        check("J an active fence over a stored success: the fence first",
+              b.js(f"({TEXT})('.wl-vara-head')").startswith("A VARA HF modem switch holds the radio"), True)
+        b.js("window.send = window.__realSend")
         check("no JS errors in the VARA cases", b.js("window.__errs"), [])
     finally:
         stop(server)

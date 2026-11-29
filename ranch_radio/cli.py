@@ -705,6 +705,16 @@ def cmd_update(a):
     if a.apply and updater.lock(home) is None:
         _say(h, a, "update skipped", "ranch-radio: another update is running on this machine; try again when it's done")
         return 1
+    if a.apply:
+        # A VARA HF modem switch (the Winlink page) restarts the same agents
+        # this installs and restarts: never both at once. The switch job
+        # holds the update lock while it runs; this covers a queued one and
+        # a fence left by the CLI's own vara-backend.
+        from . import vara_switch
+        why = vara_switch.update_refusal(home)
+        if why:
+            _say(h, a, "update skipped", f"ranch-radio: {why}. Nothing was installed or restarted")
+            return 1
     st = updater.load_state(home, log=lambda *_: None)
 
     if not a.no_pull:
@@ -914,7 +924,34 @@ def cmd_vara_backend(a):
         sys.exit(f"ranch-radio: vara-backend --apply runs on {hname} itself (it loads and stops its agents)")
     if a.finish and not a.apply:
         sys.exit("ranch-radio: --finish goes with --apply")
-    return vara_backend.main(h, host_path(hname), a.backend, a.apply, finish=a.finish)
+    if a.edit_pat and not a.apply:
+        sys.exit("ranch-radio: --edit-pat goes with --apply")
+    if not a.apply:
+        return vara_backend.main(h, host_path(hname), a.backend, False)
+    # The same exclusion as the Winlink page's switch job: never while an
+    # update (install, restarts, rollback) runs, and none starts during it.
+    from . import vara_switch
+    home = os.path.expanduser("~")
+    fd = vara_switch._update_lock(home)
+    if fd is None:
+        print("ranch-radio: an update (ranch-radio update) is running; nothing was changed. Switch when it is done")
+        return 1
+    try:
+        vara_switch.reap(home)
+        if vara_switch.in_flight(home):
+            print("ranch-radio: the Winlink page's VARA HF switch is running; nothing was changed")
+            return 1
+        return vara_backend.main(h, host_path(hname), a.backend, True, finish=a.finish, edit_pat=a.edit_pat)
+    finally:
+        os.close(fd)
+
+
+def cmd_vara_switch_job(a):
+    """The org.ranch-radio.vara-switch agent: the Winlink page's planned
+    switch (ranch_radio/vara_switch.py), outside the station it restarts."""
+    from . import vara_switch
+    hname = this_host()
+    return vara_switch.run_job(str(host_path(hname)))
 
 
 def cmd_radios(a):
@@ -1041,6 +1078,10 @@ def main(argv=None):
     vb.add_argument("--apply", action="store_true")
     vb.add_argument("--finish", action="store_true",
                     help="after Pat's two edits: restart the station (and Pat) and lift the VARA fence")
+    vb.add_argument("--edit-pat", action="store_true",
+                    help="write Pat's varahf.addr and service_codes first (a dated backup beside it, read back)")
+    sub.add_parser("vara-switch-job", help="run by the org.ranch-radio.vara-switch agent: the switch the "
+                                           "Winlink page planned (not for typing)")
     ls = sub.add_parser("logsync", help="the logbook sync's ledger: status, the backfill review, and needs")
     ls.add_argument("action", choices=["status", "backfill", "needs"])
     ls.add_argument("--apply", metavar="HASH", help="backfill: release exactly the set the report with this hash listed")
@@ -1056,4 +1097,5 @@ def main(argv=None):
             "start": cmd_start, "update": cmd_update, "new-addon": cmd_new_addon,
             "logsync": cmd_logsync, "demo": cmd_demo, "logs": cmd_logs, "status": cmd_status,
             "stop": cmd_stop, "restart": cmd_restart,
-            "backup": cmd_backup, "vara-backend": cmd_vara_backend}[a.cmd](a) or 0
+            "backup": cmd_backup, "vara-backend": cmd_vara_backend,
+            "vara-switch-job": cmd_vara_switch_job}[a.cmd](a) or 0

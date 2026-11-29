@@ -961,7 +961,7 @@ def c_both_ways():
     rc, home, newh, inst, out = cutover(xh, "mercury", ops, plists=["ranch-radio.xara"])
     check("to mercury: done", (rc, out[-200:] if rc else ""), (0, ""))
     check("C1 to mercury: the radio server (its lane) BEFORE Mercury, then the station once all is idle",
-          ops.calls, [("idle", "ic7300"), ("bootout", "ranch-radio.xara"), ("restart", RADIO),
+          ops.calls, [("idle", "station"), ("idle", "ic7300"), ("bootout", "ranch-radio.xara"), ("restart", RADIO),
                       ("up", "ranch-radio.mercury"), ("idle", "station"), ("idle", "ic7300"),
                       ("restart", ST_LABEL)])
     check("#4 the fence is up before the idle check and the bootout",
@@ -988,7 +988,7 @@ def c_refusals():
     rc, home, newh, inst, out = cutover(xh, "mercury", ops, plists=["ranch-radio.xara"])
     check("#4 a radio that isn't idle: refused, nothing booted out, files untouched, fence lifted",
           (rc, ops.calls, newh["winlink"]["vara_modem"], (home / render.AGENTS / "ranch-radio.xara.plist").exists(),
-           inst, fence_file(home)), (1, [("idle", "ic7300")], "xara", True, [], None))
+           inst, fence_file(home)), (1, [("idle", "station"), ("idle", "ic7300")], "xara", True, [], None))
     lh2 = copy.deepcopy(xh)
     lh2["winlink"]["listen_hf"] = {"channels": [{"khz": 14108, "modem": "varahf"}]}
     ops = FakeOps({"ranch-radio.xara"}, {"xara"}, {8300, 8301})

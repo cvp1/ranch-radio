@@ -309,6 +309,13 @@ def restart(h, changed, check_idle=idle, held=None, new=(), skip=()):
                     deferred.append(f"{label}: {why}; restart it later")
                     held.append(r["id"] if r is not None else "station")
                     continue
+            if label == render.VARA_SWITCH_LABEL:
+                # By name: a static edge would pull vara_backend -> cli (and logsync)
+                # into every test that imports service (tests/affected_test.py).
+                import importlib
+                if importlib.import_module("ranch_radio.vara_switch").in_flight():                 # a bootout would kill the switch mid-way
+                    deferred.append(f"{label}: a VARA HF modem switch is running; reload it later")
+                    continue
             if path not in new and not _loaded(label):
                 # Stopped on purpose (the widget's Off): written, left stopped.
                 out.append((f"{label}: not running before; left stopped (it starts on the new code)", 0, ""))
@@ -397,6 +404,8 @@ def roll_back(h, agents, home=None, check_idle=idle, held=None, restored=()):
     if h["os"] == "macos":
         for e in agents:
             label, path = e["label"], e["path"]
+            if label == render.VARA_SWITCH_LABEL:
+                continue        # a one-shot the page starts: a rollback never boots it out (it may be mid-switch)
             if not (home / path).exists():
                 # Added by the update: nothing of it is left to run.
                 if _loaded(label):

@@ -164,6 +164,23 @@
           <button class="chip wl-confirm" id="wl-listen-here" hidden>I'm here</button>
           <button class="chip" id="wl-listen-hf-stop" hidden>Stop listening</button>
         </div>
+        <!-- The modem behind VARA HF, xara or Mercury HF (ranch_radio/vara_switch.py):
+             pick the other one, read the plan, Switch runs exactly that plan. -->
+        <div class="wl-sec wl-sec-listen" id="wl-sec-vara" hidden>VARA HF modem</div>
+        <div class="wl-vara" id="wl-vara" hidden>
+          <div class="seg" id="wl-vara-seg" title="The modem behind VARA HF: one runs at a time. Picking the other one shows the plan first"></div>
+          <div class="wl-vara-plan" id="wl-vara-plan" hidden>
+            <div class="wl-vara-why" id="wl-vara-why"></div>
+            <ol class="wl-vara-steps" id="wl-vara-steps"></ol>
+            <ul class="wl-vara-pat" id="wl-vara-pat"></ul>
+            <pre class="wl-vara-recipe" id="wl-vara-recipe" hidden></pre>
+            <div class="wl-row">
+              <button class="chip wl-confirm" id="wl-vara-go" hidden>Switch</button>
+              <button class="chip" id="wl-vara-cancel">Cancel</button>
+            </div>
+          </div>
+          <div class="wl-vara-status" id="wl-vara-status" role="status" hidden></div>
+        </div>
       </div>
       <div class="wl-mail">
         <div class="wl-bar">
