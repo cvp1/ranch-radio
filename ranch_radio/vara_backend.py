@@ -226,8 +226,11 @@ class Ops:
         None when they were written and read back, else why not."""
         from . import pat_edit
         from .doctor import _pat_path
+        lane = next((r.get("lane") for r in h["radios"] if r.get("lane")), None)
         try:
-            pat_edit.apply(_pat_path(h), to, h["winlink"][to]["port"], self.home, log=log)
+            # pat_expect: the Pat bytes a page approval was bound to (vara_switch.run_job)
+            pat_edit.apply(_pat_path(h), to, h["winlink"][to]["port"], self.home, lane, log=log,
+                           expect_sha=getattr(self, "pat_expect", None))
         except pat_edit.PatEditError as e:
             return str(e)
         return None
@@ -365,7 +368,11 @@ def _write_host(path, to):
 
 
 def _default_install(hh, hm):
-    from .cli import _states, write_installed
+    # By name: a static edge to cli (which loads logsync_config) would make
+    # every test of this module a logsync consumer (tests/affected_test.py).
+    import importlib
+    cli = importlib.import_module("ranch_radio.cli")
+    _states, write_installed = cli._states, cli.write_installed
     todo = [(a, p, s) for a, p, s in _states(hh, hm) if s != "same"]
     return write_installed(hh, hm, todo)[0] if todo else []
 
@@ -455,19 +462,27 @@ def _finish(h, to, ops, home, log, wait_s, edit_pat=False):
     return 0
 
 
-def apply(h, path, to, ops=None, home=None, log=print, install=None, wait_s=10.0, finish=False, edit_pat=False):
+def apply(h, path, to, ops=None, home=None, log=print, install=None, wait_s=10.0, finish=False, edit_pat=False,
+          precheck=None):
     """Run the switch (plan()'s steps). 0 done; 2 stopped for Pat's edits
     (--finish completes it); 1 stopped on a failure (logged). install(h,
-    home) writes the rendered files that differ. h is re-read from path."""
+    home) writes the rendered files that differ. h is re-read from path.
+    precheck(host bytes, h): why not to start (None: go), called under the
+    host-file lock before anything changes (the page's approval, re-proved)."""
     ops = ops or Ops(home)
     home = Path(home or os.path.expanduser("~"))
     install = install or _default_install
     with hostlock.locked(os.path.dirname(str(path))):
         try:
-            h = json.loads(Path(path).read_text())       # re-read under the lock (M1 #7)
+            text = Path(path).read_bytes()
+            h = json.loads(text)                         # re-read under the lock (M1 #7)
             render.validate(h)
         except (OSError, ValueError, render.HostError) as e:
             log(f"refused: the host file does not load: {e}")
+            return 1
+        why = precheck(text, h) if precheck else None
+        if why:
+            log(f"refused: {why}; nothing was changed")
             return 1
         _, refusal = plan(h, to)
         if refusal:

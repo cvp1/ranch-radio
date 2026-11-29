@@ -1131,7 +1131,10 @@ class Station:
         The switch restarts this process, so apply only starts the one-shot
         agent; progress is read back from disk (status), after a restart too.
         A final state is announced once (every page's bell, this log)."""
-        from ranch_radio import vara_switch as V
+        import importlib
+        # By name, like logsync_settings: a static import would pull render
+        # (and its logsync_config) into every test that imports the station.
+        V = importlib.import_module("ranch_radio.vara_switch")
         do = m.get("do")
         reply = {"t": "vara_switch", "do": do}
         try:

@@ -690,7 +690,7 @@ try:
         check("Mercury: an owed station ID shows as owed, not 'not tracked'", b.js(f"({TEXT})('#wl-id')"), "ID owed")
         b.js("window.fetch = window.__realFetch")
         set_via("ic7300")
-        # --- the VARA HF modem switch (ranch_radio/vara_switch.py): the page's states, the
+        # --- the VARA HF modem switch (the station's vara_switch module): the page's states, the
         # station's answers injected; this station has no host file, so it shows none by itself
         check("modem switch: hidden on a station without one", b.js(f"({VISIBLE})('#wl-vara')"), False)
         b.js("window.__sent = []; window.__realSend = window.send; window.send = (m) => { window.__sent.push(m); }")
@@ -750,6 +750,19 @@ try:
               (stop_line in b.js(f"({TEXT})('#wl-vara-status')"),
                b.js("document.querySelector('#wl-vara-status').classList.contains('warn')"),
                b.js(f"({TEXT})('#wl-vara-seg [data-v=mercury]')")), (True, True, "Mercury HF · finish"))
+        vs({"do": "status", "view": {**view, "current": "mercury", "pending": {"to": "xara"},
+                                     "bell": {"msg": "Mercury HF ready", "level": "info"},
+                                     "status": {"id": "old", "to": "mercury", "state": "done", "lines": []}}})
+        check("J a newer pending switch over a stored success: the refusal first, the old result labelled previous",
+              (b.js(f"({TEXT})('.wl-vara-head')"), b.js(f"({TEXT})('.wl-vara-prev')"),
+               b.js("document.querySelector('#wl-vara-status').classList.contains('warn')")),
+              ("VARA HF sessions are refused until the switch to VARA HF (xara) finishes (ARDOP still works)",
+               "Previous switch: Mercury HF ready", True))
+        vs({"do": "status", "view": {**view, "current": "mercury", "fenced": True,
+                                     "bell": {"msg": "Mercury HF ready", "level": "info"},
+                                     "status": {"id": "old", "to": "mercury", "state": "done", "lines": []}}})
+        check("J an active fence over a stored success: the fence first",
+              b.js(f"({TEXT})('.wl-vara-head')").startswith("A VARA HF modem switch holds the radio"), True)
         b.js("window.send = window.__realSend")
         check("no JS errors in the VARA cases", b.js("window.__errs"), [])
     finally:
