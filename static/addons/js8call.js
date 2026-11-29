@@ -33,10 +33,19 @@
 //                   happened to them (queued, on the air, sent, not sent),
 //                   which only the radio server's word (radio_tx) moves;
 //                   frames still arriving from that station as a
-//                   "receiving" line. Composer under it: HB, CQ, the
-//                   queries for the open station, offset and speed, and the
-//                   text (Enter sends). Disabled, saying why, until this
-//                   page arms. Side: Band activity, JS8Call's offset list
+//                   "receiving" line. Composer under it: HB, CQ, the five
+//                   queries (always shown; they need an open station), the
+//                   answers to what the open station just asked you (SNR?
+//                   -> "SNR -12" from its dB, GRID? -> your grid, HEARING?
+//                   -> who you hear, a heartbeat or CQ -> its dB, AGN? ->
+//                   your last line again), Commands, offset and speed, and
+//                   the text (Enter sends). Commands (or "/" in an empty
+//                   box) opens a palette of every JS8 directed command by
+//                   group (Ask, Answer, Messages and relay, Everyone), with
+//                   a filter, arrows and Enter: a whole command sends, one
+//                   that takes words (MSG, MSG TO:, relay >, INFO, QUERY
+//                   CALL...) goes in the box to finish. Disabled, saying
+//                   why, until this page arms. Side: Band activity
 //
 // Sent lines live in this page only (the engine does not decode itself):
 // a reload shows what was heard, not what you sent.
@@ -57,6 +66,52 @@
   const MAX_SEND = 160, ARM_MINUTES = [5, 10, 30];
   const QUERIES = [["SNR?", "How strong am I?"], ["GRID?", "Where are you?"], ["INFO?", "Your station info"],
                    ["STATUS?", "Your status"], ["HEARING?", "Who do you hear?"]];
+  // Every JS8 directed command (the modem's table, gfsk8 Varicode.cpp
+  // directed_cmds), for the Commands palette. g: its group. what: plain words.
+  // A command goes to the open station ("K1ABC SNR?"), or with all: true is
+  // the whole line. auto(c) builds a line from what the page knows (their dB,
+  // your grid, who you hear); null when it can't, and then, like any command
+  // with arg, tpl goes in the box for you to finish. hb: the engine's own
+  // heartbeat. Typed as text, jf8call packs these into JS8's directed frames.
+  const GROUPS = [["ask", "Ask"], ["answer", "Answer"], ["msg", "Messages and relay"], ["all", "Everyone"]];
+  const COMMANDS = [
+    ...QUERIES.map(([cmd, what]) => ({ g: "ask", cmd, what })),
+    { g: "ask", cmd: "?", what: "Do you copy me? (the short SNR?)" },
+    { g: "ask", cmd: "HW CPY?", what: "How do you copy me?" },
+    { g: "ask", cmd: "QSL?", what: "Did you get that?" },
+    { g: "ask", cmd: "AGN?", what: "Say that again" },
+    { g: "ask", cmd: "QUERY MSGS", what: "Any messages waiting for me?" },
+    { g: "ask", cmd: "QUERY MSG", arg: "message number", what: "Send me a stored message, by its number", tpl: "QUERY MSG " },
+    { g: "answer", cmd: "SNR", what: "How strong they are here", auto: (c) => c.snr && `SNR ${c.snr}`, tpl: "SNR " },
+    { g: "answer", cmd: "GRID", what: "Your grid", auto: (c) => c.grid && `GRID ${c.grid}`, tpl: "GRID " },
+    { g: "answer", cmd: "INFO", arg: "rig, antenna, power", what: "Your station info", tpl: "INFO " },
+    { g: "answer", cmd: "STATUS", arg: "what you're up to", what: "Your status", tpl: "STATUS " },
+    { g: "answer", cmd: "HEARING", what: "The stations you hear", auto: (c) => c.hearing && `HEARING ${c.hearing}`, tpl: "HEARING " },
+    { g: "answer", cmd: "HEARTBEAT SNR", what: "Answer their heartbeat with their dB", auto: (c) => c.snr && `HEARTBEAT SNR ${c.snr}`, tpl: "HEARTBEAT SNR " },
+    { g: "answer", cmd: "RR", what: "Roger, received" },
+    { g: "answer", cmd: "QSL", what: "Confirmed, got it" },
+    { g: "answer", cmd: "FB", what: "Fine business" },
+    { g: "answer", cmd: "YES", what: "Yes" },
+    { g: "answer", cmd: "NO", what: "No" },
+    { g: "answer", cmd: "ACK", what: "Acknowledged" },
+    { g: "answer", cmd: "NACK", what: "Not received, send again" },
+    { g: "answer", cmd: "73", what: "Best regards" },
+    { g: "answer", cmd: "SK", what: "End of contact" },
+    { g: "answer", cmd: "DIT DIT", what: "The friendly last dit dit" },
+    { g: "msg", cmd: "MSG", arg: "message", what: "Leave a message they read later", tpl: "MSG " },
+    { g: "msg", cmd: "MSG TO:", arg: "call, then message", what: "Store a message at this station for another call", tpl: "MSG TO:" },
+    { g: "msg", cmd: ">", arg: "call, then message", what: "Relay through this station to another call", tpl: ">" },
+    { g: "msg", cmd: "QUERY", arg: "question", what: "A free-form query", tpl: "QUERY " },
+    { g: "msg", cmd: "CMD", arg: "command", what: "A command for their software (rarely used)", tpl: "CMD " },
+    { g: "all", cmd: "CQ", what: "Call CQ, with your grid", all: true, auto: (c) => `@ALLCALL CQ CQ CQ${c.grid4 ? " " + c.grid4 : ""}` },
+    { g: "all", cmd: "HB", what: "Heartbeat: tell everyone you're on", all: true, hb: true },
+    { g: "all", cmd: "QUERY CALL", arg: "callsign", what: "Can anyone hear this call?", all: true, tpl: "@ALLCALL QUERY CALL " },
+  ];
+  // What to answer, by what the open station last said to you.
+  const ANSWERS = [[/^(SNR\?|\?)$/, ["SNR"]], [/^GRID\?$/, ["GRID"]], [/^INFO\?$/, ["INFO"]], [/^STATUS\?$/, ["STATUS"]],
+                   [/^HEARING\?$/, ["HEARING"]], [/^QSL\?$/, ["QSL", "AGN?"]], [/^HW CPY\?$/, ["SNR", "RR"]],
+                   [/^QUERY MSGS\??$/, ["NO"]], [/^(73|SK)\b/, ["73"]]];
+  const ANSWER_MS = 15 * 60 * 1000;
   // JS8Call's own default dial frequencies (Hz), the ones stock stations sit on.
   const DIALS = [["160", 1_842_000], ["80", 3_578_000], ["40", 7_078_000], ["30", 10_130_000],
                  ["20", 14_078_000], ["17", 18_104_000], ["15", 21_078_000], ["12", 24_922_000],
@@ -677,7 +732,29 @@
     });
     const ofw = el("label", "js8-offwrap");
     ofw.append(el("span", "label", "Offset"), offset);
-    tools.append(hb, cq, el("span", "js8-sep"), askLabel, ...qs, el("span", "js8-grow"), ofw, speedSeg);
+    // Answers: what the open station just asked you, one click to reply.
+    const answers = el("span", "js8-answers");
+    const cmdB = el("button", "chip js8-cmdbtn");
+    cmdB.type = "button";
+    cmdB.append("Commands", el("kbd", null, "/"));
+    cmdB.title = "Every JS8 command: ask, answer, messages and relay (or type / in the box)";
+    cmdB.setAttribute("aria-haspopup", "listbox");
+    tools.append(hb, cq, el("span", "js8-sep"), askLabel, ...qs, answers, el("span", "js8-grow"), cmdB, ofw, speedSeg);
+
+    // The Commands palette: a filter, then every command by group, each with
+    // what it means and the exact line it sends. Arrows move, Enter picks.
+    const pal = el("div", "js8-palette");
+    pal.hidden = true;
+    pal.setAttribute("role", "dialog");
+    pal.setAttribute("aria-label", "JS8 commands");
+    const pfind = el("input", "js8-pfind");
+    pfind.type = "search"; pfind.autocomplete = "off"; pfind.spellcheck = false;
+    pfind.placeholder = "Find a command: snr, grid, relay, 73…";
+    pfind.setAttribute("aria-label", "Find a command");
+    const plist = el("div", "js8-plist");
+    plist.setAttribute("role", "listbox");
+    const pfoot = el("div", "js8-pfoot", "↑↓ choose · Enter sends or fills the box · Esc closes");
+    pal.append(pfind, plist, pfoot);
 
     const toBar = el("div", "mesh-to js8-to");
     const form = el("form", "chat-form js8-form");
@@ -690,7 +767,9 @@
     sendB.type = "submit";
     sendB.dataset.tip = "Send (Enter)";
     form.append(prefix, text, count, sendB);
-    compose.append(gate, tools, toBar, form);
+    const argHint = el("div", "js8-arghint");
+    argHint.hidden = true;
+    compose.append(pal, gate, tools, toBar, argHint, form);
     main.append(head, pane, compose);
 
     const side = el("div", "chat-side js8-side");
@@ -701,27 +780,191 @@
     side.append(actHead, actSub, act);
     cols.append(rail, main, side);
 
+    // "/" in an empty box opens the palette (registered before chat.js's
+    // keys, so its Escape doesn't also close the station).
+    text.addEventListener("keydown", (e) => {
+      if (e.key === "/" && !text.value) { e.preventDefault(); e.stopImmediatePropagation(); palOpen(); }
+      else if (e.key === "Escape" && !argHint.hidden) { e.stopImmediatePropagation(); clearArg(); }
+    });
     const comp = chat.composer({ form, text, onInput: () => {
       count.textContent = text.value.length ? `${text.value.length}/${MAX_SEND}` : "";
+      // A line to a group (@ALLCALL ...) isn't the open station's: no prefix.
+      prefix.hidden = !to || text.value.trimStart().startsWith("@");
+      if (!text.value) clearArg();
     }, onEscape: () => select(null) });
     form.onsubmit = (e) => {
       e.preventDefault();
       let t = text.value.replace(/\s+/g, " ").trim().toUpperCase();
       if (!t || sendB.disabled) return;
-      if (to && !t.startsWith(to + " ")) t = `${to} ${t}`;
-      if (transmit(t, to)) comp.clear();
+      if (/^@ALLCALL QUERY CALL [A-Z0-9/]+$/.test(t)) t += "?";
+      const group = t.startsWith("@");
+      if (to && !group) t = t.startsWith(">") ? `${to}${t}` : t.startsWith(to + " ") ? t : `${to} ${t}`;
+      if (transmit(t, group ? null : to)) { comp.clear(); clearArg(); }
     };
-    hb.onclick = () => {
-      if (!api || !pick) return;
-      api.send("hb", { radio: pick });
-      queue(`@HB HEARTBEAT ${String(st().grid || "").slice(0, 4)}`.trim(), null, "heartbeat");
+    hb.onclick = () => heartbeat();
+    cq.onclick = () => transmit(COMMANDS.find((c) => c.cmd === "CQ").auto(ctx()), null);
+
+    cmdB.onclick = (e) => { e.stopPropagation(); pal.hidden ? palOpen() : palClose(false); };
+    pfind.oninput = () => { palIdx = 0; palRender(); };
+    pfind.onkeydown = (e) => {
+      const rows = [...plist.querySelectorAll(".js8-prow")];
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (rows.length) palIdx = (palIdx + (e.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length;
+        palMark();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const r = rows[palIdx];
+        if (r) pickCmd(COMMANDS[Number(r.dataset.i)]);
+      } else if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation(); palClose(true);
+      }
     };
-    cq.onclick = () => {
-      const g = String(st().grid || "").slice(0, 4);
-      transmit(`@ALLCALL CQ CQ CQ${g ? " " + g : ""}`, null);
-    };
+    pal.addEventListener("mousedown", (e) => e.stopPropagation());
+    document.addEventListener("mousedown", () => { if (!pal.hidden) palClose(false); });
     return { root: null, cols, rail, list, head, compose, gate, hb, cq, qs, askLabel, offset,
-             toBar, prefix, text, count, sendB, act };
+             toBar, prefix, text, count, sendB, act, answers, cmdB, pal, pfind, plist, argHint, comp };
+  }
+
+  // ---------- commands: what the page knows to fill them, and sending them
+
+  const snrText = (v) => (typeof v === "number" ? `${v < 0 ? "-" : "+"}${String(Math.abs(Math.round(v))).padStart(2, "0")}` : "");
+  function ctx() {
+    const r = cur() || {}, s = st(), me = myCall(), now = Date.now();
+    const x = to ? (r.heard || []).find((h) => h.call === to) : null;
+    const hearing = (r.heard || []).filter((h) => h.call !== to && h.call !== me && now - ms(h.utc) < FRESH_MS)
+      .slice(0, 4).map((h) => h.call).join(" ");
+    const grid = String(s.grid || "").toUpperCase();
+    return { snr: x ? snrText(x.snr) : "", grid: grid.slice(0, 6), grid4: grid.slice(0, 4), hearing };
+  }
+  // The line a command sends: to the open station, or the whole line for a group.
+  const lineOf = (c, bodyText, call) => (c.all ? bodyText : bodyText.startsWith(">") ? `${call}${bodyText}` : `${call} ${bodyText}`);
+  const bodyFor = (c, k) => (c.hb ? null : c.auto ? c.auto(k) || null : c.tpl ? null : c.cmd);
+  // Why a command can't be used now ("" when it can).
+  function cmdWhy(c) {
+    if (!st().armed) return "Arm TX first";
+    if (!c.all && !to) return "Open a station first";
+    return "";
+  }
+
+  function heartbeat() {
+    if (!api || !pick) return;
+    api.send("hb", { radio: pick });
+    queue(`@HB HEARTBEAT ${String(st().grid || "").slice(0, 4)}`.trim(), null, "heartbeat");
+  }
+
+  // Use a command: send it when it's whole, or put it in the box to finish.
+  function pickCmd(c) {
+    if (!c || cmdWhy(c)) return;
+    palClose(false);
+    if (c.hb) { heartbeat(); return; }
+    const b = bodyFor(c, ctx());
+    if (b) { transmit(lineOf(c, b, to), c.all ? null : to); return; }
+    fillBox(c.tpl, c);
+  }
+
+  function fillBox(tpl, c) {
+    const t = ui.text;
+    t.value = tpl;
+    ui.comp.grow();
+    t.dispatchEvent(new Event("input"));
+    t.focus();
+    t.selectionStart = t.selectionEnd = t.value.length;
+    ui.argHint.hidden = false;
+    ui.argHint.replaceChildren(el("b", null, c.cmd), ` ${c.what}. Type the ${c.arg || "rest"}, Enter sends, Esc clears.`);
+  }
+  function clearArg() {
+    if (!ui) return;
+    if (!ui.argHint.hidden && ui.text.value && COMMANDS.some((c) => c.tpl && ui.text.value === c.tpl)) {
+      ui.text.value = ""; ui.comp.grow(); ui.text.dispatchEvent(new Event("input"));
+    }
+    ui.argHint.hidden = true;
+  }
+
+  // ---------- the palette
+
+  let palIdx = 0;
+  function palOpen() {
+    if (!ui) return;
+    ui.pal.hidden = false;
+    ui.cmdB.classList.add("on");
+    ui.pfind.value = "";
+    // As tall as the room above the composer in the chat column, no taller.
+    const room = ui.compose.getBoundingClientRect().top - ui.compose.parentElement.getBoundingClientRect().top;
+    ui.pal.style.maxHeight = `${Math.max(240, Math.min(460, room + 6))}px`;
+    palIdx = 0;
+    palRender();
+    ui.pfind.focus();
+  }
+  function palClose(refocus) {
+    if (!ui || ui.pal.hidden) return;
+    ui.pal.hidden = true;
+    ui.cmdB.classList.remove("on");
+    if (refocus && !ui.text.disabled) ui.text.focus();
+  }
+  function palMatch(c, q) {
+    if (!q) return true;
+    const hay = `${c.cmd} ${c.what} ${c.arg || ""}`.toLowerCase();
+    return q.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+  }
+  function palRender() {
+    if (!ui || ui.pal.hidden) return;
+    const q = ui.pfind.value.trim(), k = ctx(), call = to || "CALL";
+    ui.plist.replaceChildren();
+    let n = 0;
+    for (const [g, label] of GROUPS) {
+      const cs = COMMANDS.map((c, i) => [c, i]).filter(([c]) => c.g === g && palMatch(c, q));
+      if (!cs.length) continue;
+      const h = el("div", "js8-pgroup", g === "all" ? label : to ? `${label} ${to}` : label);
+      ui.plist.appendChild(h);
+      for (const [c, i] of cs) {
+        const why = cmdWhy(c), b = bodyFor(c, k);
+        const row = el("div", "js8-prow" + (why ? " off" : ""));
+        row.setAttribute("role", "option");
+        row.dataset.i = i; row.dataset.n = n++; row.dataset.cmd = c.cmd;
+        const send = c.hb ? "@HB HEARTBEAT" : b ? lineOf(c, b, call) : `${lineOf(c, c.tpl, call)}…`;
+        row.append(el("code", "js8-pcmd", c.cmd), el("span", "js8-pwhat", c.what),
+                   el("span", "js8-psend", why || send));
+        row.title = why ? `${c.cmd}: ${why}` : b || c.hb ? `Sends ${send}` : `Puts ${lineOf(c, c.tpl, call)} in the box to finish`;
+        row.onmouseenter = () => { palIdx = Number(row.dataset.n); palMark(); };
+        row.onclick = () => pickCmd(c);
+        ui.plist.appendChild(row);
+      }
+    }
+    if (!n) ui.plist.appendChild(el("div", "js8-pempty", `No command matches “${q}”.`));
+    palIdx = Math.min(palIdx, Math.max(0, n - 1));
+    palMark();
+  }
+  function palMark() {
+    const rows = [...ui.plist.querySelectorAll(".js8-prow")];
+    rows.forEach((r, i) => r.classList.toggle("act", i === palIdx));
+    rows[palIdx]?.scrollIntoView({ block: "nearest" });
+  }
+
+  // What the open station last said that wants an answer, and the answers.
+  function answersFor(r) {
+    if (!to) return null;
+    const m = msgs(r).filter((x) => x.from === to).at(-1);
+    if (!m || Date.now() - ms(m.utc) > ANSWER_MS) return null;
+    const mine = outs().filter((o) => o.to === to).at(-1);
+    if (mine && mine.t * 1000 >= ms(m.utc)) return null;            // you've answered since
+    const said = bodyOf(m).toUpperCase().trim();
+    let cmds = null;
+    if (String(m.to || "").toUpperCase() === "@HB" || /^(@HB|HEARTBEAT)\b/.test(said)) cmds = ["HEARTBEAT SNR"];
+    else if (/^CQ\b/.test(said) || (String(m.to || "").toUpperCase() === "@ALLCALL" && /\bCQ\b/.test(said))) cmds = ["SNR", "HW CPY?"];
+    else if (toMe(m)) for (const [re, cs] of ANSWERS) if (re.test(said)) { cmds = cs; break; }
+    if (said === "AGN?" && toMe(m)) {
+      const last = outs().filter((o) => o.to === to && o.state !== "fail").at(-1);
+      return last ? { said, opts: [{ label: "Send again", text: last.text }] } : null;
+    }
+    if (!cmds) return null;
+    const k = ctx();
+    const opts = cmds.map((name) => {
+      const c = COMMANDS.find((x) => x.cmd === name);
+      const b = bodyFor(c, k);
+      return b ? { label: b, text: lineOf(c, b, to) } : { label: `${c.cmd}…`, cmd: c };
+    });
+    return { said, opts };
   }
 
   // Hand the text to the engine, and keep it as your line in the conversation.
@@ -785,13 +1028,28 @@
       b.disabled = !armed;
       b.title = armed ? (b.dataset.tip || "") : "Arm TX first";
     }
+    // The queries are always shown, so they can be found; they need a station.
     for (const b of t.qs) {
       b.disabled = !armed || !to;
-      b.hidden = !to;
-      b.title = !armed ? "Arm TX first" : `${to} ${b.dataset.q} (${b.dataset.what})`;
+      b.title = !armed ? "Arm TX first" : !to ? `${b.dataset.what} Open a station first.` : `${to} ${b.dataset.q} (${b.dataset.what})`;
     }
-    t.askLabel.hidden = !to;
-    t.askLabel.textContent = to ? `Ask ${to}` : "Ask";
+    t.askLabel.textContent = to ? `Ask ${to}` : "Ask a station";
+    t.answers.replaceChildren();
+    const ans = armed ? answersFor(r) : null;
+    t.answers.hidden = !ans;
+    if (ans) {
+      const lab = el("span", "label js8-anslabel", `${to} asked ${ans.said}`);
+      t.answers.append(el("span", "js8-sep"), lab);
+      for (const o of ans.opts) {
+        const b = el("button", "chip js8-ans", o.label);
+        b.type = "button";
+        b.dataset.text = o.text || "";
+        b.title = o.text ? `Answer: sends ${o.text}` : `Answer with ${o.cmd.cmd}: fills the box to finish`;
+        b.onclick = () => (o.text ? transmit(o.text, to) : fillBox(o.cmd.tpl, o.cmd));
+        t.answers.appendChild(b);
+      }
+    }
+    palRender();
     t.toBar.replaceChildren();
     t.toBar.hidden = !to;
     if (to) {
@@ -803,7 +1061,7 @@
       t.toBar.appendChild(x);
     }
     t.prefix.textContent = to || "";
-    t.prefix.hidden = !to;
+    t.prefix.hidden = !to || t.text.value.trimStart().startsWith("@");
     t.text.placeholder = !armed ? "Arm TX to send" : to ? `Message to ${to} (Enter sends)` : "Message to everyone (Enter sends)";
   }
 

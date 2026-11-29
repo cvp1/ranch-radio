@@ -11,8 +11,15 @@ real browser: no server, the page's own CSS and scripts, a stub add-on registry.
   - YOU: frames addressed to your call are marked in Band activity; others not
   - arm: the Arm button sends arm with the minutes chosen; disabled with the
     reason when the radio can't key, and the composer says it too
-  - disarmed: HB, CQ and the box shown, disabled, saying why; the queries
-    only for an open station
+  - disarmed: HB, CQ, the queries and the box shown, disabled, saying why
+  - commands: Commands (or "/" in the box) opens a palette of every JS8
+    directed command by group; a filter narrows it, arrows and Enter pick,
+    Esc closes; a station's commands say "Open a station first" without
+    one; a whole command sends to the open station (K1ABC 73), one taking
+    words fills the box (MSG TO:, relay >) and sends with the station's
+    call; QUERY CALL goes to @ALLCALL with its "?", not to the station
+  - answers: a station asking you SNR? gets a one-click "SNR -07" from its
+    dB, GRID? your grid; the answer goes away once you've replied
   - armed: the countdown; HB sends hb; CQ sends @ALLCALL CQ CQ CQ GRID; a
     station opened from the rail, a name in All, Band activity or the
     waterfall gets SNR? GRID? INFO? STATUS? HEARING? and addresses the box;
@@ -231,9 +238,10 @@ try:
     check("waterfall: offset cleared, the bracket gone", b.js(f"({Q})('.js8-wf-tx').hidden"), True)
 
     # ------------------------------------------------------------ sending
-    check("disarmed: Arm shown; HB, CQ and the box shown but disabled; queries only for a station",
+    check("disarmed: Arm shown; HB, CQ, the queries and the box shown but disabled",
           b.js(f"[!!({Q})('.js8-arm'), ...['.js8-hb', '.js8-cq', '.js8-text', '.js8-send', '.js8-q'].map((x) => [({Q})(x).hidden, ({Q})(x).disabled])]"),
-          [True, [False, True], [False, True], [False, True], [False, True], [True, True]])
+          [True, [False, True], [False, True], [False, True], [False, True], [False, True]])
+    check("disarmed: the queries say to open a station", b.js(f"({Q})('.js8-ask').textContent"), "Ask a station")
     check("disarmed: buttons say why", b.js(f"({Q})('.js8-hb').title"), "Arm TX first")
     setup(f"({Q})('.js8-mins [data-min=\"5\"]').click()")
     check("minutes: the chip picked is on", b.js(f"({Q})('.js8-mins .chip.on').dataset.min"), "5")
@@ -313,6 +321,89 @@ try:
     setup("__impl.js8call.event({event: 'status', radio: 'ic7300', status: Object.assign(" + json.dumps(ARMED)
           + ", {armed_until: Date.now() / 1000 + 200, radio_tx: true})})")
     check("armed: the tab's dot is tx", b.js("__impl.js8call.tab().dot"), "tx")
+
+    # ------------------------------------------------------------ commands
+    ROWS = "() => [...document.querySelectorAll('#j .js8-prow')]"
+    KEY = "(sel, key) => document.querySelector('#j ' + sel).dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}))"
+    FIND = "(q) => { const f = document.querySelector('#j .js8-pfind'); f.value = q; f.dispatchEvent(new Event('input')); }"
+    setup(f"({Q})('.js8-cmdbtn').click()")
+    check("Commands opens the palette, every command, by group",
+          b.js(f"[({Q})('.js8-palette').hidden, ({ROWS})().length, ({TEXTS})('.js8-pgroup')]"),
+          [False, 35, ["Ask", "Answer", "Messages and relay", "Everyone"]])
+    check("the filter has the focus", b.js(f"document.activeElement === ({Q})('.js8-pfind')"), True)
+    check("no station open: a station's command says why; Everyone's don't",
+          b.js(f"[({Q})('.js8-prow[data-cmd=\"RR\"]').classList.contains('off'), ({Q})('.js8-prow[data-cmd=\"RR\"] .js8-psend').textContent,"
+               f" ({Q})('.js8-prow[data-cmd=\"QUERY CALL\"]').classList.contains('off')]"),
+          [True, "Open a station first", False])
+    n = b.js("__sent.length")
+    setup(f"({Q})('.js8-prow[data-cmd=\"RR\"]').click()")
+    check("a command that can't be used sends nothing", b.js("__sent.length"), n)
+    setup(f"({FIND})('relay')")
+    check("the filter narrows it", b.js(f"({ROWS})().map((r) => r.dataset.cmd)"), [">"])
+    setup(f"({FIND})('zzzz')")
+    check("nothing matches: says so", b.js(f"({Q})('.js8-pempty').textContent"), "No command matches “zzzz”.")
+    setup(f"({KEY})('.js8-pfind', 'Escape')")
+    check("Esc closes it", b.js(f"({Q})('.js8-palette').hidden"), True)
+    setup(f"({Q})('[data-conv=\"K1ABC\"]').click()")
+    setup(f"{{ const t = ({Q})('.js8-text'); t.value = ''; t.focus(); }}")
+    setup(f"({KEY})('.js8-text', '/')")
+    check("/ in an empty box opens it, nothing typed",
+          b.js(f"[({Q})('.js8-palette').hidden, ({Q})('.js8-text').value, ({Q})('.js8-prow[data-cmd=\"RR\"] .js8-psend').textContent]"),
+          [False, "", "K1ABC RR"])
+    setup(f"({FIND})('73')")
+    setup(f"({KEY})('.js8-pfind', 'Enter')")
+    check("Enter sends the command to the open station", b.js("__sent.at(-1)"), ["send", {"radio": "ic7300", "text": "K1ABC 73"}])
+    check("and closes the palette", b.js(f"({Q})('.js8-palette').hidden"), True)
+    setup(f"({Q})('.js8-cmdbtn').click()")
+    setup(f"({FIND})('dit')")
+    setup(f"({KEY})('.js8-pfind', 'ArrowDown')")
+    check("arrows move the pick (and wrap)", b.js(f"({Q})('.js8-prow.act').dataset.cmd"), "DIT DIT")
+    setup(f"({Q})('.js8-prow[data-cmd=\"DIT DIT\"]').click()")
+    check("a click sends it", b.js("__sent.at(-1)[1].text"), "K1ABC DIT DIT")
+    setup(f"({Q})('.js8-cmdbtn').click()")
+    setup(f"({Q})('.js8-prow[data-cmd=\"MSG TO:\"]').click()")
+    check("a command taking words fills the box and says what to type",
+          b.js(f"[({Q})('.js8-text').value, ({Q})('.js8-arghint').hidden, ({Q})('.js8-arghint b').textContent, document.activeElement === ({Q})('.js8-text')]"),
+          ["MSG TO:", False, "MSG TO:", True])
+    n = b.js("__sent.length")
+    setup(f"{{ const t = ({Q})('.js8-text'); t.value = 'MSG TO:N9XYZ see you on 40'; ({Q})('.js8-send').click(); }}")
+    check("MSG TO: goes to the open station", b.js("__sent.at(-1)[1].text"), "K1ABC MSG TO:N9XYZ SEE YOU ON 40")
+    check("sent: the hint goes", b.js(f"({Q})('.js8-arghint').hidden"), True)
+    setup(f"({Q})('.js8-cmdbtn').click()")
+    setup(f"({Q})('.js8-prow[data-cmd=\">\"]').click()")
+    setup(f"{{ const t = ({Q})('.js8-text'); t.value = '>N9XYZ hello'; ({Q})('.js8-send').click(); }}")
+    check("relay: the station's call, then >", b.js("__sent.at(-1)[1].text"), "K1ABC>N9XYZ HELLO")
+    setup(f"({Q})('.js8-cmdbtn').click()")
+    setup(f"({Q})('.js8-prow[data-cmd=\"QUERY CALL\"]').click()")
+    check("QUERY CALL: to @ALLCALL, the station's prefix hidden",
+          b.js(f"[({Q})('.js8-text').value, ({Q})('.js8-prefix').hidden]"), ["@ALLCALL QUERY CALL ", True])
+    setup(f"{{ const t = ({Q})('.js8-text'); t.value += 'n9xyz'; ({Q})('.js8-send').click(); }}")
+    check("QUERY CALL sends with its ?", b.js("__sent.at(-1)[1].text"), "@ALLCALL QUERY CALL N9XYZ?")
+    check("QUERY CALL isn't a line to the open station", b.js(f"({TEXTS})('.chat-msg.mine .mesh-body').includes('@ALLCALL QUERY CALL N9XYZ?')"), False)
+    setup(f"({Q})('.js8-cmdbtn').click()")
+    setup(f"({Q})('.js8-prow[data-cmd=\"INFO\"]').click()")
+    setup(f"({KEY})('.js8-text', 'Escape')")
+    check("Esc clears an untouched command, keeps the station",
+          b.js(f"[({Q})('.js8-text').value, ({Q})('.js8-arghint').hidden, ({Q})('.js8-to .call').textContent]"), ["", True, "K1ABC"])
+
+    # ------------------------------------------------------------ answers
+    check("nothing asked: no answers", b.js(f"({Q})('.js8-answers').hidden"), True)
+    ASK = ("(q) => __impl.js8call.event({event: 'frame', radio: 'ic7300', frame: {kind: 'message', utc: new Date().toISOString(),"
+           " snr: -7, freq_hz: 799.0, submode: 'Normal', from: 'K1ABC', to: 'N0CALL', text: 'K1ABC: N0CALL ' + q}})")
+    setup(f"({ASK})('SNR?')")
+    check("SNR? asked: answer with its dB",
+          b.js(f"[({Q})('.js8-answers').hidden, ({Q})('.js8-anslabel').textContent, ({TEXTS})('.js8-ans'), ({Q})('.js8-ans').dataset.text]"),
+          [False, "K1ABC asked SNR?", ["SNR -07"], "K1ABC SNR -07"])
+    setup(f"({Q})('.js8-ans').click()")
+    check("the answer sends", b.js("__sent.at(-1)[1].text"), "K1ABC SNR -07")
+    check("answered: the answer goes", b.js(f"({Q})('.js8-answers').hidden"), True)
+    setup("new Promise((r) => setTimeout(r, 1100))")
+    setup(f"({ASK})('GRID?')")
+    check("GRID? asked: answer with your grid", b.js(f"({Q})('.js8-ans').dataset.text"), "K1ABC GRID FN31")
+    setup(f"({Q})('.js8-cmdbtn').click()")
+    if SHOTS:
+        b.screenshot(os.path.join(SHOTS, "js8call-commands.png"))
+    setup(f"({KEY})('.js8-pfind', 'Escape')")
     if SHOTS:
         b.screenshot(os.path.join(SHOTS, "js8call-armed.png"))
     setup(f"({Q})('.js8-disarm').click()")

@@ -11,7 +11,9 @@ The tab shows, per radio with a JS8 engine:
 
 - sending: Arm (per radio, for minutes; js8_bridge.ARM_MAX_S at most);
   while armed HB, CQ, the directed queries to a picked station (SNR?,
-  GRID?, INFO?, STATUS?, HEARING?), a message box, offset and speed; Disarm. The arm is the page's: closing
+  GRID?, INFO?, STATUS?, HEARING?), one-click answers to what that station
+  asked you, a Commands palette with every JS8 directed command, a message
+  box, offset and speed; Disarm. The arm is the page's: closing
   it, the radio's STOP TX, or the time running out disarms the engine.
 
 Everything comes from the station's JS8 bridge (js8_bridge.py, the "js8"
