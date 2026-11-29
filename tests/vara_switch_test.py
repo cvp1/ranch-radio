@@ -1077,6 +1077,134 @@ section("r3 marker states", r3_marker_states)
 section("r3 announce", r3_announce)
 section("r3 semantic restore", r3_semantic_restore)
 section("r3 real installer", r3_real_installer)
+
+
+# ---------------------------------------------------------------- round 4 (panel on 7d5e951)
+
+def r4_kick_starts_worker():
+    import threading
+    d = tmpdir()
+    home = d / "home"
+    (home / render.AGENTS).mkdir(parents=True)
+    h, hp = host(d)
+    ops = xara_ops(home)
+    res, ts = {}, []
+
+    def kick():                                  # launchd starts the job at once, mid-publish
+        t = threading.Thread(target=lambda: res.setdefault("rc", vara_switch.run_job(
+            str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)))
+        t.start()
+        ts.append(t)
+        time.sleep(0.3)                          # the publisher still holds the slot and the update lock
+    P = vara_switch.Plans(ops=ops, kick=kick, home=home)
+    P.apply(P.make(hp, "mercury")["id"])
+    for t in ts:
+        t.join(30)
+    check("r4-1 the worker started inside kick (publisher still holding its locks) -> the approved job finishes",
+          (res.get("rc"), vara_switch.read_status(home)["state"]), (0, "done"))
+
+
+def r4_rename_race():
+    import shutil
+    d = tmpdir()
+    theirs = b'{"operator": "renamed into place"}'
+
+    def editor_renames(path):                    # an editor's atomic save, right after our capture
+        src = Path(path).with_name("editor.tmp")
+        src.write_bytes(theirs)
+        os.rename(src, path)
+    p = patcfg(d / "pat.json")
+    pat_edit._after_capture = editor_renames
+    try:
+        try:
+            pat_edit.apply(p, "mercury", 8340, d / "home", 4533, log=lambda s: None)
+            why = None
+        except pat_edit.PatEditError as e:
+            why = str(e)
+    finally:
+        pat_edit._after_capture = None
+    check("r4-2 an editor's rename after the capture, at our write -> their bytes survive, conflict reported",
+          (bool(why and "their version stays" in why), Path(p).read_bytes()), (True, theirs))
+    p2 = patcfg(d / "pat2.json")
+
+    def torn_then_rename(path, text, mode, **kw):
+        Path(path).write_text(text[:20])
+        pat_edit._after_capture = editor_renames      # the editor saves while we restore
+    try:
+        try:
+            pat_edit.apply(p2, "mercury", 8340, d / "home2", 4533, log=lambda s: None, writer=torn_then_rename)
+            why = None
+        except pat_edit.PatEditError as e:
+            why = str(e)
+    finally:
+        pat_edit._after_capture = None
+    check("r4-2 an editor's rename after the capture, at our restore -> their bytes survive, conflict reported",
+          (bool(why and "their version stays" in why), Path(p2).read_bytes()), (True, theirs))
+    _ = shutil
+
+
+def r4_update_never_used():
+    from types import SimpleNamespace as NS
+    from ranch_radio import cli, updater
+    d = tmpdir()
+    home = d / "home"
+    rr = home / ".local/state/radio-remote"
+    rr.mkdir(parents=True)
+    h, hp = host(d)
+
+    class Admitted(Exception):
+        pass
+    saved = (cli.load_host, cli._guard, updater.lock, updater.status, cli._say, updater.load_state)
+    cli.load_host = lambda name: h
+    cli._guard = lambda hh, aa: None
+    updater.lock = lambda hm: 7
+    updater.status = lambda root: (_ for _ in ()).throw(Admitted())
+    cli._say = lambda *x: None
+    os.chmod(rr, 0o555)
+    try:
+        try:
+            cli.cmd_update(NS(host=h["host"], apply=True, home=str(home), check=False, scheduled=False, no_pull=False))
+            got = "returned"
+        except Admitted:
+            got = "admitted"
+        except Exception as e:                    # noqa: BLE001
+            got = f"{type(e).__name__}: {e}"
+        failed = updater.load_state(home)["failed"]
+    finally:
+        os.chmod(rr, 0o755)
+        cli.load_host, cli._guard, updater.lock, updater.status, cli._say, updater.load_state = saved
+    check("r4-3 never-used switch, radio-remote not writable -> the update is admitted, no exception, no failed revision",
+          (got, failed, (rr / "vara-switch.lock").exists()), ("admitted", {}, False))
+
+
+def r4_ready_target():
+    d = tmpdir()
+    home, h, hp, ops, P, st, kicks = queued(d)
+    vara_switch.run_job(str(hp), home=home, log=lambda s: None, ops=ops, install=noinstall)
+    # a reverse switch by the CLI, completed: back on xara, nothing pending or fenced
+    hp.write_text(hp.read_text().replace('"vara_modem": "mercury"', '"vara_modem": "xara"'))
+    v = vara_switch.view(hp, home, announce=True)
+    check("r4-4 a stored 'Mercury HF ready' after a completed CLI switch back to xara -> not shown, not announced",
+          (v["current"], v["bell"], v.get("announce"), v["pending"], v["fenced"]), ("xara", None, None, None, False))
+
+
+def r4_untagged_marker():
+    d = tmpdir()
+    home = d / "home"
+    p = patcfg(d / "pat.json", codes=["PUBLIC", "MERCURY"])           # the operator's MERCURY
+    mp = home / pat_edit.MARKER
+    mp.parent.mkdir(parents=True)
+    mp.write_text(json.dumps({"added": True, "created": True, "path": pat_edit.target(p)}))   # 20614ff's format
+    pat_edit.apply(p, "xara", 8300, home, 4533, log=lambda s: None)
+    check("r4-5 an untagged (older-format) marker is unconfirmed -> the operator's MERCURY survives",
+          json.loads(Path(p).read_text()).get("service_codes"), ["PUBLIC", "MERCURY"])
+
+
+section("r4 kick starts worker", r4_kick_starts_worker)
+section("r4 rename race", r4_rename_race)
+section("r4 update never used", r4_update_never_used)
+section("r4 ready target", r4_ready_target)
+section("r4 untagged marker", r4_untagged_marker)
 _ = (testkit, time)
 print(f"\n{'FAILED' if fails else 'passed'}: {fails} failure(s)")
 sys.exit(1 if fails else 0)

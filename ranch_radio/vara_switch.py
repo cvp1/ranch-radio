@@ -204,7 +204,8 @@ def update_refusal(home=None):
     """Why `ranch-radio update --apply` must not run now (None: it may): a
     switch restarts the same agents an update installs and restarts. A
     request nobody picked up is expired first (no page need be open)."""
-    reap(home)
+    if (_home(home) / STATUS).exists():
+        reap(home)          # only a switch that was ever asked for: a never-used one writes nothing here
     if in_flight(home):
         return "a VARA HF modem switch is running (the Winlink page); update when it is done"
     if fenced(home):
@@ -238,9 +239,13 @@ def view(host_path, home=None, announce=False):
     if h.get("os") != "macos" or not isinstance(w.get("mercury"), dict):
         return {"available": False}
     st = reap(home)
-    out = {"available": True, "current": render.vara_modem(h),
+    cur = render.vara_modem(h)
+    b = bell(st)
+    if b and b["level"] == "info" and st.get("to") != cur:
+        b = None            # a "ready" for a backend that is no longer the one (a later CLI switch): not shown
+    out = {"available": True, "current": cur,
            "options": [{"v": k, "label": v} for k, v in NAMES.items()],
-           "pending": vara_backend.pending_of(home), "fenced": fenced(home), "status": st, "bell": bell(st)}
+           "pending": vara_backend.pending_of(home), "fenced": fenced(home), "status": st, "bell": b}
     # The same precedence as the panel: a "ready" from an older switch is not
     # announced while a newer one is pending or holds the fence.
     stale_ok = out["bell"] and out["bell"]["level"] == "info" and (out["pending"] or out["fenced"])
@@ -487,7 +492,7 @@ def run_job(host_path, home=None, ops=None, install=None, log=print):
     Pat's edits, its lines into the status file. A start with no queued
     request it can claim (a stray kickstart, an expired request) does nothing."""
     home = _home(home)
-    ufd = _update_lock(home)
+    ufd = None
     try:
         with _slot(home):
             _reap_locked(home)                          # an aged request is expired here, not run
@@ -497,6 +502,10 @@ def run_job(host_path, home=None, ops=None, install=None, log=print):
                 log("vara-switch: no queued request; nothing to do")
                 return 0 if not req and not bad else 1
             my = req["id"]
+            # Under the slot: the publisher holds the update lock only while it
+            # holds the slot, so a job kickstarted mid-publish waits for the
+            # slot and finds the update lock free (never waited on: NB).
+            ufd = _update_lock(home)
             if ufd is None:
                 st.update(state="failed", ended=time.time(),
                           lines=["refused: an update (ranch-radio update) is running; nothing was changed. Plan the "
