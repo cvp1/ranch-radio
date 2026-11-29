@@ -524,15 +524,17 @@ class PatEngine:
         against: Pat's MyCall's, looked up; "general" when unknown or not HF."""
         if scheme not in HF_MODEMS:
             return "general"
-        if self.license_fixed:
-            cls, why = self.license_fixed, "the host file's winlink.license_class"
-        elif self.license is None or not self.mycall:
+        fixed, lookup = getattr(self, "license_fixed", None), getattr(self, "license", None)
+        if fixed:
+            cls, why = fixed, "the host file's winlink.license_class"
+        elif lookup is None or not getattr(self, "mycall", None):
             return "general"
         else:
-            cls, why = await self.license.lookup(self.mycall)
-        if (self.mycall, cls, why) != self._license_seen:
-            self._license_seen = (self.mycall, cls, why)
-            log.info("winlink: %s is %s (%s); HF data at %s privileges", self.mycall,
+            cls, why = await lookup.lookup(self.mycall)
+        call = getattr(self, "mycall", None)
+        if (call, cls, why) != getattr(self, "_license_seen", None):
+            self._license_seen = (call, cls, why)
+            log.info("winlink: %s is %s (%s); HF data at %s privileges", call,
                      license_class_mod.NAMES.get(cls, "of unknown class"), why,
                      license_class_mod.NAMES.get(cls or "general", "General"))
         return cls or "general"
