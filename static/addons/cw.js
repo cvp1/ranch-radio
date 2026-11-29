@@ -2,117 +2,221 @@
 
 // The CW panel (addons/cw.py; decoding in cw_skimmer.py and cw_activity.py).
 //
+//   Status card   the radio, its frequency and mode, listening or not, and a
+//                 "ready to send" checklist: the radio server offers CW (an
+//                 older one doesn't, and is refused here and in the add-on),
+//                 the radio is in CW (one click puts it there), your call is
+//                 set. Red while the radio is on the air.
+//   How to use    numbered steps, open until your call is set, then folded.
+//   Send          two clearly separate stations: THEIR station (the one you
+//                 work: call, name, the RST you give, a contest serial; a
+//                 callsign clicked anywhere fills their call) and MY station
+//                 (yours, set once: call, name, QTH). F1-F8 macros, each
+//                 showing what it will send right now, edited in place.
+//                 Type and Enter (typed ahead while one goes out), speed
+//                 (PgUp/PgDn), a repeated CQ that stops when someone answers,
+//                 Esc stops. Everything is the radio server's to allow
+//                 (cw_keyer.py): what it says (refused and why, sending,
+//                 done, stopped) is shown as is.
+//   Decoding      every signal in the receive audio, each a card: frequency,
+//                 speed, SNR, CQ, the callsigns heard (click: their call;
+//                 double click: the call card), the text as it comes.
+//                 Zero-beat tunes the focus radio onto it in CW. Filters: CQ
+//                 only; a minimum SNR.
 //   On the band   where CW is keyed across the radio's scope (keyed now, or
-//                 lately), strongest first; Tune puts the focus radio on it
-//                 in CW.
-//   Decoding      every signal in the receive audio, each its own line:
-//                 frequency, speed, SNR, CQ, the callsigns heard (a click
-//                 opens the call card), and the text as it comes. Zero-beat
-//                 tunes the focus radio onto it in CW (it lands on the CW
-//                 pitch). Filters: CQ only; a minimum SNR.
+//                 lately), strongest first; Tune puts the focus radio on it.
 //   Log           what each finished signal said, newest first.
-//   Send          type and Enter (typed ahead while one goes out), F1-F8
-//                 macros with {MYCALL} {CALL} {RST} {NAME} {NR} {MYNAME}
-//                 {MYQTH} (NR counts up after each use), speed (PgUp/PgDn),
-//                 a repeated CQ that stops when someone answers, Esc stops.
-//                 A callsign clicked anywhere becomes {CALL}. Everything is
-//                 the radio server's to allow (cw_keyer.py): what it says
-//                 (refused and why, sending, done, stopped) is shown as is.
 //
 // Every tune goes through api.tune (the station's tuneFocus: the lock, the
 // focus radio, Winlink armed are its to refuse); nothing here keys the
-// radio. Text from the air goes through esc(). Uses common.js (esc, toast,
-// bandOf, fmtFreq if the page has it).
+// radio. Text from the air goes through esc() or textContent. Uses common.js
+// (esc, toast, bandOf, fmtFreq).
 
 (() => {
-  let body = null, snap = {}, api = null, rx = null, txEl = null;
+  let body = null, snap = {}, api = null, rx = null, txEl = null, headEl = null, guideEl = null;
   const DEFAULT_MACROS = [
     ["CQ", "CQ CQ DE {MYCALL} {MYCALL} K"],
-    ["Exch", "{CALL} DE {MYCALL} TNX FER CALL UR RST {RST} {RST} <BT> NAME {MYNAME} QTH {MYQTH} <BT> HW? {CALL} DE {MYCALL} <KN>"],
+    ["Answer", "{CALL} DE {MYCALL} TNX FER CALL UR RST {RST} {RST} <BT> NAME {MYNAME} QTH {MYQTH} <BT> HW? {CALL} DE {MYCALL} <KN>"],
     ["TU 73", "{CALL} TNX QSO 73 DE {MYCALL} <SK>"],
     ["My call", "{MYCALL}"],
-    ["His call", "{CALL}"],
+    ["Their call", "{CALL}"],
     ["AGN?", "AGN?"],
     ["Contest", "{CALL} 5NN {NR}"],
     ["QRZ?", "QRZ? DE {MYCALL}"],
   ];
+  // What each field is, in words: the macro editor and the previews say these.
+  const FIELDS = {
+    CALL: "their call", NAME: "their name", RST: "the RST you give", NR: "your contest serial",
+    MYCALL: "your call", MYNAME: "your name", MYQTH: "your QTH",
+  };
   const tx = { wpm: 22, mycall: "", myname: "", myqth: "", call: "", rst: "599", name: "", nr: 1,
     macros: DEFAULT_MACROS, repeat: 3, gap: 8 };
   try { Object.assign(tx, JSON.parse(localStorage.getItem("cw.tx") || "{}")); } catch { /* defaults */ }
+  // Labels from before 2026-11-29 that read ambiguously: renamed where untouched.
+  const OLD_LABELS = { "His call": "Their call", "Exch": "Answer" };
+  tx.macros = (Array.isArray(tx.macros) && tx.macros.length === 8 ? tx.macros : DEFAULT_MACROS).map((m, i) =>
+    (OLD_LABELS[m[0]] && DEFAULT_MACROS[i][1] === m[1] ? [OLD_LABELS[m[0]], m[1]] : m));
   const keepTx = () => { try { localStorage.setItem("cw.tx", JSON.stringify(tx)); } catch { /* private mode */ } };
-  const view = { cqOnly: false, minSnr: 0, showLog: false };
+  const view = { cqOnly: false, minSnr: 0, showLog: false, guide: null };
   try { Object.assign(view, JSON.parse(localStorage.getItem("cw.view") || "{}")); } catch { /* defaults */ }
   const keep = () => { try { localStorage.setItem("cw.view", JSON.stringify(view)); } catch { /* private mode */ } };
+  let editing = false;
 
   const khz = (f) => (Number.isFinite(f) ? (f / 1000).toFixed(2) : "?");
   const ago = (s) => (s < 60 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
   const when = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const mhz = (f) => (typeof fmtFreq === "function" ? fmtFreq(f) : (f / 1e6).toFixed(6));
+  const pct = (v, top) => Math.max(4, Math.min(100, Math.round((100 * (Number(v) || 0)) / top)));
 
-  function tune(f) {
+  function tune(f, said) {
     const b = typeof bandOf === "function" ? bandOf(f) : null;
     if (!b) { toast(`${khz(f)} kHz is not in a ham band here`, "warn"); return; }
     if (!api.canTune()) { toast("This page can't tune; use the station page.", "warn"); return; }
     Promise.resolve(api.tune({ band: b.label || `${b.n}m`, freq: f, mode: "CW", radio: snap.radio_id || undefined }))
-      .then((r) => { if (r && r.ok === false && r.why && r.why !== "locked") toast(`CW: not tuned (${r.why})`, "warn"); });
+      .then((r) => {
+        if (r && r.ok === false && r.why && r.why !== "locked") toast(`CW: not tuned (${r.why})`, "warn");
+        else if (said) toast(said);
+      });
   }
 
   function calls(list) {
-    return (list || []).map((c) => `<button type="button" class="cw-call" data-call="${esc(c)}">${esc(c)}</button>`).join(" ");
+    return (list || []).map((c) => `<button type="button" class="cw-call${c === tx.call ? " on" : ""}" data-call="${esc(c)}"
+      title="Click: work this station (fills their call). Double-click: the call card.">${esc(c)}</button>`).join("");
   }
 
+  // ---- why sending would be refused, before the radio is even asked
+
+  function serverWhy() {
+    const rc = snap.radio_cw || {};
+    if (!("wired" in rc)) return "The radio's server doesn't offer CW sending: it's older than this tab, or still connecting. Run ranch-radio update while the radio is idle.";
+    if (!rc.wired) return "Sending CW isn't wired for this radio.";
+    return null;
+  }
+
+  // ---- the status card
+
   function head() {
-    const s = snap;
-    const scope = !s.scope ? "" : s.scope_error ? ` · scope: ${esc(s.scope_error)}` : " · scope: watching";
-    const stat = s.error ? `<div class="cw-warn">${esc(s.error)}</div>`
-      : s.listening ? `<div class="stat">Listening to ${esc(s.radio || "the radio")}${scope}. Open the filter wide (1.2 kHz or more, or USB) to see more than one signal.</div>`
-        : `<div class="stat">Not listening yet.</div>`;
-    return `${stat}<div class="cw-bar">
-      <label><input type="checkbox" class="cw-cq" ${view.cqOnly ? "checked" : ""}> CQ only</label>
-      <label>SNR at least <select class="cw-snr">${[0, 6, 10, 15, 20].map((v) =>
-        `<option value="${v}" ${v === view.minSnr ? "selected" : ""}>${v} dB</option>`).join("")}</select></label>
-      <button type="button" class="chip chip-mini cw-clear" title="Start every decoder over">Clear</button>
-      <button type="button" class="chip chip-mini cw-logbtn">${view.showLog ? "Hide" : "Show"} log (${(s.log || []).length})</button>
+    const s = snap, d = s.dial || {}, rc = s.radio_cw || {};
+    const onAir = !!d.tx || (!!s.tx && s.tx.state === "sending");
+    const cwMode = d.mode === "CW" || d.mode === "CW-R";
+    const listen = s.error ? `<span class="pill pill-bad"><i></i>${esc(s.error)}</span>`
+      : s.listening ? `<span class="pill pill-ok"><i></i>Listening</span>`
+        : `<span class="pill pill-wait"><i></i>Not listening yet</span>`;
+    const scope = !s.scope ? "" : s.scope_error ? `<span class="pill pill-ghost">Scope: ${esc(s.scope_error)}</span>`
+      : `<span class="pill pill-ghost">Scope: watching</span>`;
+    const sw = serverWhy();
+    const cls = String(rc.license_class || "general").replace(/^./, (c) => c.toUpperCase());
+    const checks = [
+      [!sw, sw ? ("wired" in rc ? "This radio can't send CW" : "Radio server needs an update") : `Keyer ready · ${esc(cls)} privileges`,
+        sw || "The radio checks your privileges at the band edges before it keys."],
+      [cwMode, cwMode ? `In ${esc(d.mode)}` : d.mode ? `In ${esc(d.mode)}: sending needs CW` : "Mode unknown",
+        cwMode ? "" : "The radio only sends CW in CW mode."],
+      [!!tx.mycall, tx.mycall ? `You are ${esc(tx.mycall)}` : "Set your call below", "Your call goes into every macro."],
+    ];
+    const fix = !cwMode && Number.isFinite(d.freq) && d.freq > 0
+      ? `<button type="button" class="chip chip-mini cw-tocw" title="Keep the frequency, switch the mode to CW">Switch to CW</button>` : "";
+    return `<div class="panel cw-headcard${onAir ? " onair" : ""}">
+      <div class="cw-head-top">
+        <div class="cw-dial">
+          <span class="label">${esc(s.radio || "Radio")}</span>
+          <span class="cw-dial-f">${Number.isFinite(d.freq) && d.freq > 0 ? mhz(d.freq) : "–.–––.–––"}</span>
+          ${d.mode ? `<span class="badge">${esc(d.mode)}</span>` : ""}
+          ${onAir ? `<span class="badge badge-tx">ON THE AIR</span>` : ""}
+        </div>
+        <div class="cw-pills">${listen}${scope}</div>
+      </div>
+      <div class="cw-ready"><span class="label">Ready to send</span>
+        ${checks.map(([ok, txt, tip]) => `<span class="cw-check ${ok ? "ok" : "no"}" title="${esc(tip)}">${ok ? "✓" : "!"} ${txt}</span>`).join("")}
+        ${fix}
+      </div>
     </div>`;
   }
 
+  function renderHead() {
+    if (!headEl) return;
+    headEl.innerHTML = head();
+    const b = headEl.querySelector(".cw-tocw");
+    if (b) b.onclick = () => tune(Number(snap.dial.freq), "CW: switching the radio to CW");
+  }
+
+  // ---- the guide
+
+  function buildGuide() {
+    const open = view.guide == null ? !tx.mycall : view.guide;
+    guideEl.innerHTML = `<details class="panel cw-guide" ${open ? "open" : ""}>
+      <summary><span class="label">How to use the CW tab</span></summary>
+      <ol>
+        <li><b>Set My station once</b> (your call, name and QTH, below). The macros fill them in for you.</li>
+        <li><b>Open the receive filter wide</b>: USB, or CW at 1.2 kHz or more. The decoder reads every signal in the passband at once.</li>
+        <li><b>Find someone.</b> <i>On the band</i> lists CW keyed across the scope; <b>Tune</b> goes there. Each signal you can hear gets a card under <i>Decoding</i>.</li>
+        <li><b>Pick a station.</b> Click its callsign: it becomes <b>Their call</b>. Double-click for the call card. <b>Zero-beat</b> puts the signal right on your CW pitch.</li>
+        <li><b>Send.</b> The radio must be in CW, inside your privileges. <kbd>F1</kbd> calls CQ, <kbd>F2</kbd> answers with your report, name and QTH, <kbd>F3</kbd> signs off. Or type a line and press <kbd>Enter</kbd>. Each key shows exactly what it will send.</li>
+        <li><b>Stop at once</b> with <kbd>Esc</kbd> or <b>Stop</b>. <kbd>PgUp</kbd>/<kbd>PgDn</kbd> change speed by 2 WPM.</li>
+      </ol>
+      <p class="cw-hint">Prosigns go in angle brackets: &lt;AR&gt; end of message, &lt;KN&gt; over to you only, &lt;BT&gt; pause, &lt;SK&gt; end of contact.</p>
+    </details>`;
+    const d = guideEl.querySelector("details");
+    d.ontoggle = () => { view.guide = d.open; keep(); };
+  }
+
+  // ---- receive
+
   function band() {
-    const a = (snap.activity || []).slice(0, 20);
     if (!snap.scope) return "";
-    if (!a.length) return `<div class="cw-sec"><b>On the band</b> <span class="stat">nothing keyed on the scope's span yet</span></div>`;
-    const rows = a.map((e) => `<div class="cw-act ${e.keyed ? "cw-on" : "cw-fade"}">
+    const a = (snap.activity || []).slice(0, 20);
+    const rows = !a.length ? `<div class="cw-empty">Nothing keyed across the scope's span yet.</div>`
+      : a.map((e) => `<div class="cw-act ${e.keyed ? "cw-on" : "cw-fade"}">
+        <span class="cw-dot" title="${e.keyed ? "keyed now" : "quiet now"}"></span>
         <span class="cw-f">${khz(e.hz)}</span>
-        <span class="cw-meta">${Number(e.db)} over the floor · ${e.keyed ? "keyed now" : `last keyed ${ago(e.last_s)} ago`} · busy ${Math.round(e.busy_s)} s of the last minute</span>
+        <span class="cw-bar-db" title="${Number(e.db)} dB over the floor"><i style="width:${pct(e.db, 40)}%"></i></span>
+        <span class="cw-meta">${e.keyed ? "keyed now" : `${ago(e.last_s)} ago`} · busy ${Math.round(e.busy_s)} s/min</span>
         <button type="button" class="chip chip-mini cw-tune" data-f="${Number(e.hz)}">Tune</button></div>`).join("");
-    return `<div class="cw-sec"><b>On the band</b>${rows}</div>`;
+    return `<div class="panel cw-sec cw-bandcard"><div class="cw-sec-head"><h3>On the band</h3>
+      <span class="cw-sub">CW on the scope, strongest first</span></div>${rows}</div>`;
   }
 
   function channels() {
-    let ch = snap.channels || [];
-    ch = ch.filter((c) => (!view.cqOnly || c.cq) && (c.snr_db == null || c.snr_db >= view.minSnr));
-    if (!ch.length) return `<div class="cw-sec"><b>Decoding</b> <span class="stat">${(snap.channels || []).length ? "nothing matches the filter" : "no CW in the passband yet"}</span></div>`;
-    const rows = ch.map((c) => `<div class="cw-ch" data-id="${Number(c.id)}">
+    const all = snap.channels || [];
+    const ch = all.filter((c) => (!view.cqOnly || c.cq) && (c.snr_db == null || c.snr_db >= view.minSnr));
+    const rows = !ch.length ? `<div class="cw-empty">${all.length ? "Nothing matches the filter."
+      : "No CW in the passband yet. Tune to a signal, or open the filter wider."}</div>`
+      : ch.map((c) => `<div class="cw-ch${c.cq ? " cq" : ""}" data-id="${Number(c.id)}">
         <div class="cw-ch-head">
           <span class="cw-f">${c.rf ? khz(c.rf) : `${Math.round(c.hz)} Hz`}</span>
-          <span class="cw-meta">${c.wpm ? `${Number(c.wpm)} WPM` : "measuring speed"} · ${Number(c.snr_db)} dB${c.cq ? ` · <b class="cw-cqtag">CQ</b>` : ""}${c.de ? ` · de ${esc(c.de)}` : ""}</span>
-          ${calls(c.calls)}
-          ${c.rf ? `<button type="button" class="chip chip-mini cw-tune" data-f="${Number(c.rf)}" title="Tune onto it in CW: zero-beat">Zero-beat</button>` : ""}
+          ${c.cq ? `<b class="cw-cqtag">CQ</b>` : ""}
+          <span class="cw-meta">${c.wpm ? `${Number(c.wpm)} WPM` : "measuring speed"}${c.de ? ` · de ${esc(c.de)}` : ""}</span>
+          <span class="cw-bar-db" title="${Number(c.snr_db)} dB SNR"><i style="width:${pct(c.snr_db, 30)}%"></i></span>
+          <span class="cw-meta">${Number(c.snr_db)} dB</span>
+          <span class="cw-calls">${calls(c.calls)}</span>
+          ${c.rf ? `<button type="button" class="chip chip-mini cw-tune" data-f="${Number(c.rf)}" title="Tune onto it in CW, right on your pitch">Zero-beat</button>` : ""}
         </div>
         <div class="cw-text">${esc(c.text || "")}</div></div>`).join("");
-    return `<div class="cw-sec"><b>Decoding</b>${rows}</div>`;
+    return `<div class="panel cw-sec cw-deccard"><div class="cw-sec-head"><h3>Decoding</h3>
+      <span class="cw-sub">every signal in the receive audio</span>
+      <span class="cw-tools">
+        <label><input type="checkbox" class="cw-cq" ${view.cqOnly ? "checked" : ""}> CQ only</label>
+        <label>SNR ≥ <select class="cw-snr">${[0, 6, 10, 15, 20].map((v) =>
+          `<option value="${v}" ${v === view.minSnr ? "selected" : ""}>${v} dB</option>`).join("")}</select></label>
+        <button type="button" class="chip chip-mini cw-clear" title="Start every decoder over">Clear</button>
+        <button type="button" class="chip chip-mini cw-logbtn">${view.showLog ? "Hide" : "Show"} log (${(snap.log || []).length})</button>
+      </span></div>${rows}</div>`;
   }
 
   function logList() {
     if (!view.showLog) return "";
     const l = snap.log || [];
-    if (!l.length) return `<div class="cw-sec"><b>Log</b> <span class="stat">nothing finished yet</span> </div>`;
-    return `<div class="cw-sec"><b>Log</b> <button type="button" class="chip chip-mini cw-logclear">Clear log</button>${l.map((e) =>
+    const rows = !l.length ? `<div class="cw-empty">Nothing finished yet.</div>` : l.map((e) =>
       `<div class="cw-log"><span class="cw-meta">${when(e.at)}–${when(e.end)} · ${e.rf ? `${khz(e.rf)} kHz` : "?"}${e.wpm ? ` · ${Number(e.wpm)} WPM` : ""}${e.cq ? " · CQ" : ""} · ${esc(e.why)}</span>
-        ${calls(e.calls)}<div class="cw-text">${esc(e.text)}</div></div>`).join("")}</div>`;
+        <span class="cw-calls">${calls(e.calls)}</span><div class="cw-text">${esc(e.text)}</div></div>`).join("");
+    return `<div class="panel cw-sec"><div class="cw-sec-head"><h3>Log</h3>
+      <span class="cw-sub">what each finished signal said, newest first</span>
+      <span class="cw-tools">${l.length ? `<button type="button" class="chip chip-mini cw-logclear">Clear log</button>` : ""}</span></div>${rows}</div>`;
   }
 
   function render() {
+    renderHead();
     if (!rx) return;
-    rx.innerHTML = `${head()}${band()}${channels()}${logList()}`;
+    rx.innerHTML = `<div class="cw-rxgrid">${channels()}${band()}</div>${logList()}`;
     const q = (s) => rx.querySelector(s);
     q(".cw-cq").onchange = (e) => { view.cqOnly = e.target.checked; keep(); render(); };
     q(".cw-snr").onchange = (e) => { view.minSnr = Number(e.target.value) || 0; keep(); render(); };
@@ -121,35 +225,44 @@
     const lc = q(".cw-logclear");
     if (lc) lc.onclick = () => api.send("log_clear");
     rx.querySelectorAll(".cw-tune").forEach((b) => { b.onclick = () => tune(Number(b.dataset.f)); });
-    txStatus();
     rx.querySelectorAll(".cw-call").forEach((b) => {
-      // A click makes it {CALL}; a double click opens its call card.
       b.onclick = (e) => { e.stopPropagation(); setCall(b.dataset.call); };
       b.ondblclick = (e) => {
         e.stopPropagation();
         if (window.callcard) window.callcard.open(b.dataset.call, b, { mode: "CW" });
       };
     });
+    txStatus();
   }
 
   // ---- send
 
-  function fill(t) {
-    const vals = { MYCALL: tx.mycall, CALL: tx.call, RST: tx.rst, NAME: tx.name, NR: String(tx.nr).padStart(3, "0"),
+  function vals() {
+    return { MYCALL: tx.mycall, CALL: tx.call, RST: tx.rst, NAME: tx.name, NR: String(tx.nr).padStart(3, "0"),
       MYNAME: tx.myname, MYQTH: tx.myqth };
-    const missing = [];
+  }
+
+  function fill(t) {
+    const v = vals(), missing = [];
     const out = String(t).replace(/\{([A-Z]+)\}/g, (m, k) => {
-      if (!(k in vals)) return m;
-      if (!vals[k]) missing.push(k);
-      return vals[k] || "";
+      if (!(k in v)) return m;
+      if (!v[k]) missing.push(k);
+      return v[k] || "";
     });
     return { text: out.replace(/\s+/g, " ").trim(), missing, usedNr: /\{NR\}/.test(t) };
   }
 
+  // What a macro sends right now, with a gap named where a field is empty.
+  function preview(t) {
+    const v = vals();
+    return String(t).replace(/\{([A-Z]+)\}/g, (m, k) => (k in v ? v[k] || `‹${FIELDS[k]}›` : m)).replace(/\s+/g, " ").trim();
+  }
+
   function sendText(t, opts = {}) {
-    if (snap.radio_cw && snap.radio_cw.wired === false) { toast("Sending CW isn't wired for this radio.", "warn"); return; }
+    const sw = serverWhy();
+    if (sw) { toast(`CW: ${sw}`, "warn"); return; }
     const f = fill(t);
-    if (f.missing.length) { toast(`CW: fill in ${f.missing.map((k) => `{${k}}`).join(", ")} first`, "warn"); return; }
+    if (f.missing.length) { toast(`CW: fill in ${f.missing.map((k) => `{${k}} (${FIELDS[k]})`).join(", ")} first`, "warn"); return; }
     if (!f.text) return;
     const extra = { text: f.text, wpm: tx.wpm };
     if (opts.repeat) { extra.repeat = tx.repeat; extra.gap = tx.gap; }
@@ -159,32 +272,59 @@
 
   function setCall(c) {
     tx.call = String(c || "").toUpperCase();
-    keepTx(); syncFields();
-    toast(`CW: {CALL} is ${tx.call}`);
+    keepTx(); syncFields(); render();
+    toast(`CW: working ${tx.call}`);
   }
 
-  function field(k, label, size) {
-    return `<label>${label} <input class="cw-in" data-k="${k}" size="${size}" spellcheck="false" autocomplete="off"></label>`;
+  function field(k, label, size, hint, cls = "") {
+    return `<label class="cw-field ${cls}"><span>${label}</span>
+      <input class="cw-in" data-k="${k}" size="${size}" spellcheck="false" autocomplete="off" title="${esc(hint)}" placeholder="${esc(hint)}"></label>`;
+  }
+
+  function macrosHtml() {
+    if (editing) {
+      return `<div class="cw-medit">${tx.macros.map((m, i) => `<div class="cw-mrow"><kbd>F${i + 1}</kbd>
+          <input class="cw-mlabel" data-i="${i}" maxlength="12" value="${esc(m[0])}" spellcheck="false">
+          <input class="cw-mtext" data-i="${i}" maxlength="200" value="${esc(m[1])}" spellcheck="false"></div>`).join("")}
+        <p class="cw-hint">Fields: ${Object.entries(FIELDS).map(([k, v]) => `<code>{${k}}</code> ${v}`).join(" · ")}.
+          Prosigns: <code>&lt;AR&gt;</code> <code>&lt;SK&gt;</code> <code>&lt;KN&gt;</code> <code>&lt;BT&gt;</code>.</p>
+        <div class="cw-mbtns"><button type="button" class="chip on cw-msave">Save</button>
+          <button type="button" class="chip cw-mcancel">Cancel</button>
+          <button type="button" class="chip cw-mreset">Restore defaults</button></div></div>`;
+    }
+    return `<div class="cw-macros">${tx.macros.map((m, i) =>
+      `<button type="button" class="cw-macro" data-i="${i}"><kbd>F${i + 1}</kbd><b>${esc(m[0])}</b><span class="cw-prev"></span></button>`).join("")}</div>`;
   }
 
   function buildTx() {
-    txEl.innerHTML = `<div class="cw-sec cw-send"><b>Send</b>
-      <div class="cw-bar">
-        <label>Speed <button type="button" class="chip chip-mini cw-slow" title="PgDn">−</button>
-          <input class="cw-in cw-wpm" data-k="wpm" size="3"> WPM
-          <button type="button" class="chip chip-mini cw-fast" title="PgUp">+</button></label>
-        ${field("call", "Call", 9)}${field("rst", "RST", 4)}${field("name", "Name", 8)}${field("nr", "Nr", 4)}
+    txEl.innerHTML = `<div class="panel cw-send">
+      <div class="cw-sec-head"><h3>Send</h3><span class="cw-sub">through the radio's own keyer</span>
+        <span class="cw-tools"><button type="button" class="chip chip-mini cw-edit${editing ? " on" : ""}">${editing ? "Editing macros" : "Edit macros"}</button></span></div>
+      <div class="cw-stations">
+        <fieldset class="cw-them"><legend><span class="cw-legend">Their station</span>
+          <span class="cw-sub">the one you're working · click any callsign to fill it</span></legend>
+          <div class="cw-fields">${field("call", "Their call", 9, "N9ABC", "big")}${field("name", "Their name", 9, "first name")}
+          ${field("rst", "RST you give", 4, "599")}${field("nr", "Contest serial", 4, "001")}</div>
+        </fieldset>
+        <details class="cw-me" ${tx.mycall ? "" : "open"}><summary><span class="cw-legend">My station</span>
+          <span class="cw-mysum"></span></summary>
+          <div class="cw-fields">${field("mycall", "Your call", 9, "your callsign", "big")}${field("myname", "Your name", 9, "first name")}
+          ${field("myqth", "Your QTH", 12, "town or state")}</div>
+        </details>
+      </div>
+      ${macrosHtml()}
+      <div class="cw-sendrow">
+        <div class="cw-speed"><button type="button" class="chip chip-mini cw-slow" title="PgDn">−</button>
+          <input class="cw-in cw-wpm" data-k="wpm" size="2" title="Speed, WPM (6–48)"><span>WPM</span>
+          <button type="button" class="chip chip-mini cw-fast" title="PgUp">+</button></div>
+        <input class="cw-line" placeholder="Type a message, Enter sends (Esc stops)" spellcheck="false" autocomplete="off">
+        <button type="button" class="chip cw-go">Send</button>
         <button type="button" class="chip cw-stop" title="Esc">Stop</button>
       </div>
-      <div class="cw-bar">${field("mycall", "My call", 9)}${field("myname", "My name", 8)}${field("myqth", "My QTH", 10)}
-        <label><input type="checkbox" class="cw-rep"> Repeat CQ</label>
-        <label>× <input class="cw-in" data-k="repeat" size="2"></label>
-        <label>every <input class="cw-in" data-k="gap" size="2"> s</label>
-      </div>
-      <div class="cw-macros">${tx.macros.map((m, i) =>
-        `<button type="button" class="chip cw-macro" data-i="${i}" title="${esc(m[1])}">F${i + 1} ${esc(m[0])}</button>`).join("")}
-        <button type="button" class="chip chip-mini cw-edit" title="Edit the macros">Edit</button></div>
-      <input class="cw-line" placeholder="Type, Enter sends (Esc stops)" spellcheck="false" autocomplete="off">
+      <div class="cw-repeat"><label><input type="checkbox" class="cw-rep"> Repeat F1 CQ</label>
+        <label>up to <input class="cw-in" data-k="repeat" size="2"> times</label>
+        <label>listening <input class="cw-in" data-k="gap" size="2"> s between</label>
+        <span class="cw-sub">stops by itself when someone answers near your frequency</span></div>
       <div class="cw-txstat stat"></div></div>`;
     const q = (sel) => txEl.querySelector(sel);
     txEl.querySelectorAll(".cw-in").forEach((el) => {
@@ -196,6 +336,7 @@
           if (Number.isFinite(n)) tx[k] = Math.max(lim[0], Math.min(lim[1], n));
         } else tx[k] = ["call", "mycall"].includes(k) ? el.value.trim().toUpperCase() : el.value.trim();
         keepTx(); syncFields();
+        if (k === "mycall" || k === "call") render();
       };
     });
     const speed = (d) => { tx.wpm = Math.max(6, Math.min(48, tx.wpm + d)); keepTx(); syncFields(); };
@@ -208,11 +349,21 @@
         sendText(tx.macros[i][1], { repeat: i === 0 && q(".cw-rep").checked });
       };
     });
-    q(".cw-edit").onclick = editMacros;
+    q(".cw-edit").onclick = () => { editing = !editing; buildTx(); };
+    if (editing) {
+      q(".cw-msave").onclick = () => {
+        tx.macros = tx.macros.map((m, i) => [
+          (q(`.cw-mlabel[data-i="${i}"]`).value.trim() || m[0]).slice(0, 12),
+          q(`.cw-mtext[data-i="${i}"]`).value.trim().slice(0, 200)]);
+        editing = false; keepTx(); buildTx();
+      };
+      q(".cw-mcancel").onclick = () => { editing = false; buildTx(); };
+      q(".cw-mreset").onclick = () => { tx.macros = DEFAULT_MACROS.map((m) => m.slice()); editing = false; keepTx(); buildTx(); };
+    }
     const line = q(".cw-line");
-    line.onkeydown = (e) => {
-      if (e.key === "Enter" && line.value.trim()) { e.preventDefault(); sendText(line.value); line.value = ""; }
-    };
+    const go = () => { if (line.value.trim()) { sendText(line.value); line.value = ""; } };
+    line.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
+    q(".cw-go").onclick = go;
     // Keys anywhere in the panel: F1-F8 macros, Esc stops, PgUp/PgDn speed.
     body.onkeydown = (e) => {
       const m = /^F([1-8])$/.exec(e.key);
@@ -222,18 +373,7 @@
       else if (e.key === "PageDown") { e.preventDefault(); speed(-2); }
     };
     syncFields();
-  }
-
-  function editMacros() {
-    const lines = tx.macros.map((m, i) => `F${i + 1} ${m[0]} = ${m[1]}`).join("\n");
-    const v = window.prompt("One per line: F<n> <label> = <text>.  Fields: {MYCALL} {CALL} {RST} {NAME} {NR} {MYNAME} {MYQTH}; prosigns <AR> <SK> <KN> <BT>.", lines);
-    if (v == null) return;
-    const out = DEFAULT_MACROS.map((m) => m.slice());
-    for (const row of v.split("\n")) {
-      const r = /^F([1-8])\s+(.+?)\s*=\s*(.*)$/.exec(row.trim());
-      if (r) out[Number(r[1]) - 1] = [r[2].slice(0, 12), r[3].slice(0, 200)];
-    }
-    tx.macros = out; keepTx(); buildTx();
+    txStatus();
   }
 
   function syncFields() {
@@ -241,15 +381,27 @@
     txEl.querySelectorAll(".cw-in").forEach((el) => {
       if (document.activeElement !== el) el.value = tx[el.dataset.k] ?? "";
     });
+    txEl.querySelectorAll(".cw-macro").forEach((b) => {
+      const t = tx.macros[Number(b.dataset.i)][1];
+      const p = preview(t);
+      b.querySelector(".cw-prev").textContent = p;
+      b.title = `Sends: ${p}`;
+      b.classList.toggle("gap", fill(t).missing.length > 0);
+    });
+    const sum = txEl.querySelector(".cw-mysum");
+    if (sum) {
+      sum.textContent = tx.mycall ? [tx.mycall, tx.myname, tx.myqth].filter(Boolean).join(" · ") : "not set yet: the macros need your call";
+      sum.classList.toggle("cw-warn", !tx.mycall);
+    }
   }
 
   function txStatus() {
     if (!txEl) return;
-    const el = txEl.querySelector(".cw-txstat");
+    const el = txEl.querySelector(".cw-txstat"), card = txEl.querySelector(".cw-send");
     if (!el) return;
     const t = snap.tx, q = snap.queue || [], r = snap.repeat;
-    const wired = !(snap.radio_cw && snap.radio_cw.wired === false);
-    let line = !wired ? "Sending CW isn't wired for this radio." : "";
+    const sw = serverWhy();
+    let line = "";
     if (t && t.state === "sending") line = `Sending at ${Number(t.wpm)} WPM (${Number(t.secs)} s): ${t.text}`;
     else if (t && t.state === "asked") line = `Asking the radio: ${t.text}`;
     else if (t && t.state === "refused") line = `Not sent: ${t.why}`;
@@ -258,9 +410,12 @@
     else if (t && t.state === "unknown") line = String(t.why || "");
     if (q.length) line += ` · waiting: ${q.join(" | ")}`;
     if (r) line += ` · repeating ${r.left} more, ${r.gap} s apart, until answered`;
-    if (!wired) line = "Sending CW isn't wired for this radio.";       // whatever was said before
+    if (sw) line = sw;                              // whatever was said before
     el.textContent = line;                         // text from the radio: never HTML
-    el.classList.toggle("cw-warn", !!t && (t.state === "refused" || t.state === "stopped"));
+    el.classList.toggle("cw-warn", !!sw || (!!t && (t.state === "refused" || t.state === "stopped")));
+    card.classList.toggle("onair", !!t && t.state === "sending");
+    card.classList.toggle("asking", !!t && t.state === "asked");
+    renderHead();
   }
 
   // Text arrives in pieces; only the lines that changed are redrawn, so a
@@ -281,7 +436,7 @@
   function event(m) {
     if (m.event === "status") { snap.error = m.error; snap.listening = m.listening; snap.scope_error = m.scope_error; }
     else if (m.event === "text") { text(m); return; }
-    else if (m.event === "list") { snap.channels = m.channels; snap.activity = m.activity; }
+    else if (m.event === "list") { snap.channels = m.channels; snap.activity = m.activity; if (m.dial) snap.dial = m.dial; }
     else if (m.event === "logged") snap.log = [m.entry].concat(snap.log || []).slice(0, 100);
     else if (m.event === "log") snap.log = m.log || [];
     else if (m.event === "tx") { snap.tx = m.tx; snap.queue = m.queue; snap.repeat = m.repeat; txStatus(); return; }
@@ -292,13 +447,15 @@
   addons.register("cw", {
     mount(b, a) {
       body = b; api = a;
-      body.innerHTML = `<div class="cw"><div class="cw-txhost"></div><div class="cw-rxhost"></div></div>`;
+      body.innerHTML = `<div class="cw"><div class="cw-headhost"></div><div class="cw-guidehost"></div>
+        <div class="cw-txhost"></div><div class="cw-rxhost"></div></div>`;
+      headEl = body.querySelector(".cw-headhost"); guideEl = body.querySelector(".cw-guidehost");
       txEl = body.querySelector(".cw-txhost"); rx = body.querySelector(".cw-rxhost");
-      buildTx(); render();
+      buildGuide(); buildTx(); render();
     },
     hello(s) { snap = s || {}; render(); },
     event,
-    off() { snap = {}; render(); txStatus(); },
+    off() { snap = {}; render(); },
     data() { return snap; },
     tab() {
       const n = (snap.channels || []).length, cq = (snap.channels || []).filter((c) => c.cq).length;
