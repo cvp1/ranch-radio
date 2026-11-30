@@ -35,9 +35,12 @@ simulated station on your own machine.
   onto the air.
 - **One page for the station.** Every radio, Winlink, Mesh, the packet hub
   and the add-ons behind one address, on a Mac or on Linux, with a rig bar
-  and STOP TX for every HF radio on every view (below). A station of one
-  radio opens on that radio. On Linux a shared rigctl port follows the radio
-  connected longest, as well as each radio's own.
+  and STOP TX for every HF radio on every view, a bell that counts what
+  needs you, and an **Operate** view for each mode you work (FT8, CW, Phone,
+  Images) that puts the radio beside what that mode needs, on a desk
+  monitor or a laptop (below). A station of one radio opens on that radio.
+  On Linux a shared rigctl port follows the radio connected longest, as
+  well as each radio's own.
 - **Updates that don't interrupt you.** A radio that is transmitting, in a
   Winlink session or driven by JTDX or WSJT-X is left alone until it's free.
 - **Modules** you switch on per machine, from a **Modules** tab on the page or
@@ -80,6 +83,11 @@ or larger.
   switch them on; on, something new raises a desktop notification while the
   page is not in front, in the page's own words (a count, a radio's name),
   never text from the air. Key **a** opens the panel.
+- **A radio that isn't answering says so.** When a radio's server is up but
+  the radio itself is silent (switched off, its cable out), its card reads
+  **no answer** and gives its last dial as that, not as where it is now. The
+  rig bar says the same, the bell counts it, and the on-air row says that
+  radio's state is not known instead of calling it on or off the air.
 - **Now** lists up to five fresh stations JTDX decoded that you need (a new
   DXCC, band, mode or grid). A click answers one through JTDX, exactly as a
   click on its Roster row does. Beside it, **Log** shows QSOs, DXCC and
@@ -112,6 +120,8 @@ screen (a 1366 x 768 laptop) there is no room for that, so the radio has one
 pane beside it at full height and the pane's head has a tab for each: **Roster**
 and **Map** in FT8, **CW** and **QSO** in CW, **QSO** and **Map** in Phone. The
 choice is remembered for each mode.
+
+![Operate on a 1366 x 700 laptop screen, in CW: the rig bar on one row, the focus radio's page on the left and the CW panel at full height beside it, with CW and QSO tabs in the panel's head](docs/images/operate-laptop.png)
 
 **The band strip** is one row over FT8's panes, and only there: it counts FT8
 decodes, so it has nothing to say beside CW, Phone or Images, or on the Shack.
@@ -930,7 +940,10 @@ come back. The station runs it from the host file's `logsync` block:
   band or in this mode, new grid (or a grid new on this band or in this
   mode), not yet confirmed, new call — with the
   entity, a LoTW marker, distance and bearing; stations calling you sit at
-  the top. Filters: CQ only, needs only; an optional alert (sound and a
+  the top. The table fits the room it has: as it narrows, the message as
+  sent and its age are left out first, then the entity, grid and DF, and
+  in a narrow pane or on a phone it is Call, To, Distance, dB and Need, with
+  the bearing giving way last. Filters: CQ only, needs only; an optional alert (sound and a
   browser notification) at a chosen need level. **Click a row to answer that
   station**: JTDX gets a Reply, exactly as if you had double-clicked the line
   in JTDX. Ranch Radio never enables transmit: whether JTDX starts calling is
