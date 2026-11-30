@@ -67,8 +67,9 @@ body.station { overflow: hidden; height: 100vh; display: flex; flex-direction: c
 .st-main.lay > .st-view { position: relative; inset: auto; min-width: 0; min-height: 0; }
 .st-main.lay > [data-pane="strip"] { grid-area: strip; overflow: visible; }
 .st-main.lay > [data-pane="radio"] { grid-area: radio; overflow: hidden; border-radius: var(--radius); }
-.st-main.lay > [data-pane="roster"] { grid-area: roster; }
-.st-main.lay > [data-pane="map"] { grid-area: map; }
+/* A mode's add-on panes by slot, in the mode's order (station.js MODES). */
+.st-main.lay > [data-slot="1"] { grid-area: s1; }
+.st-main.lay > [data-slot="2"] { grid-area: s2; }
 .op-bands { margin: 0; }
 .op-bands .bs-cells { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); }   /* one row from 1100 px */
 /* An add-on's view in a pane: its panel fills the track (the Map's own height
@@ -76,19 +77,52 @@ body.station { overflow: hidden; height: 100vh; display: flex; flex-direction: c
 .st-main.lay > .st-view > .st-grid { display: flex; flex-direction: column; height: 100%; max-width: none; margin: 0; padding: 0; }
 .st-main.lay > .st-view > .st-grid > .panel.addon { flex: 1 0 auto; display: flex; flex-direction: column; padding: 12px 14px; }
 .st-main.lay > .st-view > .st-grid > .panel.addon > .addon-body { flex: 1 0 auto; }
-/* Operate: 1500 px and wider, radio 36%, Roster 26%, Map 38%; narrower, the
-   radio on the left and the Roster over the Map. A member that is missing
-   (no-roster, no-map) gives its track to the others. Under 1100 px there is
-   no Operate (station.js sends the route home). */
-.st-main.lay-operate { grid-template-columns: minmax(0, 36fr) minmax(0, 26fr) minmax(0, 38fr);
-  grid-template-areas: "strip strip strip" "radio roster map"; }
-.st-main.lay-operate.no-map { grid-template-columns: minmax(0, 36fr) minmax(0, 26fr); grid-template-areas: "strip strip" "radio roster"; }
-.st-main.lay-operate.no-roster { grid-template-columns: minmax(0, 36fr) minmax(0, 38fr); grid-template-areas: "strip strip" "radio map"; }
+/* Operate: 1500 px and wider, the radio and the mode's panes side by side
+   (FT8: radio 36%, Roster 26%, Map 38%); narrower, the radio on the left and
+   the panes one over the other. A mode sets its own shares (--radio, --s1,
+   --s2: columns; --r1, --r2: the stacked rows). A pane that is missing gives
+   its track to the others (panes-1). Under 1100 px there is no Operate
+   (station.js sends the route home). */
+.st-main.lay-operate { --radio: 36fr; --s1: 26fr; --s2: 38fr; --r1: 1fr; --r2: 1fr;
+  grid-template-columns: minmax(0, var(--radio)) minmax(0, var(--s1)) minmax(0, var(--s2));
+  grid-template-areas: "strip strip strip" "radio s1 s2"; }
+.st-main.lay-operate.panes-1 { grid-template-columns: minmax(0, var(--radio)) minmax(0, var(--s1)); grid-template-areas: "strip strip" "radio s1"; }
+/* FT8 with the Roster off: the Map keeps the Map's share. */
+.st-main.lay-operate.op-digital.no-roster { --s1: 38fr; }
+/* CW (2026-11-29): the decoder and keyer are the mode, the log entry a narrow
+   column. Phone: the log entry beside the map, as FT8's Roster is. Images:
+   the pictures get the room. */
+.st-main.lay-operate.op-cw { --radio: 33fr; --s1: 43fr; --s2: 24fr; --r1: 5fr; --r2: 3fr; }
+.st-main.lay-operate.op-cw.panes-1 { --radio: 40fr; --s1: 60fr; }
+.st-main.lay-operate.op-phone { --r1: 5fr; --r2: 6fr; }
+.st-main.lay-operate.op-phone.panes-1 { --radio: 55fr; --s1: 45fr; }
+.st-main.lay-operate.op-images { --radio: 42fr; --s1: 58fr; }
 @media (max-width: 1499px) {
   .st-main.lay-operate { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
-    grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "strip strip" "radio roster" "radio map"; }
-  .st-main.lay-operate.no-map { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "strip strip" "radio roster"; }
-  .st-main.lay-operate.no-roster { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "strip strip" "radio map"; }
+    grid-template-rows: auto minmax(0, var(--r1)) minmax(0, var(--r2)); grid-template-areas: "strip strip" "radio s1" "radio s2"; }
+  .st-main.lay-operate.panes-1 { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+    grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "strip strip" "radio s1"; }
+}
+/* An add-on in a pane: a link to its own page (station.js fullPageLink), and
+   its width is the pane's, so its rules follow the pane, not the window. */
+.addon-full { display: none; text-decoration: none; }
+.st-main.lay-operate .addon-full { display: inline-flex; align-items: center; }
+.st-main.lay-operate > .st-view[data-slot] { container: pane / inline-size; }
+/* The CW panel beside the radio: its own order and gates, a little tighter.
+   The steps are on its own page (Full page) and the hints beside Send's
+   headings make room; the two stations stack when the pane is narrow, and
+   the macros go two across when it is very narrow. cw.css's own narrow rules
+   ask the window, which is still wide here. Tried and dropped (2026-11-29):
+   Send held at the pane's foot (position: sticky) with Received above it. In
+   a 1000 px window Send is taller than what is left, and it covered every
+   received card. .st-main in the last two: over cw.css, which loads later. */
+.st-main.lay-operate [data-pane="cw"] .cw-guidehost { display: none; }
+.st-main.lay-operate [data-pane="cw"] .cw-send :is(.cw-sec-head, .cw-them legend, .cw-repeat) .cw-sub { display: none; }
+@container pane (max-width: 820px) {
+  .st-main .cw .cw-stations { grid-template-columns: 1fr; }
+}
+@container pane (max-width: 560px) {
+  .st-main .cw .cw-macros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .st-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 18px 20px 6px; }
@@ -283,14 +317,15 @@ span.mc-need:hover { transform: none; }
 .bs-near-mode[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .bs-needs[data-state="wait"], .bs-needs[data-state="none"] { color: var(--dim); font-weight: 500; }
 .bs-notes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 16px; margin: 6px 2px 0; font: 500 11.5px var(--mono); color: var(--dim); }
-/* The Shack's compact strip (2026-11-23, bands.js ctx.compact): a quiet band
+/* The Shack's compact strip (2026-11-23, bands.js ctx.compact; Operate's
+   too beside CW, Phone and Images, .bs-compact, 2026-11-29): a quiet band
    (every source answered, nothing there) is just its name, and the legend
    folds behind Key; a note that something is unknown stays in the open. */
-#mc-bands .bs-cells { display: flex; flex-wrap: wrap; }
-#mc-bands .bs-cell { flex: 1 1 112px; }
-#mc-bands .bs-cell.bs-quiet { flex: 0 0 auto; padding: 7px 10px; background: transparent; border-color: rgba(255,255,255,.05); }
-#mc-bands .bs-quiet .bs-band { color: var(--dim); font-weight: 600; }
-#mc-bands .bs-quiet .bs-fact, #mc-bands .bs-quiet .bs-needs { display: none; }
+:is(#mc-bands, .bs-compact) .bs-cells { display: flex; flex-wrap: wrap; }
+:is(#mc-bands, .bs-compact) .bs-cell { flex: 1 1 112px; }
+:is(#mc-bands, .bs-compact) .bs-cell.bs-quiet { flex: 0 0 auto; padding: 7px 10px; background: transparent; border-color: rgba(255,255,255,.05); }
+:is(#mc-bands, .bs-compact) .bs-quiet .bs-band { color: var(--dim); font-weight: 600; }
+:is(#mc-bands, .bs-compact) .bs-quiet :is(.bs-fact, .bs-needs) { display: none; }
 .bs-key { display: contents; }
 .bs-key summary { cursor: pointer; color: var(--dim); list-style: none; }
 .bs-key summary::-webkit-details-marker { display: none; }
@@ -454,6 +489,7 @@ body.wall .topbar { display: none; }
   grid-template-areas: "map wall"; }
 .st-main.lay-wall.no-map { grid-template-columns: minmax(0, 1fr); grid-template-areas: "wall"; }
 .st-main.lay-wall > [data-pane="wall"] { grid-area: wall; overflow: hidden; }
+.st-main.lay-wall > [data-pane="map"] { grid-area: map; }
 /* The Map's head (its name and power switch) is not rendered on the wall. */
 .st-main.lay-wall > [data-pane="map"] .addon-head { display: none; }
 #view-wall { display: flex; flex-direction: column; gap: 12px; padding: 4px 4px 0; }

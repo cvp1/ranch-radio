@@ -3,6 +3,8 @@
 // The tab bar, in groups (both pages: tabs.js on the radio page, station.js on
 // the station page). Every radio, service and add-on belongs to one group:
 //
+//   Operate    the station page's workspaces, one per operating mode (FT8,
+//              CW, Phone, Images): the radio beside what that mode needs
 //   Radios     the HF radios, the UV-PRO, the MD-UV390
 //   Messaging  Winlink, Packet (APRS)
 //   Mesh       Meshtastic, MeshCore, HaLow
@@ -29,11 +31,21 @@
 // release straddled one went nowhere (measured 2026-11-22: 48 redraws in 10 s
 // on the Shack).
 //
+// Operate (2026-11-29) is the station page's own group: its members are the
+// workspaces station.js can show now, not add-ons. Two things came with it:
+// a member marked `lead` is its group's front door (the group's label always
+// opens it: Operate opens the workspace for the mode the radio is in, never
+// the one last used), and a member marked `folded` leaves the bar unless it
+// is the open view: an add-on whose home is a workspace (CW, the QSO log,
+// Imaging) is reached there, so the drawers stop listing every mode twice.
+// Folded is not off: it is not named among the tucked.
+//
 // An add-on names its group in addons/<name>.py (Addon.group); the server
 // lists it in config.addons. Uses common.js ($, esc).
 
 const navGroups = (() => {
   const GROUPS = [
+    { id: "operate", label: "Operate" },
     { id: "radios", label: "Radios" },
     { id: "messaging", label: "Messaging" },
     { id: "mesh", label: "Mesh" },
@@ -114,7 +126,8 @@ const navGroups = (() => {
     return a;
   }
 
-  // Draw the bar. items: [{id, label, short?, group, dot, off, badge, title, sub}]
+  // Draw the bar. items: [{id, label, short?, group, dot, off, badge, title, sub,
+  // lead?, folded?}]
   // in the order wanted within each group; first/end: ungrouped tabs before and
   // after the groups (the Shack, Modules). tuck: an item that is off leaves the
   // bar unless it is the open view. Returns the labels it tucked away.
@@ -131,6 +144,7 @@ const navGroups = (() => {
     for (const it of first) nav.append(tab(it, view));
     for (const g of GROUPS) {
       const members = items.filter((it) => groupOf(it) === g.id).filter((it) => {
+        if (it.folded && it.id !== view) return false;       // reached in its workspace (Operate)
         if (tuck && it.off && it.id !== view) { tucked.push(it.label); return false; }
         return true;
       });
@@ -138,7 +152,7 @@ const navGroups = (() => {
       if (members.length === 1) { nav.append(tab(members[0], view)); continue; }
       const open = members.find((m) => m.id === view);
       if (open) { remember(g.id, open.id); row = { g, members }; }
-      const to = open || members.find((m) => m.id === last[g.id]) || members[0];
+      const to = open || members.find((m) => m.lead) || members.find((m) => m.id === last[g.id]) || members[0];
       const badge = members.reduce((n, m) => n + (parseInt(m.badge, 10) || 0), 0);
       const names = members.map((m) => m.short || m.label);
       const split = document.createElement("span");
