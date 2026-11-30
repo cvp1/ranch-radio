@@ -58,17 +58,39 @@ const station = (() => {
     if (meshOn) items.push({ id: "mesh", label: "Mesh", short: "Meshtastic", group: "mesh",
       title: meshDown.length ? `Meshtastic: ${meshDown.join(", ")} not connected` : "Meshtastic node",
       dot: !meshConnected ? "off" : meshDown.length ? "warn" : "ok", badge: meshUnread || "", off: !meshConnected });
-    for (const d of addons.list()) items.push({ id: d.name, label: d.label, group: d.group, ...(addons.tab(d.name) || {}) });
+    // Operate (2026-11-29): one workspace per operating mode. With several,
+    // a group: Auto (the front door: the mode the focus radio is in) and each
+    // mode, the radio's own marked with a dot. An add-on whose home is one of
+    // them (CW, the QSO log, Imaging) is folded out of its drawer: it is in
+    // the workspace, and its own page is one click from there (Full page).
+    const modes = opModes(), nowMode = opPick(modes), folded = opHomes(modes);
+    if (modes.length > 1) {
+      items.push({ id: "operate", group: "operate", lead: true, label: `Auto · ${nowMode.label}`,
+        title: `Operate: follows the focus radio's mode (now ${nowMode.label}: ${nowMode.title})` });
+      for (const M of modes) {
+        const t = M.any ? {} : (addons.tab(M.addons[0]) || {});
+        // Its add-on's badge, and the small count beside its name (sub), as that add-on's tab had them.
+        items.push({ id: `operate/${M.id}`, group: "operate", label: M.label, badge: t.badge || "", sub: t.sub || "",
+          dot: t.dot === "tx" ? "tx" : M.id === nowMode.id ? "ok" : "",
+          title: `${M.title}${M.id === nowMode.id ? " (the focus radio is in this mode now)" : ""}` });
+      }
+    }
+    for (const d of addons.list()) {
+      items.push({ id: d.name, label: d.label, group: d.group, ...(addons.tab(d.name) || {}), ...(folded.has(d.name) ? { folded: true } : {}) });
+    }
     const end = modules.enabled() ? [{ id: "modules", label: "Modules", title: "Every module: what's on, what it needs, add or remove" }] : [];
     const nav = $("#st-nav");
     // Off or disconnected members leave the bar (nav.js tucks them); the Shack
     // and, when there is one, the Modules tab name them. The Shack was named
     // Mission Control until 2026-11-23; the route stays #/home.
     const first = [{ id: "home", label: "Shack", title: "Shack: what is on the air, what needs you, every radio and service (key 0)" }];
-    // Operate (PR 2b): only where it can be shown (a radio, the Roster or the
-    // Map on, a window 1100 px or wider).
-    navOperate = !!layoutPlan("operate");
-    if (navOperate) first.push({ id: "operate", label: LAYOUTS.operate.label, title: LAYOUTS.operate.title });
+    // Operate (PR 2b): only where it can be shown (a radio, a mode's add-ons
+    // on, a window 1100 px or wider). With one mode it is a plain tab, named
+    // for the mode unless it is the first one (FT8: the tab as it always was).
+    if (modes.length === 1) {
+      first.push({ id: "operate", label: modes[0].any ? LAYOUTS.operate.label : `${LAYOUTS.operate.label} · ${modes[0].label}`,
+        title: `Operate: ${modes[0].title}` });
+    }
     const tucked = navGroups.render(nav, { view, first, items, end, sub: $("#st-subnav") });
     // Set, not appended: render() skips a redraw that would change nothing, and
     // the tabs it keeps would otherwise collect one note per call.
@@ -143,8 +165,13 @@ const station = (() => {
     // A layout that can't be shown now (too narrow, no radio, its add-ons
     // off) sends the route home, as a radio that is gone does.
     // The wall (PR 5a) is a layout with no radio pane: always showable.
-    const plan = LAYOUTS[r] ? layoutPlan(r) : r === "wall" ? wallPlan() : null;
-    if (LAYOUTS[r] && !plan) { location.hash = "#/home"; return; }
+    // A mode that can't be shown (its add-on went off) falls back to Operate
+    // itself, which picks one that can; no mode at all goes home.
+    const op = opRoute(r);
+    const plan = op ? layoutPlan(r) : r === "wall" ? wallPlan() : null;
+    if (op && !plan) { location.hash = op.mode && layoutPlan("operate") ? "#/operate" : "#/home"; return; }
+    // With one mode there is one Operate tab and no group: its route is #/operate.
+    if (op?.mode && opModes().length === 1) { location.hash = "#/operate"; return; }
     const addon = addons.list().find((d) => d.name === r);
     if ((r === "winlink" && !wlOn) || (r === "mesh" && !meshOn) || (r === "packet" && !packet.configured)
         || (r === "modules" && !modules.enabled())) r = "home";
@@ -160,7 +187,7 @@ const station = (() => {
       frame(plan.radio);
       for (const [id, f] of Object.entries(frames)) f.hidden = id !== plan.radio.id;
       operateStrip();
-      document.title = `${LAYOUTS[r].label} · ${cfg.name || "Station"}`;
+      document.title = `${LAYOUTS.operate.label} · ${plan.label} · ${cfg.name || "Station"}`;
     } else if (radio) {
       $("#view-radio").hidden = false;
       frame(radio);
@@ -235,37 +262,128 @@ const station = (() => {
   // "mesh"; the mesh event counts while route() !== "mesh") and Modules'
   // visible() / shown(). Make both layout-aware before either view joins one.
   const LAYOUTS = {
-    operate: { label: "Operate", minWidth: 1100, addons: ["roster", "map"],
-      title: "Operate: the focus radio, the Roster and the Map side by side" },
+    operate: { label: "Operate", minWidth: 1100 },
   };
+  // Operate's modes (2026-11-29): every operating mode is the same three
+  // things, a radio, that mode's own panel and what tells you who is there,
+  // and each used to be a tab in a different drawer (CW under Tools, the QSO
+  // log under Radios), one visible at a time. A mode is the focus radio's
+  // pane beside up to two add-on panes, in this order. `any`: shown when any
+  // of its add-ons is on (FT8, as Operate always was); the others need their
+  // first add-on, which is the mode's own panel and whose home this is
+  // (opHomes). Routes: #/operate follows the radio (opPick), #/operate/<id>
+  // stays on that mode. Layout only: a mode never retunes or keys anything,
+  // and each pane is the add-on's own view with its own gates.
+  const MODES = [
+    { id: "digital", label: "FT8", addons: ["roster", "map"], any: true,
+      title: "FT8 and the other JTDX modes: the radio, who JTDX hears and the map" },
+    { id: "cw", label: "CW", addons: ["cw", "qso"],
+      title: "CW: the radio, the decoder and keyer, and the log entry" },
+    { id: "phone", label: "Phone", addons: ["qso", "map"],
+      title: "Phone (SSB, AM, FM): the radio, the log entry and the map" },
+    { id: "images", label: "Images", addons: ["imaging"],
+      title: "SSTV and weather fax: the radio beside the pictures" },
+  ];
   let laid = null;                // the layout on screen: {name, sig, radio (its id), addons}
-  let navOperate = false;         // the bar has the Operate tab
+  let opNow = "";                 // the mode the focus radio was last seen in (opFollow)
 
-  // What layout `name` would show now, or null when it can't be shown.
-  function layoutPlan(name) {
-    const L = LAYOUTS[name];
-    if (!L || window.innerWidth < L.minWidth) return null;
+  const addonUp = (n) => addons.list().some((d) => d.name === n && d.on && !d.error)
+    && !!document.getElementById(`view-addon-${n}`);
+
+  // The modes that can be shown now, each with the panes it would have: none
+  // under minWidth or without a present focus radio.
+  function opModes() {
+    if (window.innerWidth < LAYOUTS.operate.minWidth || !present().some((x) => x.id === focusId())) return [];
+    return MODES.map((M) => ({ ...M, panes: M.addons.filter(addonUp) }))
+      .filter((M) => (M.any ? M.panes.length > 0 : M.panes[0] === M.addons[0]));
+  }
+
+  // The mode the focus radio is in now. CW is CW. A data mode is FT8, and so
+  // is plain sideband sitting on the dial JTDX reports (a radio with no data
+  // setting runs FT8 in USB); any other voice mode is Phone. Not known: FT8,
+  // the first. Images is never guessed: SSTV is USB like any phone contact.
+  function radioMode() {
+    const S = live[focusId()]?.S || {}, m = String(S.mode || "");
+    if (/^CW/.test(m)) return "cw";
+    if (S.data || /^(RTTY|PSK|PKT|DATA|DIG)/.test(m)) return "digital";
+    if (/^(USB|LSB|AM|FM)/.test(m)) {
+      const dial = addons.data("roster")?.roster?.dial;
+      return Number.isFinite(dial) && Math.abs(dial - (S.freq || 0)) <= 1000 ? "digital" : "phone";
+    }
+    return "digital";
+  }
+  // Of `modes`, the one #/operate shows: the radio's own, else the first.
+  const opPick = (modes) => modes.find((M) => M.id === radioMode()) || modes[0] || null;
+  // The add-ons whose home is a workspace that can be shown now.
+  const opHomes = (modes) => new Set(modes.filter((M) => !M.any).map((M) => M.addons[0]));
+  // Where an add-on's card goes: its workspace when there is one now.
+  function homeOf(name) {
+    const M = opModes().find((x) => !x.any && x.addons[0] === name);
+    return M ? `operate/${M.id}` : name;
+  }
+
+  // {mode} for an Operate route ("operate": mode null, the radio's own;
+  // "operate/cw": that one), else null.
+  function opRoute(r) {
+    if (r === "operate") return { mode: null };
+    return r.startsWith("operate/") ? { mode: r.slice(8) } : null;
+  }
+
+  // What Operate route `r` would show now, or null when it can't be shown.
+  function layoutPlan(r) {
+    const op = opRoute(r);
+    if (!op) return null;
+    const modes = opModes();
+    const M = op.mode ? modes.find((x) => x.id === op.mode) : opPick(modes);
+    if (!M) return null;
     const radio = present().find((x) => x.id === focusId());
-    if (!radio) return null;
-    const on = L.addons.filter((n) => addons.list().some((d) => d.name === n && d.on && !d.error)
-      && document.getElementById(`view-addon-${n}`));
-    if (!on.length) return null;
-    return { name, radio, addons: on, missing: L.addons.filter((n) => !on.includes(n)),
-      views: [["strip", $(`#view-${name}`)], ["radio", $("#view-radio")],
-        ...on.map((n) => [n, document.getElementById(`view-addon-${n}`)])],
-      sig: `${name}|${radio.id}|${on.join(",")}` };
+    return { name: "operate", mode: M.id, label: M.label, auto: !op.mode, radio, addons: M.panes,
+      missing: M.addons.filter((n) => !M.panes.includes(n)),
+      views: [["strip", $("#view-operate")], ["radio", $("#view-radio")],
+        ...M.panes.map((n) => [n, document.getElementById(`view-addon-${n}`)])],
+      sig: `operate|${M.id}|${radio.id}|${M.panes.join(",")}` };
+  }
+
+  // The focus radio changed mode (or the dial JTDX reports moved): the bar's
+  // Auto and the dots follow, and so does #/operate itself. A mode's own
+  // route stays where the operator put it.
+  function opFollow() {
+    const now = radioMode();
+    if (now === opNow) return;
+    opNow = now;
+    renderNav();
+    if (route() === "operate") relayout();
   }
 
   function applyLayout(plan) {
     const main = $(".st-main"), was = laid;
-    for (const v of main.querySelectorAll(":scope > .st-view[data-pane]")) delete v.dataset.pane;
-    for (const c of [...main.classList]) if (c === "lay" || c.startsWith("lay-") || c.startsWith("no-")) main.classList.remove(c);
+    for (const v of main.querySelectorAll(":scope > .st-view[data-pane]")) { delete v.dataset.pane; delete v.dataset.slot; }
+    for (const c of [...main.classList]) if (c === "lay" || /^(lay|no|op|panes)-/.test(c)) main.classList.remove(c);
     laid = plan ? { name: plan.name, sig: plan.sig, radio: plan.radio?.id || null, addons: plan.addons } : null;
     for (const n of was?.addons || []) if (!laid?.addons.includes(n)) addons.layout(n, { pane: false });
     if (!plan) return;
     main.classList.add("lay", `lay-${plan.name}`, ...plan.missing.map((n) => `no-${n}`));
+    // A mode's panes are placed by slot (station.css: s1, s2), in its order.
+    if (plan.mode) main.classList.add(`op-${plan.mode}`, `panes-${plan.addons.length}`);
     for (const [pane, v] of plan.views) v.dataset.pane = pane;
-    for (const n of plan.addons) addons.layout(n, { pane: true, ...(plan.opts || {}) });
+    plan.addons.forEach((n, i) => {
+      const v = document.getElementById(`view-addon-${n}`);
+      if (plan.mode) { v.dataset.slot = String(i + 1); fullPageLink(v, n); }
+      addons.layout(n, { pane: true, ...(plan.opts || {}) });
+    });
+  }
+
+  // In a pane an add-on is narrower than on its own page: a link in its head
+  // goes there (station.css shows it only in a layout). Made once per panel.
+  function fullPageLink(v, name) {
+    const head = v.querySelector(".addon-head");
+    if (!head || head.querySelector(".addon-full")) return;
+    const a = document.createElement("a");
+    a.className = "chip chip-mini addon-full";
+    a.href = `#/${encodeURIComponent(name)}`;
+    a.textContent = "Full page";
+    a.title = "Open this on its own page, at full width";
+    head.insertBefore(a, head.querySelector(".addon-power"));
   }
 
   // The wall (UX plan PR 5a, 2026-11-19): the Map, when it is on, beside the
@@ -281,7 +399,7 @@ const station = (() => {
   // On a layout route: show() again when what it would show has changed.
   function relayout() {
     const r = route();
-    if (!LAYOUTS[r] && r !== "wall") return;
+    if (!opRoute(r) && r !== "wall") return;
     const plan = r === "wall" ? wallPlan() : layoutPlan(r);
     if (!plan || plan.sig !== laid?.sig) show();
   }
@@ -290,7 +408,11 @@ const station = (() => {
   function operateStrip() {
     if (!laid?.radio) return;     // the wall has no radio pane and its own strip
     const el = $("#op-bands");
-    bandStrip.render(el, { range: live[laid.radio]?.cfg?.caps?.freq || null });
+    // In full for FT8, whose decodes it counts; the short form beside the
+    // other modes' panes, which need the height more (2026-11-29).
+    const compact = !!laid.sig && !/^operate\|digital\|/.test(laid.sig);
+    el.classList.toggle("bs-compact", compact);
+    bandStrip.render(el, { compact, range: live[laid.radio]?.cfg?.caps?.freq || null });
     $("#view-operate").hidden = el.hidden;
   }
 
@@ -587,6 +709,8 @@ const station = (() => {
           } else return;
           instruments(r.id, l.S);
           spotsRadio(r.id);
+          // Its mode, not its meters: a state message comes several times a second.
+          if (r.id === focusId() && (m.t === "hello" || "mode" in m.d || "data" in m.d || "freq" in m.d)) opFollow();
           homeChanged();
           renderBar();
         };
@@ -645,6 +769,8 @@ const station = (() => {
     prepareFocus();
     renderBar();
     homeChanged();                // the band strip follows the focus radio's bands (PR 3a)
+    opNow = "";                   // another radio, maybe another mode
+    opFollow();
     relayout();                   // Operate's radio pane is the focus radio's frame (PR 2b)
   }
 
@@ -1554,7 +1680,7 @@ const station = (() => {
       // card: big (frequency), sub and a meter.
       put(d.group, { title: d.label, icon: mission.KIND[d.name] || (d.group === "radios" ? "handheld" : "dot"), state: known ? c.state : "ok",
         tag: known ? (c.tag || (c.state === "off" ? "off" : "")) : c.state,
-        big: c.big, sub: c.sub, meter: c.meter, lines: c.lines, href: `#/${d.name}` });
+        big: c.big, sub: c.sub, meter: c.meter, lines: c.lines, href: `#/${homeOf(d.name)}` });
     }
     el.innerHTML = "";
     for (const g of lanes) {
@@ -1777,7 +1903,8 @@ const station = (() => {
           // the Shack (an add-on event can come several times a second).
           renderNav(); homeChanged();
           renderBar();            // a radio add-on's chip (the UV-50PRO, 2026-11-28)
-          if (LAYOUTS[route()]) { relayout(); operateStrip(); }   // an add-on on or off; the strip's data (PR 2b)
+          opFollow();             // the dial JTDX reports is part of the radio's mode (2026-11-29)
+          if (opRoute(route())) { relayout(); operateStrip(); }   // an add-on on or off; the strip's data (PR 2b)
           else if (route() === "wall") relayout();                // the Map on or off (PR 5a)
         });
       },
@@ -1796,7 +1923,7 @@ const station = (() => {
       resizeQueued = true;
       requestAnimationFrame(() => {
         resizeQueued = false;
-        if (!!layoutPlan("operate") !== navOperate) renderNav();
+        renderNav();                // Operate's modes come and go at 1100 px (drawn only if it changed)
         relayout();
       });
     });

@@ -76,10 +76,24 @@ or larger.
   grids worked and confirmed.
 - **Keys:** 1 to 9 open a card's tab, and 0 comes back.
 
-**Operate** puts the focus radio, the Roster and the Map side by side under
-the band strip (1100 px wide or more). The radio pane is its own page, so
-Listen keeps playing as you switch tabs. **Controls** opens levels, TX
-settings, filter and AGC.
+**Operate** puts the focus radio beside what the mode you are working needs,
+under the band strip (1100 px wide or more). There is one view per mode, for
+the add-ons the station runs:
+
+| Mode | Beside the radio |
+|---|---|
+| **FT8** | the Roster and the Map |
+| **CW** | the CW panel (decoder and keyer) and the QSO log entry |
+| **Phone** | the QSO log entry and the Map |
+| **Images** | the SSTV and weather-fax pictures |
+
+Operate opens the view for the mode the radio is in and follows it when the
+mode changes; picking a mode by name keeps that view. It changes what is on
+screen only: it never retunes or keys a radio. The radio pane is its own page,
+so Listen keeps playing as you switch tabs. **Controls** opens levels, TX
+settings, filter and AGC. CW, QSO and Imaging are reached here instead of from
+their own tabs while Operate can be shown; **Full page** in a pane's head opens
+that add-on alone.
 
 ![The Operate tab: the focus radio's compact page with its scope, the Roster of decoded stations and the Map](docs/images/operate.png)
 

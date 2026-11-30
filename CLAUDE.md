@@ -107,7 +107,10 @@ writes the first three and prints the other two:
 
 Then the README's Modules table, and a `changelog.d/<branch>.md` fragment. An add-on that
 owns a device runs in one process only (`addons/__init__.py`). Groups are
-`radios`, `messaging`, `mesh`, `tools` (`static/nav.js`).
+`radios`, `messaging`, `mesh`, `tools` (`static/nav.js`). The bar's `operate`
+group is the station page's own (`static/station.js` `MODES`: one view per
+operating mode, the focus radio beside that mode's add-ons): an add-on joins
+a mode there, never by naming that group.
 
 ## Running tests
 

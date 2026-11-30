@@ -1,11 +1,21 @@
 /* The QSO tab (static/addons/qso.js). */
+/* Its fields in the theme's own look (2026-11-29): the form is a pane of
+   Operate's CW and Phone views now, beside panels that were already themed,
+   and the browser's own grey boxes stood out. Colours from themes.css only. */
+.qso :is(input:not([type="checkbox"]), select) { font: 600 13px var(--mono); color: var(--text);
+  background: var(--well, rgba(0,0,0,.3)); border: 1px solid var(--line-hi); border-radius: 7px; padding: 6px 8px; outline: none; min-width: 0; }
+.qso :is(input, select):focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .25); }
+.qso :is(input, select):disabled { color: var(--muted); border-color: var(--line); }
+.qso input::placeholder { color: var(--dim); font-weight: 500; }
+.qso-row label { font-weight: 600; letter-spacing: .06em; color: var(--muted); }
+.qso-row label.qso-chk { letter-spacing: 0; color: var(--text); }
 .qso { display: flex; flex-direction: column; gap: 8px; }
 .qso-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .qso-row label { display: flex; flex-direction: column; gap: 2px; font-size: 0.85em; }
 .qso-row label.qso-chk { flex-direction: row; align-items: center; gap: 4px; }
 .qso-row label.qso-wide { flex: 1 1 20em; }
 .qso-row label.qso-wide input { width: 100%; }
-.qso-call { font-size: 1.4em; width: 9em; text-transform: uppercase; font-family: ui-monospace, monospace; }
+.qso .qso-call { font-size: 18px; width: 9em; text-transform: uppercase; letter-spacing: .04em; }
 .qso-card { min-height: 1.4em; }
 .qso-sp { flex: 1; }
 .qso-warn { color: #d9534f; }
