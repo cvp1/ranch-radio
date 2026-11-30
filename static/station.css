@@ -18,6 +18,64 @@ body.station { overflow: hidden; height: 100vh; display: flex; flex-direction: c
 .st-dot.off { background: #5b6170; }
 .st-badge { min-width: 16px; padding: 0 5px; border-radius: 8px; font: 700 10px var(--mono); text-align: center;
   align-self: center; background: rgba(var(--warm-rgb), .25); color: var(--warm); }
+/* The bell (station.js attention, 2026-11-29): what needs you, on every view.
+   Quiet when nothing does; its colour is the worst thing in its list (red
+   pulses: act now), and it rings once when something new arrives. A dot with
+   no count: a warning was shown since its panel was last open. */
+.st-bell { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px;
+  border-radius: 99px; border: 1px solid var(--line); background: var(--panel); color: var(--dim); cursor: pointer; transition: color .15s, border-color .15s; }
+.st-bell svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+.st-bell:hover, .st-bell[aria-expanded="true"] { color: var(--text); border-color: var(--line-hi); }
+.st-bell-n { font: 700 12px var(--mono); }
+.st-bell[data-level="info"] { color: var(--muted); }
+.st-bell[data-level="hot"] { color: var(--accent); border-color: rgba(var(--accent-rgb), .5); background: rgba(var(--accent-rgb), .1); }
+.st-bell[data-level="warn"], .st-bell[data-level="note"] { color: var(--warm); border-color: rgba(var(--warm-rgb), .55); }
+.st-bell[data-level="warn"] { background: rgba(var(--warm-rgb), .1); }
+.st-bell[data-level="alarm"] { color: #fff; border-color: #ff4d5e; background: #d92a3c; animation: bell-alarm 1.2s ease-in-out infinite; }
+.st-bell.dot::after { content: ""; position: absolute; top: 3px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--warm); box-shadow: 0 0 6px var(--warm); }
+.st-bell.ring svg { animation: bell-ring .9s ease-in-out 2; transform-origin: 50% 10%; }
+@keyframes bell-ring { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-18deg); } 40% { transform: rotate(16deg); } 60% { transform: rotate(-10deg); } 80% { transform: rotate(6deg); } }
+@keyframes bell-alarm { 50% { box-shadow: 0 0 0 5px rgba(255, 77, 94, .28); } }
+.st-bell-pop { position: fixed; z-index: 70; display: flex; flex-direction: column; gap: 4px; max-height: min(70vh, 560px); overflow-y: auto;
+  padding: 10px; border-radius: 14px; background: var(--deep, #0b1016); border: 1px solid var(--line-hi); box-shadow: 0 20px 44px rgba(0,0,0,.6); }
+.st-bell-pop[hidden] { display: none; }
+.sb-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 2px 2px;
+  font: 600 10.5px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.sb-head ~ .sb-head { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.sb-head .chip { letter-spacing: 0; text-transform: none; }
+.sb-clear { padding: 6px 4px; color: var(--dim); font-size: 13px; }
+.sb-item { display: block; padding: 8px 10px 8px 12px; border-radius: 9px; border: 1px solid var(--line); border-left-width: 3px;
+  color: var(--text); font: 600 13px var(--sans); text-decoration: none; }
+a.sb-item:hover, a.sb-item:focus-visible { background: rgba(255,255,255,.05); }
+a.sb-item::after { content: " →"; color: var(--dim); }
+.sb-item.alarm { border-left-color: #ff4d5e; color: #ffb3bb; }
+.sb-item.warn { border-left-color: var(--warm); }
+.sb-item.hot { border-left-color: var(--accent); }
+.sb-note { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 4px 4px; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.sb-note time { font: 500 11.5px var(--mono); color: var(--dim); }
+.sb-note.warn span { color: var(--warm); }
+@media (prefers-reduced-motion: reduce) { .st-bell[data-level="alarm"], .st-bell.ring svg { animation: none; } }
+/* On a phone the bell is a dot's width, like the Connected pill beside it, and
+   its count sits on its corner. Brand, bell, dot, clock and theme picker must
+   stay one row at 390 px (phone_remote_page_test): with the bell that row was
+   10 px too long (measured 2026-11-29: 306 px of items and five 14 px gaps in
+   366), so under 480 px the header's gaps are 8 px and the bell sits against
+   the dot, which leaves the 24 px of slack a longer callsign needs. */
+@media (max-width: 860px) {
+  .st-bell { width: 26px; height: 26px; padding: 0; justify-content: center; gap: 0; }
+  .st-bell svg { width: 14px; height: 14px; }
+  .st-bell-n { position: absolute; top: -5px; right: -5px; min-width: 14px; padding: 0 3px; border-radius: 7px;
+    font-size: 9.5px; line-height: 14px; text-align: center; color: var(--bg, #07090d); background: var(--bell-ink, var(--muted)); }
+  .st-bell[data-level="hot"] { --bell-ink: var(--accent); }
+  .st-bell[data-level="warn"] { --bell-ink: var(--warm); }
+  .st-bell[data-level="alarm"] { --bell-ink: #fff; }
+  .st-bell[data-level="alarm"] .st-bell-n { color: #d92a3c; }
+  .st-bell.dot::after { top: -2px; right: -2px; }
+}
+@media (max-width: 480px) {
+  .station .topbar { gap: 8px; }
+  .st-bell { margin-right: -4px; }
+}
 /* Tab groups (static/nav.js, UX plan PR 2a, 2026-11-19): a group is one split
    button. Its label opens the member last used; its chevron opens a menu of
    every member. Nothing expands in place. The menu is position: fixed because
@@ -245,6 +303,7 @@ a.rb-tag { text-decoration: none; }
 .mc-need.hot { border-color: rgba(var(--accent-rgb), .5); color: var(--accent); background: rgba(var(--accent-rgb), .1);
   box-shadow: 0 0 14px -4px rgba(var(--accent-rgb), .6); }
 .mc-need.warn { border-color: rgba(var(--warm-rgb), .55); color: var(--warm); background: rgba(var(--warm-rgb), .1); }
+.mc-need.alarm { border-color: #ff4d5e; color: #ffb3bb; background: rgba(255, 77, 94, .14); }
 .mc-need.off { color: var(--dim); }
 /* The Offline chip is a span of links, one per item (2026-11-23). */
 span.mc-need { cursor: default; }
