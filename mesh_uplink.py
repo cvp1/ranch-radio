@@ -219,6 +219,8 @@ class Uplink:
                     sock.sendall(publish_packet(*item))
                     self._sent_t.append(now)
                     self.forwarded += 1
+                    if self.forwarded == 1:    # edge-triggered: proof it works live, once per run
+                        log.warning("uplink: first message forwarded: %s", item[0][:80])
                     last_out = now
                 if now - last_in > KEEPALIVE_S * 1.5:
                     raise ConnectionError("broker stopped answering")
