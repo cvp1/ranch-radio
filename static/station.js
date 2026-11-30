@@ -1320,6 +1320,16 @@ const station = (() => {
     // fit one screen.
     const line = [ports, lane].filter(Boolean).join(" · ");
     if (!S.freq) return { title: r.name, icon: "radio", wide: true, state: "ok", big: "…", lines: [line], href: `#/${r.id}` };
+    // Its server is up and the radio isn't answering it (2026-11-29): what
+    // the server last had is not what the radio is doing, and an app on
+    // rigctl can still move that dial and key it. The card drew it as live,
+    // a frequency and a full S-meter, while the rig bar said "no answer".
+    // No frequency in the big digits, no meter, no scope: said, with the
+    // last dial as what it is.
+    if (S.connected === false) {
+      return { title: r.name, icon: "radio", wide: true, state: "warn", tag: "no answer",
+        lines: [`The radio isn't answering its server <span class="mc-dim">· last dial ${esc(fmtFreq(S.freq))}</span>`, line], href: `#/${r.id}` };
+    }
     const band = bandOf(S.freq);
     const tx = !!S.tx;
     const watts = Math.round((poPct(S.po || 0) / 100) * (S.max_watts || 100));
@@ -1360,13 +1370,16 @@ const station = (() => {
   function renderAir() {
     const el = $("#mc-air");
     el.innerHTML = "";
-    const on = [], unknown = [];
+    const on = [], unknown = [], silent = [];
     for (const r of present()) {
       const l = live[r.id], S = l?.S;
       // A radio's TX is known only from its current socket's hello on
       // (2026-11-23, bug bash): before it, or after that socket closed, it
       // was read from an empty or stale state and drawn as "Nothing on the air".
       if (!l?.helloWs) { unknown.push(r.name); continue; }
+      // Nor from a radio that isn't answering its server (2026-11-29): the
+      // server's tx is what an app last asked for, not what the radio did.
+      if (S?.connected === false) { silent.push(r.name); continue; }
       if (S?.tx) on.push({ r, text: `${r.name} · ${fmtFreq(S.freq)} ${S.mode || ""}${S.data ? "-D" : ""}`, href: `#/${r.id}` });
     }
     for (const r of radios) if (!r.present && dropped.has(r.id)) unknown.push(r.name);
@@ -1376,10 +1389,13 @@ const station = (() => {
       if (c?.state === "tx") on.push({ text: `${d.label} transmitting`, href: `#/${d.name}` });
     }
     el.classList.toggle("tx", on.length > 0);
-    const unk = unknown.length
+    const unk = (unknown.length
       ? `<div class="mc-air-row"><i class="st-dot warn"></i><span><b>Not known</b> for ${esc(unknown.join(", "))}` +
-        `<span class="mc-dim"> · no connection to ${unknown.length === 1 ? "its" : "their"} server</span></span></div>` : "";
-    if (!on.length && unknown.length) { el.innerHTML = unk; return; }
+        `<span class="mc-dim"> · no connection to ${unknown.length === 1 ? "its" : "their"} server</span></span></div>` : "") +
+      (silent.length
+        ? `<div class="mc-air-row"><i class="st-dot warn"></i><span><b>Not known</b> for ${esc(silent.join(", "))}` +
+          `<span class="mc-dim"> · ${silent.length === 1 ? "the radio isn't" : "the radios aren't"} answering</span></span></div>` : "");
+    if (!on.length && unk) { el.innerHTML = unk; return; }
     if (!on.length) {
       const w = wlOn ? winlink.summary() : null;
       el.innerHTML = `<div class="mc-air-row"><i class="st-dot ok"></i><span><b>Nothing on the air</b>` +
