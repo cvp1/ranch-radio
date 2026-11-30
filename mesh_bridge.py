@@ -77,6 +77,10 @@ The node's clock: the bridge gives the node this host's time when it
 connects and every hour after (Bridge.clock_loop), as the phone apps do. A
 node without GPS has no clock of its own after a restart.
 
+--uplink: carry the node's own MQTT uplink to a community broker, for a node
+with no Wi-Fi (the firmware's client proxy; mesh_uplink.py). Uplink only, and
+only the channels named with --uplink-channel.
+
 --feed: also publish what the node hears to an MQTT broker, so a bridge on
 another host can use this node (mesh_feed.py has the topics). --feed-tx lets
 that broker send text through the node too, checked and rate-limited.
@@ -1129,6 +1133,36 @@ def start_feed(args, iface, b):
     return feed
 
 
+def start_uplink(args, iface, b):
+    """The node's own MQTT uplink (mesh_uplink.py), or None when its settings
+    are wrong: like the feed, a broker problem must not take the Mesh tab down.
+    It only carries what the node hands over; it never changes the node."""
+    import mesh_uplink
+    me = iface.nodesByNum.get(b.my_num, {}).get("user", {})
+    try:
+        up = mesh_uplink.Uplink(args.uplink,
+                                cred=os.path.expanduser(args.uplink_cred) if args.uplink_cred else None,
+                                channels=args.uplink_channel, map_ok=not args.uplink_no_map,
+                                client_id=me.get("id") or None)
+    except ValueError as e:
+        log.error("uplink off: %s", e)
+        return None
+    try:
+        mq = iface.localNode.moduleConfig.mqtt
+        if not (mq.enabled and mq.proxy_to_client_enabled):
+            log.warning("uplink: the node's MQTT module is %s and client proxy is %s, so it hands over nothing",
+                        "on" if mq.enabled else "off", "on" if mq.proxy_to_client_enabled else "off")
+        elif mq.root and mq.root.strip("/") != up.root:
+            log.warning("uplink: the node's MQTT root is %r but the uplink URL's is %r; its messages will be dropped",
+                        mq.root, up.root)
+    except Exception:
+        log.exception("uplink: reading the node's MQTT settings")
+    from pubsub import pub
+    pub.subscribe(up.on_proxy, "meshtastic.mqttclientproxymessage")
+    up.start()
+    return up
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("port", help="serial device of the node, e.g. /dev/meshtastic, "
@@ -1143,6 +1177,12 @@ def main():
     p.add_argument("--feed-cred", metavar="FILE", help="broker user and password, one per line")
     p.add_argument("--feed-tx", action="store_true",
                    help="let the broker send text through the node (PREFIX/send)")
+    p.add_argument("--uplink", metavar="mqtt[s]://HOST[:PORT]/ROOT",
+                   help="carry the node's own MQTT uplink (client proxy) to this broker (see mesh_uplink.py)")
+    p.add_argument("--uplink-cred", metavar="FILE", help="uplink broker user and password, one per line")
+    p.add_argument("--uplink-channel", action="append", default=[], metavar="NAME",
+                   help="a channel whose uplink may pass (repeat; default none)")
+    p.add_argument("--uplink-no-map", action="store_true", help="drop the node's map reports")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING, stream=sys.stderr,
@@ -1183,6 +1223,7 @@ def main():
     b.config()
     if args.feed:
         b.feed = start_feed(args, iface, b)
+    uplink = start_uplink(args, iface, b) if args.uplink else None
     threading.Thread(target=b.nodes_loop, daemon=True).start()
     threading.Thread(target=b.clock_loop, daemon=True).start()
 
@@ -1223,6 +1264,8 @@ def main():
     b.lost.wait()
     if b.feed is not None:
         b.feed.close()
+    if uplink is not None:
+        uplink.close()
     close(iface)
     _out.flush()
     os._exit(1)                   # the BLE library's own threads must not hold the exit

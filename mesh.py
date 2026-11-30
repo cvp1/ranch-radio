@@ -319,6 +319,14 @@ class MeshEngine:
                 self.cmd += [f"--feed-cred={args.mesh_feed_cred}"]
             if getattr(args, "mesh_feed_tx", False):
                 self.cmd += ["--feed-tx"]
+        uplink = getattr(args, "mesh_uplink", None)
+        if uplink:                    # the node's own MQTT uplink, carried for it (mesh_uplink.py)
+            self.cmd += [f"--uplink={uplink}"]
+            if getattr(args, "mesh_uplink_cred", None):
+                self.cmd += [f"--uplink-cred={args.mesh_uplink_cred}"]
+            self.cmd += [f"--uplink-channel={c}" for c in getattr(args, "mesh_uplink_channels", None) or []]
+            if not getattr(args, "mesh_uplink_map", True):
+                self.cmd += ["--uplink-no-map"]
         self.log_path = os.path.expanduser(args.mesh_log) if args.mesh_log else None
         self.links_path = (os.path.splitext(self.log_path)[0] + "-links.json") if self.log_path else None
         self.names_path = (os.path.splitext(self.log_path)[0] + "-names.json") if self.log_path else None

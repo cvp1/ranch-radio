@@ -548,6 +548,22 @@ message goes out on; another node's new messages count on its button. An
 extra node takes the first one's keys unless it names its own, never its
 MQTT feed, and has auto traceroute off unless its entry says `"auto_trace": true`.
 
+**A community map for a node with no Wi-Fi.** A Meshtastic node uplinks to
+an MQTT broker over its own Wi-Fi; an nRF52 board (T114, RAK4631) has none.
+With `"uplink"` the station carries the node's uplink for it, the way the
+phone apps do ("client proxy"):
+
+```json
+"mesh": {"port": "usb:1A2B3C4D5E6F7A8B", "uplink": "mqtt://broker.example/msh/US",
+         "uplink_cred": "~/.config/ranch-radio/keys/uplink", "uplink_channels": ["MediumFast"]}
+```
+
+On the node, turn on the MQTT module with "Proxy to client" and the same root
+topic, and uplink on each channel you list. Only the listed channels pass
+(none by default), map reports pass unless `"uplink_map": false`, and nothing
+from the broker ever reaches the mesh: there is no downlink. `mqtts://` uses
+TLS. `uplink_cred` is two lines, user then password.
+
 **The node's clock.** The station gives each node its own time when it
 connects and every hour after, as the phone apps do: a node without GPS has
 no clock of its own after a restart. Keep the station's clock right (NTP); a

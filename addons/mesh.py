@@ -19,6 +19,10 @@ Config (station.json "mesh", or server.py --mesh-*, both become this):
      "python": "...", "bridge": "...", "log": "...",
      "feed": "mqtt://BROKER/PREFIX", "feed_cred": "FILE", "feed_tx": false}
 "feed" also publishes the node's traffic to an MQTT broker (mesh_feed.py).
+"uplink": "mqtt[s]://BROKER/ROOT" with "uplink_cred": "FILE",
+"uplink_channels": ["MediumFast"] and "uplink_map" (default true) carries the
+node's own MQTT uplink to a community broker (mesh_uplink.py), for a node with
+no Wi-Fi: uplink only, and only the channels listed (default none).
 "auto_resend" (default true) sends a message of ours again when the mesh
 NAKs it for a reason it may get over, up to three more times (mesh.py);
 false leaves that to the page's Retry.
@@ -154,6 +158,7 @@ class MeshAddon(Addon):
             mesh_log=opts.get("log", "~/.local/state/radio-remote/mesh.jsonl"),
             mesh_feed=opts.get("feed"), mesh_feed_cred=opts.get("feed_cred"),
             mesh_feed_tx=bool(opts.get("feed_tx", False)),
+            **_uplink(opts, "mesh"),
             # Off by default: it transmits traceroutes on its own (mesh.py auto_trace_candidates).
             mesh_auto_trace=trace, mesh_auto_trace_per_hour=per_hour,
             # On by default: only a message the operator sent, only after the mesh NAKed it,
@@ -194,6 +199,7 @@ class MeshAddon(Addon):
                 mesh_port=r["port"], mesh_python=self.args.mesh_python, mesh_bridge=self.args.mesh_bridge,
                 mesh_key=list(r.get("keys", self.args.mesh_key)), mesh_log=log,
                 mesh_feed=r.get("feed"), mesh_feed_cred=r.get("feed_cred"), mesh_feed_tx=bool(r.get("feed_tx", False)),
+                **_uplink(r, where),
                 mesh_auto_trace=trace, mesh_auto_trace_per_hour=per_hour, mesh_auto_resend=resend)
             out.append({"id": rid, "label": label, "args": args, "engine": None, "last": None})
         return out
@@ -414,3 +420,14 @@ class MeshAddon(Addon):
 
 ADDON = MeshAddon
 
+
+
+def _uplink(opts, where):
+    """The uplink fields of one node's config, checked so a mistake names its field."""
+    chans = opts.get("uplink_channels", [])
+    if not isinstance(chans, list) or not all(isinstance(c, str) and c and len(c) <= 11 for c in chans):
+        raise ValueError(f"{where} \"uplink_channels\" must be a list of channel names (at most 11 characters)")
+    if opts.get("uplink") and not chans:
+        raise ValueError(f"{where} \"uplink\" needs \"uplink_channels\": the channels whose uplink may pass")
+    return {"mesh_uplink": opts.get("uplink"), "mesh_uplink_cred": opts.get("uplink_cred"),
+            "mesh_uplink_channels": list(chans), "mesh_uplink_map": bool(opts.get("uplink_map", True))}
