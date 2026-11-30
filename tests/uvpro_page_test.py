@@ -362,6 +362,29 @@ try:
             f"[{CHIP}.classList.contains('focus'), !!{CHIP}.querySelector('button, input'),"
             " !!document.querySelector('#rig-bar .rb-stop')]"), [False, False, False])
         check("rig bar: the name opens the tab", b.js(f"{CHIP}.querySelector('a.rb-name').getAttribute('href')"), "#/uvpro")
+        # The chip gives way when the bar is full (2026-11-30): a part that
+        # does not fit is left out whole, the name stays, the chip stays one
+        # row high. SEEN: is this part drawn inside the chip's box?
+        SEEN = (f"((q) => {{ const c = {CHIP}.getBoundingClientRect(), e = {CHIP}.querySelector(q).getBoundingClientRect(); "
+                "return e.width > 0 && e.top >= c.top && e.bottom <= c.bottom + 1 && e.right <= c.right + 1; })")
+        PARTS = [".rb-name", ".rb-ch", ".rb-f", ".rb-mode", ".rb-band", ".rb-meter", ".rb-lvl"]
+        check("rig bar: with room, every part of the chip shows", [b.js(f"{SEEN}('{q}')") for q in PARTS], [True] * 7)
+        b.call("Emulation.setDeviceMetricsOverride", width=300, height=800, deviceScaleFactor=1, mobile=False)
+        b.wait("innerWidth === 300")
+        check("rig bar: with no room the level and meter are left out whole; the name, channel and frequency stay",
+              b.wait(f"!{SEEN}('.rb-lvl') && [{', '.join(f'{SEEN}({q!r})' for q in PARTS)}]"),
+              [True, True, True, True, True, False, False])     # at 300 px the mode and band still fit
+        check("  the chip is still one row high, inside the bar",
+              b.js(f"(() => {{ const c = {CHIP}.getBoundingClientRect(), r = document.querySelector('#rig-bar').getBoundingClientRect(); "
+                   "return [Math.round(c.height), c.right <= r.right, document.documentElement.scrollWidth <= innerWidth]; })()"),
+              [28, True, True])
+        # As far as it goes: the room another entry leaves it while that radio
+        # transmits can be little more than its name's width.
+        b.js(f"{CHIP}.style.flex = '0 0 0'")
+        check("  squeezed to its least, it is its name and nothing else, whole",
+              b.wait(f"!{SEEN}('.rb-ch') && [{SEEN}('.rb-name'), {SEEN}('.rb-ch'), {SEEN}('.rb-f'), Math.round({CHIP}.getBoundingClientRect().height)]"),
+              [True, False, False, 28])
+        b.js(f"{CHIP}.style.flex = ''")
         check("Shack card: the frequency, big", bool(b.wait(
             "[...document.querySelectorAll('#st-cards .st-card')].some((c) => c.textContent.includes('UV-50PRO')"
             " && /^146\\.520/.test(c.querySelector('.mc-big .mc-f')?.textContent || '')"
@@ -373,6 +396,16 @@ try:
             f"{CHIP}.querySelector('.rb-lvl').textContent"), "TX")
         check("transmitting: the Shack's on-air line names it", bool(b.wait(
             "document.querySelector('#mc-air')?.textContent.includes('UV-50PRO transmitting')")), True)
+        check("transmitting, no room: ON AIR is beside the name, kept before the frequency",
+              b.js(f"[{SEEN}('.rb-air'), {CHIP}.querySelector('.rb-air').getBoundingClientRect().left < "
+                   f"{CHIP}.querySelector('.rb-ch').getBoundingClientRect().left || !{SEEN}('.rb-ch')]"), [True, True])
+        b.js(f"{CHIP}.style.flex = '0 0 0'")
+        check("  squeezed to its least while transmitting: the name and ON AIR both stay",
+              b.wait(f"!{SEEN}('.rb-f') && [{SEEN}('.rb-name'), {SEEN}('.rb-air')]"), [True, True])
+        b.js(f"{CHIP}.style.flex = ''")
+        b.call("Emulation.clearDeviceMetricsOverride")
+        b.wait("innerWidth > 300")
+        check("rig bar: with room again, every part is back", b.wait(f"{SEEN}('.rb-lvl') && [{', '.join(f'{SEEN}({q!r})' for q in PARTS)}]"), [True] * 7)
         os.remove(tx_flag)
         b.js("document.querySelector('#view-addon-uvpro .uv-refresh').click()")
         check("back to receive", b.wait(f"!{CHIP}.classList.contains('tx') && {CHIP}.querySelector('.rb-air').hidden && 'yes'"), "yes")

@@ -105,7 +105,7 @@
         <td class="rs-call">${esc(r.call)}${r.lotw ? ` <span class="rs-lotw" title="uses LoTW">L</span>` : ""}${window.callcard ? callcard.button(r) : ""}</td>
         <td>${r.cq ? `CQ${r.cq_word ? " " + esc(r.cq_word) : ""}` : r.to_me ? "<b>you</b>" : esc(r.to || "")}</td>
         <td class="rs-c-entity">${esc(r.entity)}</td><td class="rs-c-grid">${esc(r.grid)}</td>
-        <td class="rs-num">${r.km != null ? `${r.km.toLocaleString()} km ${r.bearing}°` : ""}</td>
+        <td class="rs-num">${r.km != null ? `${r.km.toLocaleString()} km<span class="rs-c-brg"> ${r.bearing}°</span>` : ""}</td>
         <td class="rs-num">${r.snr}</td><td class="rs-num rs-c-df">${r.df}</td>
         <td class="rs-need">${esc(label)}</td><td class="rs-msg rs-c-msg">${esc(r.message)}</td><td class="rs-num rs-c-age">${r.age}s</td></tr>`;
     }).join("");
