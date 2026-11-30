@@ -596,11 +596,20 @@ class Skimmer:
             for b in range(a + 1, len(idx)):
                 ca, cb = chans[idx[a]], chans[idx[b]]
                 if corr[a, b] >= SYNC_CORR and abs(ca.k - cb.k) >= 2:
-                    # 20 dB apart: the weak one is the strong one's ghost (its
-                    # clicks), not a second harmonic; only it goes dark.
+                    # 20 dB apart, or the strong one keyed at CW's lengths (or
+                    # already read as CW and still close: hysteresis, as
+                    # judge): the weak one is the strong one's ghost (its
+                    # clicks, an image), not a second harmonic; only it goes
+                    # dark, however it reads itself (a ghost is noisy: its
+                    # own quality fell to 0 and took the CW with it). Voice
+                    # harmonics rarely read as CW (QUALITY_ON is over voice's
+                    # 95th percentile); 2026-11-29, a CW CQ with a copy 180 Hz
+                    # off and 12 dB down was hidden whole as "voice".
                     weak, strong = (ca, cb) if ca.hi < cb.hi else (cb, ca)
                     weak.sync_until = hold
-                    if strong.hi < 10 * weak.hi:
+                    qs = strong.quality()
+                    keyed = qs >= QUALITY_ON or (strong.ever_credible and qs >= QUALITY_OFF)
+                    if strong.hi < 10 * weak.hi and not keyed:
                         strong.sync_until = hold
 
     def _fsk(self, p):

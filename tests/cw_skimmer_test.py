@@ -20,6 +20,8 @@ Limits are about twice the worst case measured over the seeds used here
   - band noise alone, a steady carrier, voice (SSB phone), a tone keyed at
     random lengths, and digital silence after noise (our own TX mutes the
     receiver): no channel says anything; CW beside voice is read alone
+  - a weaker copy of a CW signal keyed in step with it (key clicks, an
+    image): the signal is read once, whole; the copy is not
   - FSK (RTTY 170 Hz shift, from its start or joined mid-stream, clean and
     at 10 dB): its mark and space are not read as two CW stations; text of
     E I S H 5 T and bullets (what FSK leaked live) is not shown, real CW
@@ -174,6 +176,26 @@ x = np.concatenate([rng.standard_normal(16000 * 6) * 0.05, np.zeros(16000 * 6)])
 texts, ev, _sk = run(x)
 check("noise then digital silence (our TX): nothing read, no channel",
       (texts, [e for e in ev if e["event"] == "new"]), ({}, []))
+
+# A ghost: a weaker copy of one CW signal keyed in step with it (its clicks,
+# an image) 180 Hz off. Live 2026-11-29 on 7.057 in a contest: one CQ on
+# three cards. In step like voice harmonics, but both keyed at CW's lengths:
+# only the copy goes dark (before, a copy within 20 dB hid the CQ as well).
+CONTEST = "CQ TEST K7GM K7GM CQ TEST K7GM TEST ED7W 5NN 5 TU K7GM TEST"
+for seed in (1, 2):
+    k = S.keying(CONTEST, 29, seed=seed)
+    texts, _ev, _sk = run(S.mix(S.audio(k, pitch=930, amp=0.2, snr_db=18, seed=seed),
+                                S.audio(k, pitch=1110, amp=0.2 * 10 ** (-12 / 20), seed=seed + 50)))
+    got = [" ".join(t.split()) for t in texts.values()]
+    check(f"a CW signal with a copy 180 Hz off, 12 dB down (seed {seed}): read once, whole",
+          (len(got), any(CONTEST in g for g in got)), (1, True))
+for seed in (1, 2, 3):
+    k = S.keying(CONTEST + " " + CONTEST, 29, jitter=0.05, seed=seed)
+    texts, _ev, _sk = run(S.mix(S.audio(k, pitch=930, amp=0.2, snr_db=8, seed=seed),
+                                S.audio(k, pitch=750, amp=0.1, seed=seed + 50),
+                                S.audio(k, pitch=1110, amp=0.06, seed=seed + 60)))
+    check(f"noisy copies on both sides, 8 dB SNR (seed {seed}): the signal is read ({best(texts, CONTEST + ' ' + CONTEST):.2f})",
+          best(texts, CONTEST + " " + CONTEST) <= 0.15, True)
 
 # FSK: one carrier on two tones, keyed in opposite step (2026-11-29, live on
 # 14.105 MHz: two "32 WPM" channels 150 Hz apart reading E EEE EEEE I EI).
