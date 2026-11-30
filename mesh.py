@@ -67,6 +67,14 @@ MESSAGES_KEEP = 300
 TEXT_MAX_BYTES = 200          # Meshtastic's payload is 233 bytes; apps cap text near 200
 # wait before restarting the bridge, growing while it can't reach the node
 RESTART_S = tuple(float(x) for x in os.environ.get("MESH_RESTART_S", "5,15,60").split(","))
+# A link that stays connected but passes nothing on: restart the bridge ONCE per
+# silent spell, before /healthz (addons/mesh.py SILENT_S, 30 min) would call it.
+# Seen live 2026-11-22 (5 h) and 2026-11-30 (a Bluetooth link to a
+# LongFast node, 40 min, while the radio itself was still hearing nodes); a
+# restart of the bridge alone brought it back. Not repeated: a node that stays
+# silent after one restart is a real fault, and the health line says so.
+SILENT_RESTART_S = float(os.environ.get("MESH_SILENT_RESTART_S", "1200"))
+SILENT_CHECK_S = float(os.environ.get("MESH_SILENT_CHECK_S", "60"))
 COMPACT_AT = 4 * MESSAGES_KEEP  # log records before the file is rewritten to the kept messages
 NODE_ID = re.compile(r"^![0-9a-f]{8}$")
 # The bridge's longest line: the node list is one JSON line (~450 bytes a
@@ -343,6 +351,9 @@ class MeshEngine:
         self.connected = False
         self.changed = time.time()    # when connected last changed (addons/mesh.py degraded: how long a node has been away)
         self.last_rx = None           # when the bridge last passed on a packet (addons/mesh.py degraded: a silent link)
+        self.quiet_since = None       # set when the silence watch restarted the bridge: the spell's start,
+                                      # so the restart doesn't reset /healthz's count; cleared by a packet
+        self._silence_task = None
         self.error = None
         self.info = None
         self.config = None            # {"sections": schema, "values": the node's settings}
@@ -379,6 +390,7 @@ class MeshEngine:
     async def start(self):
         self._load()
         self._task = asyncio.create_task(self._supervise())
+        self._silence_task = asyncio.create_task(self._silence_watch())
 
     async def stop(self):
         self._closing = True
@@ -398,12 +410,39 @@ class MeshEngine:
             self._save_kept()
         if self._task:
             self._task.cancel()
+        if self._silence_task:
+            self._silence_task.cancel()
         if self.proc and self.proc.returncode is None:
             self.proc.stdin.close()   # the bridge closes the node cleanly on EOF
             try:
                 await asyncio.wait_for(self.proc.wait(), 5)
             except TimeoutError:
                 self.proc.kill()
+
+    def silent_restart_due(self, now):
+        """True when the link is connected, has passed nothing on for
+        SILENT_RESTART_S, and this silent spell has not been restarted yet."""
+        if self.quiet_since is not None or not self.connected:
+            return False
+        if self.proc is None or self.proc.returncode is not None:
+            return False
+        return now - max(self.changed, self.last_rx or 0) >= SILENT_RESTART_S
+
+    async def _silence_watch(self):
+        while not self._closing:
+            await asyncio.sleep(SILENT_CHECK_S)
+            now = time.time()
+            if not self.silent_restart_due(now):
+                continue
+            start = max(self.changed, self.last_rx or 0)
+            log.warning("mesh bridge on %s: connected but no packets for %d min; restarting it once",
+                        self.cmd[2], (now - start) // 60)
+            self.quiet_since = start
+            self.error = "connected but passing nothing on; restarted"
+            try:
+                self.proc.kill()      # _supervise starts it again
+            except ProcessLookupError:
+                pass
 
     async def _supervise(self):
         fails = 0
@@ -507,6 +546,7 @@ class MeshEngine:
         elif ev == "rx":
             rx = {"from": m["from"], "t": time.time(), **{k: m.get(k) for k in RX_FIELDS}}
             self.last_rx = rx["t"]
+            self.quiet_since = None   # the silent spell is over: a later one may be restarted again
             self.stats.packet(rx)
             self._send({"rx": rx})
             self._health_soon()

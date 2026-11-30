@@ -27,6 +27,8 @@ heard directly (the Health view's chatty node, hop limit and main relay).
 $FAKE_MESH_ABSENT names a file: while it holds a port's file name, the bridge
 for that port finds no node, as the real one does for a cable that is out
 (not connected, "none of PORT is present", exit 2).
+$FAKE_MESH_QUIET=1 passes on no "rx" at all: a link that is connected and
+silent (mesh_silent_restart_test).
 Each start appends a line to $FAKE_MESH_STARTS (restart counting) and every
 command received goes to $FAKE_MESH_LOG.
 """
@@ -129,7 +131,8 @@ def main():
     time.sleep(0.5)
     rx_direct = {"hops": 0, "hop_start": 3, "snr": 7.5, "rssi": -90, "mqtt": False, "relay": 0xef, "ch": 1,
                  "to_me": False, "size": 40}
-    emit(ev="rx", **{"from": "!0000beef"}, port="TEXT_MESSAGE_APP", **rx_direct)
+    if not os.environ.get("FAKE_MESH_QUIET"):   # quiet: connected, but no packet is ever passed on
+        emit(ev="rx", **{"from": "!0000beef"}, port="TEXT_MESSAGE_APP", **rx_direct)
     if os.environ.get("FAKE_MESH_BURST"):
         for _ in range(30):
             emit(ev="rx", **{"from": "!0000dead"}, port="POSITION_APP", hops=2, hop_start=7, snr=-2.0, rssi=-118,
