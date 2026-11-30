@@ -19,6 +19,12 @@
   transmits and its own entry grows by ON AIR and Release TX (at 1280 px that
   had moved the page down and back with every transmission). The bar wraps
   only when even the name does not fit.
+- **The Roster's table fits its pane.** Beside the radio and the Map in a
+  1536 px window (a 388 px pane) the Need column ran off the edge: there the
+  cells now sit closer and the bearing gives way. In a pane around 730 px
+  (the laptop layout above) the raw message ran off instead: from 720 to
+  840 px the message and its age are left out and the other eight columns
+  show.
 - **The station's name and the clock no longer break onto two lines** in a
   window around 1280 px wide, which made every view's header taller. The
   callsign beside the name shortens first.

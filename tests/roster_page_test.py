@@ -154,6 +154,19 @@ try:
             ".map((h) => h.textContent)")
     ALL = ["Call", "To", "Entity", "Grid", "Distance", "dB", "DF", "Need", "Message", "Age"]
     check("wide (1500 px): every column", b.js(COLS), ALL)
+    BRG = ("(() => { const e = document.querySelector('#rs .rs-c-brg'); "
+           "return [getComputedStyle(e).display, /^[\\d,]+ km \\d+°$/.test(e.parentElement.textContent)]; })()")
+    FITS = "(() => { const t = document.querySelector('#rs .rs-t'); return t.scrollWidth <= t.parentElement.clientWidth; })()"
+    check("  the distance has its bearing", b.js(BRG), ["inline", True])
+    # In between (2026-11-30): a pane beside the radio on a laptop is about
+    # 730 px, where all ten columns ran off its edge. The raw message and its
+    # age go first.
+    b.call("Emulation.setDeviceMetricsOverride", width=800, height=700, deviceScaleFactor=1, mobile=False)
+    if not b.wait("matchMedia('(width: 800px)').matches", 5):
+        raise SystemExit("setup failed: the page did not take the 800 px viewport")
+    check("a pane on a laptop (800 px): every column but the raw message and its age",
+          b.js(COLS), [c for c in ALL if c not in ("Message", "Age")])
+    check("  the table ends inside it, the bearing still there", (b.js(FITS), b.js(BRG)), (True, ["inline", True]))
     b.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=2, mobile=True)
     # The layout viewport (what CSS lays out in), not innerWidth: a phone zooms out
     # to fit a too-wide page, which is the very thing the checks below look for.
@@ -163,6 +176,9 @@ try:
     edge = b.js("(() => { const h = [...document.querySelectorAll('#rs .rs-t th')].find((x) => x.textContent === 'Need'); "
                 "return Math.ceil(h.getBoundingClientRect().right); })()")
     check("  the Need column ends inside the screen", (edge <= 390, edge > 0), (True, True))
+    # Narrower still (2026-11-30: a 388 px pane beside the radio and the Map
+    # cut Need off): the bearing gives way, its number still in the page.
+    check("  the bearing gives way to it; the table ends inside the screen", (b.js(BRG), b.js(FITS)), (["none", True], True))
     if SHOTS:
         b.screenshot(os.path.join(SHOTS, "roster-narrow.png"))
     b.call("Emulation.clearDeviceMetricsOverride")

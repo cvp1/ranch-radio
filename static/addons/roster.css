@@ -20,8 +20,23 @@
 .rs-me { background: rgba(229,72,77,0.12); }
 .rs-nocq .rs-call { opacity: 0.55; }
 .rs-hint { margin: 0 0 6px; color: var(--dim); font-size: 0.85em; }
-/* Narrow (a phone, or a pane): keep Call, To, Distance, dB and Need on screen. */
+/* Narrow (a phone, or a pane): keep Call, To, Distance, dB and Need on screen.
+   In between (2026-11-30): all ten columns need about 830 px, and from 720
+   to there the Message ran off the pane's edge (Operate's Roster on a
+   1366 px screen is 729 px). The message as sent and its age go first; they
+   are what the other columns already say. */
 .addon-roster { container-type: inline-size; }
+@container (max-width: 840px) {
+  .rs-c-msg, .rs-c-age { display: none; }
+}
 @container (max-width: 720px) {
   .rs-c-entity, .rs-c-grid, .rs-c-df, .rs-c-msg, .rs-c-age { display: none; }
+}
+/* Narrower still (2026-11-30): beside the radio and the Map in a 1536 px
+   window the Roster's pane is 388 px, and Need, the column the Roster is
+   for, ran off its edge. The cells sit closer and the bearing gives way (the
+   Map beside it shows the direction; Full page has the number). */
+@container (max-width: 430px) {
+  .rs-t th, .rs-t td { padding: 3px 4px; }
+  .rs-c-brg { display: none; }
 }
