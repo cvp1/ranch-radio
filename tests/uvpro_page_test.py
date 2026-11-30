@@ -378,6 +378,13 @@ try:
               b.js(f"(() => {{ const c = {CHIP}.getBoundingClientRect(), r = document.querySelector('#rig-bar').getBoundingClientRect(); "
                    "return [Math.round(c.height), c.right <= r.right, document.documentElement.scrollWidth <= innerWidth]; })()"),
               [28, True, True])
+        # As far as it goes: the room another entry leaves it while that radio
+        # transmits can be little more than its name's width.
+        b.js(f"{CHIP}.style.flex = '0 0 0'")
+        check("  squeezed to its least, it is its name and nothing else, whole",
+              b.wait(f"!{SEEN}('.rb-ch') && [{SEEN}('.rb-name'), {SEEN}('.rb-ch'), {SEEN}('.rb-f'), Math.round({CHIP}.getBoundingClientRect().height)]"),
+              [True, False, False, 28])
+        b.js(f"{CHIP}.style.flex = ''")
         check("Shack card: the frequency, big", bool(b.wait(
             "[...document.querySelectorAll('#st-cards .st-card')].some((c) => c.textContent.includes('UV-50PRO')"
             " && /^146\\.520/.test(c.querySelector('.mc-big .mc-f')?.textContent || '')"
@@ -392,6 +399,10 @@ try:
         check("transmitting, no room: ON AIR is beside the name, kept before the frequency",
               b.js(f"[{SEEN}('.rb-air'), {CHIP}.querySelector('.rb-air').getBoundingClientRect().left < "
                    f"{CHIP}.querySelector('.rb-ch').getBoundingClientRect().left || !{SEEN}('.rb-ch')]"), [True, True])
+        b.js(f"{CHIP}.style.flex = '0 0 0'")
+        check("  squeezed to its least while transmitting: the name and ON AIR both stay",
+              b.wait(f"!{SEEN}('.rb-f') && [{SEEN}('.rb-name'), {SEEN}('.rb-air')]"), [True, True])
+        b.js(f"{CHIP}.style.flex = ''")
         b.call("Emulation.clearDeviceMetricsOverride")
         b.wait("innerWidth > 300")
         check("rig bar: with room again, every part is back", b.wait(f"{SEEN}('.rb-lvl') && [{', '.join(f'{SEEN}({q!r})' for q in PARTS)}]"), [True] * 7)

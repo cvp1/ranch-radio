@@ -268,11 +268,17 @@ a.st-card:hover { border-color: rgba(var(--accent-rgb), .45); color: var(--text)
    screen. The entry takes the room that is left, up to its own width, and a
    part that does not fit is left out whole, never cut: its parts wrap onto a
    second line that is clipped away (level and meter first, then band and
-   mode). Its name stays, and ON AIR next to it. The bar wraps only when
-   even that is not enough. The ::before is a strut: the first line keeps the
-   entry's height, so the parts sit centred as in every other entry. */
-.rb-rig.rb-aux { cursor: default; flex: 1 1 0; min-width: 14em; max-width: max-content;
+   mode, then its frequency and channel). Its name always stays (min-content
+   is its widest part), and while it transmits ON AIR stays beside the name.
+   It has to go that far: while the focus radio transmits its own entry grows
+   by ON AIR and Release TX, and at 1280 px a wider minimum here wrapped the
+   bar for the length of every transmission, moving the whole page down and
+   back. The bar wraps only when even the name does not fit. The ::before is
+   a strut: the first line keeps the entry's height, so the parts sit centred
+   as in every other entry. */
+.rb-rig.rb-aux { cursor: default; flex: 1 1 0; min-width: min-content; max-width: max-content;
   flex-wrap: wrap; align-content: flex-start; height: 28px; row-gap: 28px; overflow: hidden; }
+.rb-rig.rb-aux.tx { min-width: 13em; }
 .rb-rig.rb-aux::before { content: ""; order: -3; height: 22px; margin-right: -8px; }
 .rb-aux .rb-name { order: -2; }
 .rb-aux .rb-air { order: -1; }

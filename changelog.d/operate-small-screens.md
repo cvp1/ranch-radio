@@ -14,8 +14,11 @@
   four radios the bar did not fit 1366 px, and STOP TX wrapped under it on
   every view. A handheld's entry (the UV-PRO add-on's) now gives way first:
   what does not fit of it is left out whole (its level and meter, then band
-  and mode), its name stays, and ON AIR stays beside the name. The bar wraps
-  only when that is not enough.
+  and mode, then its frequency), its name always stays, and ON AIR stays
+  beside the name. So the bar also keeps to one row while the focus radio
+  transmits and its own entry grows by ON AIR and Release TX (at 1280 px that
+  had moved the page down and back with every transmission). The bar wraps
+  only when even the name does not fit.
 - **The station's name and the clock no longer break onto two lines** in a
   window around 1280 px wide, which made every view's header taller. The
   callsign beside the name shortens first.
