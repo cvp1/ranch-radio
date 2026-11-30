@@ -65,6 +65,17 @@ or larger.
   STOP TX its own page sends, then shows what each one confirmed. It reads
   TX STOPPED only when every radio reports the latch. Each radio page keeps
   its own STOP TX, and Resume stays there.
+- **The bell** in the top bar is on every view. It counts what needs you
+  (unread Winlink mail, a new Mesh message, a radio that went offline while
+  you watched, a STOP TX still latched, the page losing its link to the
+  station) and takes the colour of the worst of them; red and pulsing means
+  act now. The count is in the browser tab's title too. Its panel lists each
+  one with a link to where you deal with it, then every notice the page has
+  shown, so one that came and went can be read again. A warning stays on
+  screen nine seconds. **Desktop alerts** in the panel are off until you
+  switch them on; on, something new raises a desktop notification while the
+  page is not in front, in the page's own words (a count, a radio's name),
+  never text from the air. Key **a** opens the panel.
 - **The band strip** has one cell per band. Each cell shows the decodes
   heard here in the last hour, the stations that reported hearing you, and
   the forecast opening, each from its own source. A source that isn't set up

@@ -215,12 +215,16 @@ const station = (() => {
       if (r === "modules") modules.shown();
       document.title = `${r === "home" ? "Shack" : r[0].toUpperCase() + r.slice(1)} · ${cfg.name || "Station"}`;
     }
+    titleBase = document.title;           // the bell's count goes in front of it (attention, 2026-11-29)
+    attn.sig = "";
+    drawAttention();
     if (r !== "wall") prepareFocus();     // the wall builds no frame; leaving it builds the focus one (PR 1c)
     hostFrames();
     barInert();
     renderNav();
     renderBar();
-    if (r === "home") { renderCards(); refreshWlCounts(); }
+    if (r === "home") renderCards();
+    refreshWlCounts();                    // unread mail is the bell's on every view (at most once a minute)
   }
 
   function frame(r) {
@@ -970,6 +974,7 @@ const station = (() => {
   // pointer would eat a Release TX click.
   let barSig = "", barQueued = false;
   function renderBar() {
+    attentionChanged();           // a radio gone, back, stopped, not answering: the bell's too
     if (barQueued) return;
     barQueued = true;
     requestAnimationFrame(() => { barQueued = false; drawBar(); });
@@ -1380,6 +1385,7 @@ const station = (() => {
     wlCountsBusy = true;
     try { wlCounts = await winlink.counts(); } finally { wlCountsBusy = false; wlCountsAt = Date.now(); }
     homeChanged();
+    attentionChanged();
   }
 
   const ago = (t) => {
@@ -1544,30 +1550,216 @@ const station = (() => {
     if (unk) el.insertAdjacentHTML("beforeend", unk);
   }
 
-  // What needs you: each chip opens the tab that deals with it.
-  function renderNeeds(offline) {
-    const el = $("#mc-needs");
-    const needs = [];
+  // ---------- what needs you (attention, 2026-11-29)
+  //
+  // One list, for the Shack's chips and for the bell in the top bar, which is
+  // on every view: before, an unread message or a radio that had gone away
+  // was said on the Shack only, and anywhere else a notice was a toast that
+  // left after four seconds. Each item: {level, text, href, key}. alarm: act
+  // now (the page has no link to the station; STOP TX latched and the radio
+  // still keyed; a STOP TX that never arrived). warn: something is not as
+  // you left it. hot: a message for you. "": waiting on you, no hurry.
+  // key names the thing, not its count: 3 unread becoming 4 is the same item.
+  //
+  // Things that are simply switched off or were never connected are not
+  // here: the Shack's Offline chip names them. A radio in this list went
+  // away while this page watched it.
+  let linkEver = false, linkLostAt = 0, linkTimer = 0;
+  const LINK_GRACE_MS = 2500;     // a reconnect inside this is not worth an alarm
+
+  function attentionItems() {
+    const out = [];
+    const add = (level, text, href, key) => out.push({ level, text, href: href || "", key });
+    if (linkEver && linkLostAt && Date.now() - linkLostAt >= LINK_GRACE_MS) {
+      add("alarm", "No link to the station: what this page shows is not current", "", "link");
+    }
+    for (const r of radios) {
+      const st = stopWord(r), S = live[r.id]?.S || {}, tab = r.present ? `#/${encodeURIComponent(r.id)}` : "";
+      if (st.k === "keyed") add("alarm", `${r.name}: STOP TX is latched but it still reports transmitting`, tab, `keyed:${r.id}`);
+      else if (st.k === "expired") add("alarm", `${r.name}: STOP TX was not delivered`, tab, `stop-lost:${r.id}`);
+      else if (st.k === "stopped") add("warn", `${r.name}: TX stopped (resume it on its page)`, tab, `stopped:${r.id}`);
+      else if (st.k === "restarted") add("warn", `${r.name}: no longer stopped (its server restarted)`, tab, `unstopped:${r.id}`);
+      if (!r.present && dropped.has(r.id)) add("warn", `${r.name} went offline`, "", `gone:${r.id}`);
+      else if (r.present && S.connected === false) add("warn", `${r.name}: its server is up, the radio isn't answering`, tab, `dead:${r.id}`);
+    }
     if (wlOn) {
       const w = winlink.summary();
-      if (w.ask) needs.push(["warn", "Winlink: still there? Confirm to keep listening", "#/winlink"]);
-      if (w.off) needs.push(["warn", "Winlink is switched off", "#/winlink"]);
-      else if (w.blocked) needs.push(["warn", "Winlink can't start Pat", "#/winlink"]);
-      if (wlCounts?.unread) needs.push(["hot", `${wlCounts.unread} unread Winlink message${wlCounts.unread === 1 ? "" : "s"}`, "#/winlink"]);
-      if (wlCounts?.outbox) needs.push(["", `${wlCounts.outbox} in the Winlink outbox`, "#/winlink"]);
+      if (w.ask) add("warn", "Winlink: still there? Confirm to keep listening", "#/winlink", "wl-ask");
+      if (w.off) add("warn", "Winlink is switched off", "#/winlink", "wl-off");
+      else if (w.blocked) add("warn", "Winlink can't start Pat", "#/winlink", "wl-blocked");
+      if (wlCounts?.unread) add("hot", `${wlCounts.unread} unread Winlink message${wlCounts.unread === 1 ? "" : "s"}`, "#/winlink", "wl-unread");
+      if (wlCounts?.outbox) add("", `${wlCounts.outbox} in the Winlink outbox`, "#/winlink", "wl-outbox");
     }
-    if (meshUnread) needs.push(["hot", `${meshUnread} new on Mesh`, "#/mesh"]);
+    if (meshUnread) add("hot", `${meshUnread} new on Mesh`, "#/mesh", "mesh-unread");
+    if (meshOn && meshConnected) for (const label of meshDown) add("warn", `Mesh: ${label} is not connected`, "#/mesh", `mesh-down:${label}`);
     for (const d of addons.list()) {
-      const t = addons.tab(d.name) || {};
-      const n = parseInt(t.badge, 10);
-      if (n) needs.push(["hot", `${n} new on ${d.label}`, `#/${d.name}`]);
+      // needs, never the badge: a badge may count signals or clients (addons.js tab()).
+      const n = Number((addons.tab(d.name) || {}).needs) || 0;
+      if (n > 0) add("hot", `${n} new on ${d.label}`, `#/${d.name}`, `addon:${d.name}`);
     }
+    return out;
+  }
+
+  // The bell: its count, its colour (the worst level in the list), and the
+  // panel under it. Drawn only when what it would show changed; asked for
+  // from every place the list can change, at most four times a second.
+  const ATTN_RANK = { alarm: 3, warn: 2, hot: 1, "": 0 };
+  const DESKTOP_KEY = "rr-alerts-desktop";
+  const attn = { sig: "", queued: false, last: 0, keys: null, open: false, seenAt: Date.now() };
+  let titleBase = document.title;
+
+  function attentionChanged() {
+    if (attn.queued) return;
+    attn.queued = true;
+    setTimeout(() => { attn.queued = false; attn.last = Date.now(); drawAttention(); },
+      Math.max(0, 250 - (Date.now() - attn.last)));
+  }
+
+  function drawAttention() {
+    const bell = $("#st-bell");
+    if (!bell) return;
+    const items = attentionItems();
+    const top = items.reduce((m, it) => (ATTN_RANK[it.level] > ATTN_RANK[m] ? it.level : m), "");
+    // Warnings shown since the panel was last open: a dot on the bell.
+    const unseen = toast.log.filter((n) => n.level === "warn" && n.at > attn.seenAt).length;
+    // Something new in the list (not on the first look, which is the page
+    // opening): the bell rings once, and the desktop is told if asked to be.
+    const keys = new Set(items.map((it) => it.key));
+    const fresh = attn.keys ? items.filter((it) => !attn.keys.has(it.key) && it.level) : [];
+    attn.keys = keys;
+    if (fresh.length) { ring(bell); desktopAlert(fresh); }
+    const sig = JSON.stringify([items, unseen, toast.log.length, attn.open, desktopOn()]);
+    if (sig === attn.sig) return;
+    attn.sig = sig;
+    const n = bell.querySelector(".st-bell-n");
+    n.textContent = items.length ? String(items.length) : "";
+    n.hidden = !items.length;
+    bell.dataset.level = items.length ? top || "info" : unseen ? "note" : "";
+    bell.classList.toggle("dot", !items.length && unseen > 0);
+    const say = !items.length ? "Nothing needs you" : `${items.length} need${items.length === 1 ? "s" : ""} you: ${items.map((it) => it.text).join("; ")}`;
+    bell.title = say + (unseen ? `. ${unseen} warning${unseen === 1 ? "" : "s"} shown since you last looked.` : "") + " (key a)";
+    bell.setAttribute("aria-label", bell.title);
+    // In front of the title, so the tab says it while another one is in front.
+    const t = (items.length ? `(${items.length}) ` : "") + titleBase;
+    if (document.title !== t) document.title = t;
+    if (attn.open) drawBellPanel(items);
+  }
+
+  function ring(bell) {
+    bell.classList.remove("ring");
+    void bell.offsetWidth;        // restart the animation
+    bell.classList.add("ring");
+  }
+
+  // Desktop notifications: off until asked for here, and only while this page
+  // is not the one in front. They carry this page's own words (a count, a
+  // radio's name), never text from the air.
+  function desktopOn() {
+    try { return localStorage.getItem(DESKTOP_KEY) === "1" && typeof Notification === "function" && Notification.permission === "granted"; } catch { return false; }
+  }
+  function desktopAlert(fresh) {
+    if (!desktopOn() || !document.hidden) return;
+    try {
+      const nt = new Notification(`${cfg.name || "Station"} · Ranch Radio`, { body: fresh.map((it) => it.text).join("\n"), tag: "rr-attention" });
+      nt.onclick = () => { window.focus(); nt.close(); };
+    } catch { /* the browser's say: the bell still has it */ }
+  }
+  async function toggleDesktop() {
+    if (desktopOn()) { try { localStorage.removeItem(DESKTOP_KEY); } catch { /* storage off */ } attn.sig = ""; drawAttention(); return; }
+    if (typeof Notification !== "function") { toast("This browser has no desktop notifications", "warn"); return; }
+    let p = Notification.permission;
+    if (p !== "granted") { try { p = await Notification.requestPermission(); } catch { p = "denied"; } }
+    if (p !== "granted") { toast("Desktop notifications are blocked for this page in the browser's settings", "warn"); return; }
+    try { localStorage.setItem(DESKTOP_KEY, "1"); } catch { /* storage off: this page only, and it reads as off */ }
+    attn.sig = "";
+    drawAttention();
+  }
+
+  function drawBellPanel(items) {
+    const pop = $("#st-bell-pop");
+    pop.innerHTML = "";
+    const h = (text) => { const e = document.createElement("div"); e.className = "sb-head"; e.textContent = text; return e; };
+    const head = h("Needs you");
+    const dt = document.createElement("button");
+    dt.type = "button";
+    dt.className = "chip chip-mini sb-desktop" + (desktopOn() ? " on" : "");
+    dt.textContent = desktopOn() ? "Desktop alerts on" : "Desktop alerts off";
+    dt.title = "Tell the desktop when something new needs you while this page is not in front. This page's own words only, never text from the air.";
+    dt.setAttribute("aria-pressed", String(desktopOn()));
+    dt.onclick = toggleDesktop;
+    head.append(dt);
+    pop.append(head);
+    if (!items.length) {
+      const e = document.createElement("div");
+      e.className = "sb-clear";
+      e.textContent = "Nothing needs you";
+      pop.append(e);
+    }
+    for (const it of items) {
+      const a = document.createElement(it.href ? "a" : "div");
+      a.className = `sb-item ${it.level || "info"}`;
+      if (it.href) { a.href = it.href; a.onclick = () => bellOpen(false); }
+      a.textContent = it.text;
+      pop.append(a);
+    }
+    const nh = h("Notices");
+    if (toast.log.length) {
+      const c = document.createElement("button");
+      c.type = "button";
+      c.className = "chip chip-mini";
+      c.textContent = "Clear";
+      c.title = "Empty this list (nothing else changes)";
+      c.onclick = () => { toast.log.length = 0; attn.sig = ""; drawAttention(); };
+      nh.append(c);
+    }
+    pop.append(nh);
+    if (!toast.log.length) {
+      const e = document.createElement("div");
+      e.className = "sb-clear";
+      e.textContent = "None since this page opened";
+      pop.append(e);
+    }
+    for (const nt of toast.log.slice().reverse()) {
+      const row = document.createElement("div");
+      row.className = `sb-note ${nt.level === "warn" ? "warn" : ""}`;
+      const t = document.createElement("time");
+      t.textContent = new Date(nt.at).toISOString().slice(11, 19);
+      t.title = "UTC";
+      const m = document.createElement("span");
+      m.textContent = nt.msg;       // a notice may quote the air: text, never markup
+      row.append(t, m);
+      pop.append(row);
+    }
+  }
+
+  function bellOpen(open) {
+    const bell = $("#st-bell"), pop = $("#st-bell-pop");
+    attn.open = !!open;
+    pop.hidden = !attn.open;
+    bell.setAttribute("aria-expanded", String(attn.open));
+    if (attn.open) {
+      const r = bell.getBoundingClientRect(), w = Math.min(420, innerWidth - 16);
+      pop.style.width = `${w}px`;
+      pop.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+      pop.style.top = `${r.bottom + 6}px`;
+    } else attn.seenAt = Date.now();   // read: the dot goes
+    attn.sig = "";
+    drawAttention();
+  }
+
+  // The Shack's chips: the same list, then the Offline chip.
+  function renderNeeds(offline) {
+    const el = $("#mc-needs");
+    // Not the link (the bell's and the Connected pill's), and not what this
+    // view already says beside it: a radio or a mesh node that went away is
+    // in the on-air row and the Offline chip.
+    const needs = attentionItems().filter((it) => !/^(link$|gone:|mesh-down:)/.test(it.key));
     el.innerHTML = needs.length || offline.length ? "" : `<span class="mc-clear">Nothing needs you</span>`;
-    for (const [cls, text, href] of needs) {
-      const a = document.createElement("a");
-      a.className = `mc-need ${cls}`;
-      a.href = href;
-      a.textContent = text;
+    for (const it of needs) {
+      const a = document.createElement(it.href ? "a" : "span");
+      a.className = `mc-need ${it.level === "alarm" ? "alarm" : it.level}`;
+      if (it.href) a.href = it.href;
+      a.textContent = it.text;
       el.append(a);
     }
     // Offline: one chip, each name its own link to the tab that deals with it
@@ -1738,6 +1930,7 @@ const station = (() => {
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.key === "0") { location.hash = "#/home"; e.preventDefault(); return; }
+    if (e.key === "a") { bellOpen(!attn.open); e.preventDefault(); return; }
     if (!/^[1-9]$/.test(e.key) || !home()) return;
     const href = keyed[Number(e.key) - 1];
     if (href) { location.hash = href; e.preventDefault(); }
@@ -1800,6 +1993,12 @@ const station = (() => {
     const c = $("#conn");
     c.className = `pill ${ok ? "pill-ok" : "pill-wait"}`;
     c.querySelector("b").textContent = c.title = ok ? "Connected" : "Reconnecting";   // title: a phone shows only the dot
+    // The bell's alarm when the link stays down: what is on screen is stale then.
+    clearTimeout(linkTimer);
+    if (ok) { linkEver = true; linkLostAt = 0; }
+    else if (linkEver && !linkLostAt) linkLostAt = Date.now();
+    if (!ok && linkEver) linkTimer = setTimeout(attentionChanged, LINK_GRACE_MS + 50);
+    attentionChanged();
   }
 
   function connect() {
@@ -1860,6 +2059,7 @@ const station = (() => {
         cfg.call = m.call; cfg.grid = m.grid;
         showIdentity(cfg);
       }
+      attentionChanged();           // mail, a message, a module: any of them can change what needs you
     };
     ws.onclose = () => {
       ws = null;
@@ -1942,7 +2142,15 @@ const station = (() => {
     $("#st-cards").addEventListener("click", openCard);
     $("#st-cards").addEventListener("keydown", openCard);
     document.addEventListener("keydown", hotkey);
-    setInterval(() => { if (home()) { refreshWlCounts(); homeChanged(); } }, 30_000);
+    // Unread mail is the bell's on every view now, not only the Shack's.
+    setInterval(() => { refreshWlCounts(); if (home()) homeChanged(); }, 30_000);
+    toast.onlog = attentionChanged;
+    $("#st-bell").onclick = () => bellOpen(!attn.open);
+    document.addEventListener("click", (e) => {
+      if (attn.open && !e.target.closest?.("#st-bell, #st-bell-pop")) bellOpen(false);
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && attn.open) bellOpen(false); });
+    window.addEventListener("resize", () => { if (attn.open) bellOpen(false); });
     clock();
     setInterval(clock, 1000);
     connect();

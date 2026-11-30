@@ -11,7 +11,15 @@
 //   hello(snapshot)    the server's state for it (on connect, and when switched on)
 //   event(m)           a {"t": "addon", addon: name, ...} message
 //   off()              it was switched off: forget the device's state
-//   tab()              {dot: "ok"|"off"|"tx", off: bool, badge, title} for the nav
+//   tab()              {dot: "ok"|"off"|"tx", off: bool, badge, needs, title} for the
+//                      nav. needs: how many things here want the operator
+//                      (unread messages), a number; it is what the tab's
+//                      badge, its group's badge and the station's bell count.
+//                      A numeric badge without needs is a count of activity
+//                      (signals decoding, stations heard, clients joined):
+//                      it is drawn small beside the name and alerts nobody
+//                      (2026-11-29: "2 new on CW" was two signals decoding).
+//                      A word (CQ, rx, on air) stays a badge
 //   card()             {state, lines: [html]} for the station's Shack; a radio
 //                      add-on may add big, sub (html) and meter {pct, text, tx}
 //                      as the HF radios' cards have
@@ -170,6 +178,17 @@ const addons = (() => {
     host.changed();
   }
 
+  // An add-on's tab() for the nav: `needs` is the alert and becomes the
+  // badge; a numeric badge with no needs is activity, moved to the small text
+  // beside the name (nav.js sub), where it says the same and alerts nobody.
+  function quiet(t) {
+    const n = Number(t.needs);
+    if (Number.isFinite(n) && n > 0) return { ...t, needs: n, badge: n };
+    const out = { ...t, needs: 0 };
+    if (/^\d+$/.test(String(t.badge ?? ""))) { out.sub = String(t.badge); out.badge = ""; }
+    return out;
+  }
+
   // A broken layout() must not take the page's layout down with it.
   function callLayout(name) {
     try { impl[name]?.layout?.(lays[name]); } catch (e) { console.warn(`${name}: layout() failed`, e); }
@@ -184,7 +203,7 @@ const addons = (() => {
       if (!d) return null;
       if (d.error) return { dot: "off", off: true, title: d.error };
       if (!d.on) return { dot: "off", off: true, title: `${d.label} is switched off` };
-      return { title: d.title, ...(impl[name]?.tab?.() || {}) };
+      return quiet({ title: d.title, ...(impl[name]?.tab?.() || {}) });
     },
     card(name) {
       const d = desc[name];

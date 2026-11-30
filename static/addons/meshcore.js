@@ -760,7 +760,7 @@
     event,
     tab() {
       const n = Object.values(unread).reduce((a, b) => a + b, 0);
-      return { dot: connected() ? "ok" : "off", off: !connected(), badge: n || "" };
+      return { dot: connected() ? "ok" : "off", off: !connected(), badge: n || "", needs: n };   // unread: it alerts (addons.js tab())
     },
     card() {
       const c = contacts();

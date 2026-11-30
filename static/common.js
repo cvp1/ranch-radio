@@ -95,7 +95,15 @@ const store = {
 };
 
 // action: {label, fn, ms} adds a button (Undo) and keeps the toast up ms.
+// Every toast is also kept (toast.log, the newest TOAST_LOG_MAX: time, text,
+// level), and a warning stays up twice as long (2026-11-29): a refusal that
+// was on screen for four seconds while you looked at the radio was gone for
+// good. The station page lists the log under its bell (toast.onlog tells it).
+const TOAST_LOG_MAX = 50, TOAST_MS = 4200, TOAST_WARN_MS = 9000;
 function toast(msg, level = "info", action = null) {
+  toast.log.push({ at: Date.now(), msg: String(msg ?? ""), level });
+  if (toast.log.length > TOAST_LOG_MAX) toast.log.shift();
+  try { toast.onlog?.(); } catch { /* the list's problem, not the toast's */ }
   const t = document.createElement("div");
   t.className = `toast ${level}`;
   t.textContent = msg;
@@ -107,8 +115,11 @@ function toast(msg, level = "info", action = null) {
     t.append(" ", b);
   }
   $("#toasts").append(t);
-  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); }, action?.ms || 4200);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); },
+    action?.ms || (level === "warn" ? TOAST_WARN_MS : TOAST_MS));
 }
+toast.log = [];
+toast.onlog = null;
 
 
 function on(el, cond) { el.classList.toggle("on", !!cond); }
