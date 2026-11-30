@@ -105,7 +105,10 @@ writes the first three and prints the other two:
 5. `ranch_radio/manifest.py` — a `MANIFESTS` entry (`family: addon`, `block: ("addons", NAME)`,
    a template, `ASK` fields with `rules`, `needs`).
 
-Then the README's Modules table, and a `changelog.d/<branch>.md` fragment. An add-on that
+Then the README's Modules table (a short row, and the full one in the roll-up under
+it), and a `changelog.d/<branch>.md` fragment. The README is kept at INFO level: each
+section says what an operator needs first, and the detail sits in a `<details>` roll-up
+below it; put new detail in a roll-up, not in the open. An add-on that
 owns a device runs in one process only (`addons/__init__.py`). Groups are
 `radios`, `messaging`, `mesh`, `tools` (`static/nav.js`). The bar's `operate`
 group is the station page's own (`static/station.js` `MODES`: one view per

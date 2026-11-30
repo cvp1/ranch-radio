@@ -444,6 +444,11 @@ try:
     check("  CW has its own choice: the CW panel first, the QSO log behind its tab",
           (bool(on3), off3, b.js(f"{TABS}('cw')")), (True, None, [True, False, ["CW*", "QSO"]]))
     check("  the CW panel at least 420 px tall (it was the upper part of a stack)", on3[3] >= 420, True)
+    # The README's laptop picture (tools/readme_screenshots.py): the radio in
+    # CW where the CW panel is, so the two panes agree. Set at the simulator's
+    # panel, as everywhere here; the route is CW's own, so the view stays.
+    radio_mode("CW", False, 7_030_000)
+    frame_wait("ic7300", "/^7\\.030/.test(document.querySelector('#freq')?.textContent || document.body.textContent)", 5)
     shot("1366x700-cw")
     b.js("location.hash = '#/operate/images'")
     L = laid("images", ["imaging"])

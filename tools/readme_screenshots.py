@@ -11,6 +11,8 @@ Chromium into docs/images/:
     waterfall.png      a simulated IC-7300's spectrum and waterfall
     mission-control.png  a two-radio station's Mission Control (tests/mission_density_page_test.py)
     operate.png        the Operate tab: radio, Roster and Map (tests/operate_page_test.py)
+    operate-laptop.png Operate on a laptop screen, 1366 x 700: the radio beside one pane,
+                       with a tab for the other (tests/operate_modes_page_test.py)
     callcard.png       the Roster with a call card open (tests/callcard_page_test.py)
     wall.png           the wall view, #/wall, with a full Map (tests/wall_page_test.py)
 
@@ -204,6 +206,7 @@ WATERFALL_FILL_S = 25                # seconds of scope frames before the waterf
 STATION_SHOTS = [
     ("mission_density_page_test", "mission-density-1600x1000.png", "mission-control.png", 1600, 880),
     ("operate_page_test", "operate-1600-populated.png", "operate.png", 1600, 1000),
+    ("operate_modes_page_test", "modes-1366x700-cw.png", "operate-laptop.png", 1366, 700),
     ("callcard_page_test", "callcard-roster.png", "callcard.png", 1200, 290),
     ("wall_page_test", "wall-populated.png", "wall.png", 1920, 1080),
 ]
