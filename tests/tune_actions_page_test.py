@@ -309,7 +309,11 @@ def view(hash_, ready):
     return bool(b.wait(ready, 15))
 
 
-CELL = "#mc-bands .bs-cell[data-band=\"{}\"] .bs-tune"
+# The band strip is beside FT8 only (2026-11-30): Operate, which has one mode
+# here (the Roster and the Map; no CW, QSO or Imaging add-on), so its route
+# is #/operate.
+STRIP = "#/operate"
+CELL = "#op-bands .bs-cell[data-band=\"{}\"] .bs-tune"
 OPEN = "#view-addon-propagation .pg-open .pg-tune[data-band=\"{}\"]"
 BOARD = "#view-addon-propagation .pg-board .pg-band .pg-tune[data-band=\"{}\"]"
 TABLE = "#view-addon-propagation .prop-table .pg-tune[data-band=\"{}\"]"
@@ -378,7 +382,7 @@ def focus_on(rid):
                 "!!document.querySelector('#rig-bar .rb-rig.focus button.rb-f') && "
                 "/^\\d+\\.\\d{3}\\.\\d{3}$/.test(document.querySelector('#rig-bar .rb-rig.focus .rb-f').textContent)", 30)
     deliver_station()
-    return bool(ok) and bool(b.wait(f"!!document.querySelector({json.dumps(CELL.format('40m'))})", 10))
+    return bool(ok) and view(STRIP, f"!!document.querySelector({json.dumps(CELL.format('40m'))})")
 
 
 def quiet():
@@ -452,7 +456,7 @@ try:
     acts = []
     acts.append(("a decode's label", click_label("ic7300", "N9ABC")))
     acts.append(("a POTA label", click_label("ic7300", "K2ABC")))
-    view("#/home", f"!!document.querySelector({json.dumps(CELL.format('40m'))})")
+    view(STRIP, f"!!document.querySelector({json.dumps(CELL.format('40m'))})")
     acts.append(("a band cell", click(CELL.format("40m"))))
     check("  a band cell's click flashes the bar's padlock",
           bool(b.wait("document.querySelector('#rig-bar .rb-lock').classList.contains('flash')", 3)), True)
@@ -467,7 +471,7 @@ try:
     check("  the dial unchanged (fresh socket)", dial(IC)[:2], (start_f, start_m))
 
     # Negative control: the same band cell, with only the lock check fooled.
-    view("#/home", f"!!document.querySelector({json.dumps(CELL.format('40m'))})")
+    view(STRIP, f"!!document.querySelector({json.dumps(CELL.format('40m'))})")
     b.js("window.__get = store.get; store.get = (k, d) => k === 'locked' ? false : window.__get(k, d), true")
     click(CELL.format("40m"))
     check("negative control: the lock check fooled, the same band cell retunes (7.150 LSB)",
@@ -490,7 +494,7 @@ try:
     show_table()
     click(TABLE.format("15m"))
     check("a table row (15m): 21,250,000 Hz USB", dial_is(IC, 21_250_000, "USB"), True)
-    view("#/home", f"!!document.querySelector({json.dumps(CELL.format('20m'))})")
+    view(STRIP, f"!!document.querySelector({json.dumps(CELL.format('20m'))})")
     reset()
     click(CELL.format("20m"))
     check("a band cell (20m): where 20m was left, in Hz", dial_is(IC, start_f, start_m), True)

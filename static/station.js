@@ -362,7 +362,7 @@ const station = (() => {
   function applyLayout(plan) {
     const main = $(".st-main"), was = laid;
     for (const v of main.querySelectorAll(":scope > .st-view[data-pane]")) { delete v.dataset.pane; delete v.dataset.slot; }
-    for (const c of [...main.classList]) if (c === "lay" || /^(lay|no|op|panes)-/.test(c)) main.classList.remove(c);
+    for (const c of [...main.classList]) if (c === "lay" || c === "has-strip" || /^(lay|no|op|panes)-/.test(c)) main.classList.remove(c);
     laid = plan ? { name: plan.name, sig: plan.sig, radio: plan.radio?.id || null, addons: plan.addons } : null;
     for (const n of was?.addons || []) if (!laid?.addons.includes(n)) addons.layout(n, { pane: false });
     if (!plan) return;
@@ -408,16 +408,23 @@ const station = (() => {
     if (!plan || plan.sig !== laid?.sig) show();
   }
 
-  // Operate's band strip (PR 3a's, display only): the focus radio's bands.
+  // Operate's band strip (PR 3a's): the focus radio's bands, beside FT8
+  // only (2026-11-30). It counts FT8 decodes and FT8 needs: over the CW,
+  // Phone and Images panes it was about another mode, and it took the height
+  // they needed. One row (bandStrip's slim form); a band's name tunes the
+  // focus radio there through tuneFocus, as the Shack's strip did (PR 4c)
+  // until it left the Shack. has-strip: station.css gives the strip its row
+  // only then, so a view without it has no empty row and gap.
   function operateStrip() {
     if (!laid?.radio) return;     // the wall has no radio pane and its own strip
-    const el = $("#op-bands");
-    // In full for FT8, whose decodes it counts; the short form beside the
-    // other modes' panes, which need the height more (2026-11-29).
-    const compact = !!laid.sig && !/^operate\|digital\|/.test(laid.sig);
-    el.classList.toggle("bs-compact", compact);
-    bandStrip.render(el, { compact, range: live[laid.radio]?.cfg?.caps?.freq || null });
+    const el = $("#op-bands"), r = laid.radio;
+    if (/^operate\|digital\|/.test(laid.sig || "")) {
+      bandStrip.render(el, { slim: true, range: live[r]?.cfg?.caps?.freq || null,
+        radio: radios.find((x) => x.id === r)?.name || "", autoTune: !!live[r]?.cfg?.auto_tune,
+        tune: (band) => tuneFocus({ band }) });
+    } else el.hidden = true;
     $("#view-operate").hidden = el.hidden;
+    $(".st-main").classList.toggle("has-strip", !el.hidden);
   }
 
   // ---------- Listen in the rig bar (UX plan PR 1c, 2026-11-19)
@@ -1891,15 +1898,9 @@ const station = (() => {
     }
     mission.mount(el);
     wall.mount();                 // the wall's spectrum back in its slot (PR 5a)
-    // The band strip under the clock row (UX plan PR 3a, 2026-11-19): the
-    // bands the focus radio covers. From PR 4c (2026-11-19) a cell's band
-    // button tunes the focus radio to that band through tuneFocus.
-    const fr = present().find((x) => x.id === focusId());
-    // compact (2026-11-23): bands where every source answered "nothing" shrink
-    // to their name, and the strip's key folds behind a toggle; Operate and the
-    // wall keep the full strip.
-    bandStrip.render($("#mc-bands"), { compact: true, range: live[fr?.id]?.cfg?.caps?.freq || null, radio: fr?.name || "",
-      autoTune: !!live[fr?.id]?.cfg?.auto_tune, tune: (band) => tuneFocus({ band }) });
+    // No band strip here from 2026-11-30 (UX plan PR 3a put it under the
+    // clock row): it is FT8's, and is beside FT8 (operateStrip). What the
+    // bands are doing is still one line on the Propagation card.
     // The view is redrawn often: every pulse starts at the same point of one
     // 3.2 s clock (its periods divide it), so a redraw never restarts one.
     $("#view-home").style.setProperty("--sync", `-${Date.now() % 3200}ms`);

@@ -54,7 +54,7 @@ on **the Shack** (called Mission Control before 2026-11-23): what's on the
 air, what needs you, and every radio and service, on one screen at 1440x900
 or larger.
 
-![The Shack: the rig bar with STOP TX for all HF radios, what's on the air and what needs you, the band strip, the Now row of needed stations, the radios, messaging, mesh and tools](docs/images/mission-control.png)
+![The Shack: the rig bar with STOP TX for all HF radios, what's on the air and what needs you, the Now row of needed stations, the radios, messaging, mesh and tools](docs/images/mission-control.png)
 
 - **The rig bar** sits under the top bar on every view. Each HF radio shows
   its frequency, mode, band and S-meter (watts in red while it's on the
@@ -76,20 +76,15 @@ or larger.
   switch them on; on, something new raises a desktop notification while the
   page is not in front, in the page's own words (a count, a radio's name),
   never text from the air. Key **a** opens the panel.
-- **The band strip** has one cell per band. Each cell shows the decodes
-  heard here in the last hour, the stations that reported hearing you, and
-  the forecast opening, each from its own source. A source that isn't set up
-  says so instead of showing zero. A band's name tunes the focus radio
-  there.
 - **Now** lists up to five fresh stations JTDX decoded that you need (a new
   DXCC, band, mode or grid). A click answers one through JTDX, exactly as a
   click on its Roster row does. Beside it, **Log** shows QSOs, DXCC and
   grids worked and confirmed.
 - **Keys:** 1 to 9 open a card's tab, and 0 comes back.
 
-**Operate** puts the focus radio beside what the mode you are working needs,
-under the band strip (1100 px wide or more). There is one view per mode, for
-the add-ons the station runs:
+**Operate** puts the focus radio beside what the mode you are working needs
+(1100 px wide or more). There is one view per mode, for the add-ons the
+station runs:
 
 | Mode | Beside the radio |
 |---|---|
@@ -106,7 +101,17 @@ settings, filter and AGC. CW, QSO and Imaging are reached here instead of from
 their own tabs while Operate can be shown; **Full page** in a pane's head opens
 that add-on alone.
 
-![The Operate tab: the focus radio's compact page with its scope, the Roster of decoded stations and the Map](docs/images/operate.png)
+**The band strip** is one row over FT8's panes, and only there: it counts FT8
+decodes, so it has nothing to say beside CW, Phone or Images, or on the Shack.
+Each band that has something shows its name, the decodes heard here in the
+last hour, a tick and a count for the stations that reported hearing you, a
+dot when a forecast path is open now, and how many stations you need; a quiet
+band is just its name. Hover any of them for its source and detail. A source
+that isn't set up or isn't answering says so once beside the row instead of
+showing zero. A band's name tunes the focus radio there. **Key** explains the
+marks and links to the Propagation tab, which has every band in full.
+
+![The Operate tab in FT8: the band strip in one row, then the focus radio's compact page with its scope, the Roster of decoded stations and the Map](docs/images/operate.png)
 
 - **Spots on the scope.** Each radio's spectrum names the stations JTDX
   decoded and the POTA activators the Map add-on has, most needed first. A
@@ -385,8 +390,8 @@ A band with no decodes reads "no data", never closed: a receiver hears only
 the band it's tuned to. A source that can't be reached reads "unknown", never
 zero. PSKReporter is asked at most every 10 minutes.
 
-**Needed near you.** Add `"near": true` to the `pskreporter` block and Mission
-Control's band strip gains a fourth fact on every band: how many stations you
+**Needed near you.** Add `"near": true` to the `pskreporter` block and the
+band strip over Operate's FT8 view gains a fourth fact on every band: how many stations you
 still need (new DXCC or new grid, on that band or in that mode, the Roster's
 strong levels) that receivers in your 4-character grid decoded in the last 15
 minutes. So "15m: 3 need" shows while JTDX sits on 20 m; the tooltip names the

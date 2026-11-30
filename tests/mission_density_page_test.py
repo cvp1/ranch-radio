@@ -177,11 +177,12 @@ try:
     b.wait("document.querySelector('#conn b')?.textContent === 'Connected'")
     b.wait("!!document.querySelector('#rig-bar .rb-rig.focus')")
     # Everything the fixture shows: both radios live, Winlink's mailbox, the
-    # mesh, every add-on's card (five Tools ones), the band strip.
+    # mesh, every add-on's card (five Tools ones).
     b.wait("document.querySelectorAll('#st-cards .mc-f').length === 2 && "
            "document.querySelectorAll('.mc-lane-tools .mc-card').length === 5 && "
-           "/Inbox \\d+/.test(document.querySelector('.mc-lane-messaging')?.textContent || '') && "
-           "!document.querySelector('#mc-bands').hidden", timeout=60)
+           "/Inbox \\d+/.test(document.querySelector('.mc-lane-messaging')?.textContent || '')", timeout=60)
+    # The band strip left the Shack 2026-11-30 (it is FT8's: Operate's FT8 view).
+    check("no band strip on the Shack", b.js("document.querySelectorAll('#view-home .bs-cells, #mc-bands').length"), 0)
 
     print("# now: the band strip's filter")
     check("no logbook sync: Now says so, from the Roster's own snapshot",
@@ -264,13 +265,13 @@ try:
     size(390, 844, mobile=True)
     order = b.wait("(() => { const at = (s) => { const e = document.querySelector(s);"
                    " return e && !e.closest('[hidden]') ? Math.round(e.getBoundingClientRect().top) : null; };"
-                   " const o = { bands: at('#mc-bands'), air: at('#mc-air'), needs: at('#mc-needs'), now: at('#mc-now .mc-now-list'),"
+                   " const o = { air: at('#mc-air'), needs: at('#mc-needs'), now: at('#mc-now .mc-now-list'),"
                    " radios: at('.mc-lane-radios'), log: at('#mc-log'), messaging: at('.mc-lane-messaging'),"
                    " tools: at('.mc-lane-tools') };"
                    " return Object.values(o).every((v) => v !== null) && o; })()")
     ranked = sorted(order, key=lambda k: (order[k], k)) if order else []
-    check("on air and needs, Now, radios, bands, the rest (top to bottom)",
-          bool(order) and order["air"] <= order["needs"] < order["now"] < order["radios"] < order["bands"]
+    check("on air and needs, Now, radios, the rest (top to bottom)",
+          bool(order) and order["air"] <= order["needs"] < order["now"] < order["radios"]
           < min(order["log"], order["messaging"], order["tools"]) or ranked, True)
     check("  STOP TX in view", b.wait(STOP_SEEN), True)
     check("  nothing wider than the screen",
