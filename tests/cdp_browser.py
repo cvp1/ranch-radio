@@ -12,7 +12,16 @@ import urllib.request
 
 import aiohttp
 
-START_S = 30                      # Chromium starts slowly on a loaded 2-CPU runner
+# How long Chrome gets to open its DevTools port. Chromium starts slowly on a
+# loaded 2-CPU runner, and slowest the first time on a fresh one: 30 s was
+# not enough twice in one morning (2026-11-30, two pull requests' CI: the
+# shard's first test was a page test, Chrome was still running at 30 s with
+# the port not yet open, and the test failed at 35 s before loading a page;
+# both passed on a re-run). The simulators these tests start get 60 s. A
+# ceiling on a positive wait: a healthy start returns in about a second, a
+# Chrome that exits still fails at once, and one that never opens the port
+# fails here, later, with the same report (cdp_browser_test).
+START_S = 90
 TAIL_LINES, TAIL_BYTES = 20, 4000  # how much of Chrome's stderr a failure shows
 
 

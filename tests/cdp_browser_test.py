@@ -72,7 +72,7 @@ def start(chrome, bound=None):
 try:
     print("# a Chrome that exits", flush=True)
     msg, took, left = start(fake("exits", 'sys.stderr.write("early line\\nboom: no usable sandbox\\n"); sys.exit(3)'))
-    check("it fails at once, not after the 30 s bound", took < 10, True)
+    check("it fails at once, not after the start bound", took < 10, True)
     check("  it names the exit code", "exited with code 3" in msg, True)
     check("  it shows Chrome's stderr", "boom: no usable sandbox" in msg, True)
     check("  it keeps the old words, for anyone grepping CI logs", msg.startswith("chromium did not start"), True)
