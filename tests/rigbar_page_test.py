@@ -230,6 +230,21 @@ try:
     check("  the compact radio: name and frequency, no meter",
           (b.js(f"{SHOWN}({Q}.querySelector('.rb-f'))"), b.js(f"{SHOWN}({Q}.querySelector('.rb-meter'))")), (True, False))
     check("  a radio's name opens its tab", b.js(f"{G}.querySelector('a.rb-name').getAttribute('href')"), "#/g90")
+    # The compact radio gives way when the bar is full (2026-11-30): its
+    # frequency is left out whole, its name stays, the entry stays one row.
+    # INSIDE: is this part drawn within the entry's box? Squeezed: the least
+    # room the bar would ever give it (its flex basis, with nothing to grow into).
+    INSIDE = ("((q, s) => { const c = q.getBoundingClientRect(), e = q.querySelector(s).getBoundingClientRect(); "
+              "return e.width > 0 && e.top >= c.top && e.bottom <= c.bottom + 1 && e.left >= c.left && e.right <= c.right + 1; })")
+    check("  with room the compact radio's frequency is whole, inside its entry", b.js(f"{INSIDE}({Q}, '.rb-f')"), True)
+    b.js(f"{Q}.style.flex = '0 0 0'")
+    check("  squeezed to its least: its name whole, its frequency left out, one row high",
+          b.wait(f"!{INSIDE}({Q}, '.rb-f') && [{INSIDE}({Q}, '.rb-name'), {INSIDE}({Q}, '.rb-f'), "
+                 f"Math.round({Q}.getBoundingClientRect().height)]", 5), [True, False, 28])
+    b.js(f"{Q}.style.flex = ''")
+    check("  with room again it is back", bool(b.wait(f"{INSIDE}({Q}, '.rb-f')", 5)), True)
+    check("  the focus radio's entry never gives way (it is not one of these)",
+          b.js(f"[getComputedStyle({G}).flexWrap, getComputedStyle({G}).overflow]"), ["nowrap", "visible"])
     # PR 1d (2026-11-19): the focus frequency is a typed entry (tune_path_page_test).
     check("  the focus frequency is the typed entry's button, beside the padlock",
           b.js(f"{G}.querySelector('.rb-f').tagName + ' ' + !!{G}.querySelector('.rb-lock')"), "BUTTON true")
@@ -274,8 +289,14 @@ try:
         f = c.makefile("r")
         c.sendall(b"T 1\n")
         f.readline()
-        check("5. the compact radio keyed: ON AIR and Release TX all the same",
-              bool(b.wait(f"{Q}?.classList.contains('tx') && {SHOWN}({Q}.querySelector('.rb-release'))", 5)), True)
+        # Measured in the same step that sees it keyed (its 2 s limit unkeys it):
+        # squeezed to its least, a radio on the air keeps its whole entry.
+        SQ = (f"(() => {{ const q = {Q}; q.style.flex = '0 0 0'; "
+              f"const out = ['.rb-name', '.rb-f', '.rb-air', '.rb-release'].map((s) => {INSIDE}(q, s)); q.style.flex = ''; return out; }})()")
+        keyed = b.wait(f"{Q}?.classList.contains('tx') && {SHOWN}({Q}.querySelector('.rb-release')) && {SQ}", 5)
+        check("5. the compact radio keyed: ON AIR and Release TX all the same", bool(keyed), True)
+        check("  squeezed to its least while keyed: nothing of it is given up (name, frequency, ON AIR, Release TX)",
+              keyed, [True, True, True, True])
         check("  its server's notice is a toast, named for the radio",
               bool(b.wait("[...document.querySelectorAll('#toasts .toast')].some((t) => "
                           "t.textContent.startsWith('QMX: Transmitter released'))", 10)), True)
@@ -344,6 +365,12 @@ try:
     check("  each radio's chip reads STOPPED and opens its tab",
           b.js(f"[{G}, {Q}].map((e) => e.querySelector('.rb-tag').textContent + ' ' + e.querySelector('.rb-tag').getAttribute('href'))"),
           ["STOPPED #/g90", "STOPPED #/qmx"])
+    # A latched radio's entry does not give way (2026-11-30): STOPPED is how
+    # the bar says which radio is latched.
+    b.js(f"{Q}.style.flex = '0 0 0'")
+    check("  squeezed to its least, the compact radio keeps STOPPED and its frequency",
+          b.js(f"['.rb-name', '.rb-f', '.rb-tag'].map((s) => {INSIDE}({Q}, s))"), [True, True, True])
+    b.js(f"{Q}.style.flex = ''")
     check("  the intents are done", b.js(f"Object.keys({INTENTS}).length"), 0)
     # A press's own notices ("STOP TX: transmitter released..." and
     # "Transmitter released: STOP TX pressed", sent on every press since

@@ -61,6 +61,10 @@ or larger.
   air); a click on another radio makes it the focus. On the focus radio
   you can type a frequency, lock tuning, and start or stop **Listen** from
   any tab.
+  When the bar is full the other entries give way so STOP TX stays on the
+  same row: a handheld's entry shortens to its name first, then the other
+  HF radios give up their frequency. A radio that is on the air, latched by
+  STOP TX or armed for Winlink always keeps its whole entry.
 - **STOP TX all HF** at the right of the bar sends every HF radio the same
   STOP TX its own page sends, then shows what each one confirmed. It reads
   TX STOPPED only when every radio reports the latch. Each radio page keeps
