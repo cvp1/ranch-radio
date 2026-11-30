@@ -262,25 +262,36 @@ a.st-card:hover { border-color: rgba(var(--accent-rgb), .45); color: var(--text)
 .rb-rig:not(.focus):not(.rb-aux):hover, .rb-rig:not(.focus):focus-visible { border-color: rgba(var(--accent-rgb), .45); }
 .rb-rig:not(.focus):not(.rb-aux) :is(.rb-mode, .rb-band, .rb-meter, .rb-lvl) { display: none; }
 /* A radio add-on (the UV-50PRO, 2026-11-28): shown in full, never the focus,
-   so it takes no click but its name's. It gives way first when the bar is
-   full (2026-11-30): on a 1366 px screen four radios and STOP TX did not fit
-   one row, and STOP TX took a second row of every view, 34 px of a 700 px
-   screen. The entry takes the room that is left, up to its own width, and a
-   part that does not fit is left out whole, never cut: its parts wrap onto a
-   second line that is clipped away (level and meter first, then band and
-   mode, then its frequency and channel). Its name always stays (min-content
-   is its widest part), and while it transmits ON AIR stays beside the name.
-   It has to go that far: while the focus radio transmits its own entry grows
-   by ON AIR and Release TX, and at 1280 px a wider minimum here wrapped the
-   bar for the length of every transmission, moving the whole page down and
-   back. The bar wraps only when even the name does not fit. The ::before is
-   a strut: the first line keeps the entry's height, so the parts sit centred
-   as in every other entry. */
-.rb-rig.rb-aux { cursor: default; flex: 1 1 0; min-width: min-content; max-width: max-content;
+   so it takes no click but its name's.
+
+   Every entry but the focus radio's gives way when the bar is full
+   (2026-11-30). On a 1366 px screen four radios and STOP TX did not fit one
+   row, and STOP TX took a second row of every view, 34 px of a 700 px screen;
+   and while the focus radio transmits its own entry grows by ON AIR and
+   Release TX, which at 1280 px and under wrapped the bar for the length of
+   every transmission and moved the whole page down and back (seen on a live
+   FT8 cycle; a 1920 x 1080 laptop at 1.5x is a 1256 px window).
+
+   An entry takes the room that is left, up to its own width, and a part that
+   does not fit is left out whole, never cut: its parts wrap onto a second
+   line that is clipped away. Its name always stays (min-content is its widest
+   part). The add-on's entry goes first, down to its name (level and meter,
+   then band and mode, then frequency and channel): an HF radio's share of
+   the room is 1000 to its 1. Then the other HF radios give up their
+   frequency, or the word that stands there ("offline", "no answer": the dot
+   and the bell still say so). What is never given up: an HF radio that is on
+   the air, STOP TX latched or armed for Winlink keeps its whole entry (ON
+   AIR, Release TX and the tag are how you see and stop it), and the add-on's
+   keeps ON AIR beside its name. The bar wraps only when even that does not
+   fit. The ::before is a strut: the first line keeps the entry's height, so
+   the parts sit centred as in the focus entry. */
+.rb-rig:not(.focus) { flex: 1000 1 0; min-width: min-content; max-width: max-content;
   flex-wrap: wrap; align-content: flex-start; height: 28px; row-gap: 28px; overflow: hidden; }
+.rb-rig:not(.focus)::before { content: ""; order: -3; height: 22px; margin-right: -8px; }
+.rb-rig:not(.focus) .rb-name { order: -2; }
+.rb-rig:not(.focus):not(.rb-aux):is(.tx, :has(.rb-tag:not([hidden]))) { min-width: max-content; }
+.rb-rig.rb-aux { cursor: default; flex-grow: 1; }
 .rb-rig.rb-aux.tx { min-width: 13em; }
-.rb-rig.rb-aux::before { content: ""; order: -3; height: 22px; margin-right: -8px; }
-.rb-aux .rb-name { order: -2; }
 .rb-aux .rb-air { order: -1; }
 .rb-ch { color: var(--text); }
 .rb-rig.focus { background: rgba(var(--accent-rgb), .06); border-color: rgba(var(--accent-rgb), .35); }
