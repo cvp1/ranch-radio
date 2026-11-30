@@ -101,6 +101,14 @@ settings, filter and AGC. CW, QSO and Imaging are reached here instead of from
 their own tabs while Operate can be shown; **Full page** in a pane's head opens
 that add-on alone.
 
+How the panes sit follows the window. At 1500 px wide or more the radio and
+the mode's two panes are side by side. Narrower, the two panes go one over the
+other beside the radio when the window is at least 900 px high. On a shorter
+screen (a 1366 x 768 laptop) there is no room for that, so the radio has one
+pane beside it at full height and the pane's head has a tab for each: **Roster**
+and **Map** in FT8, **CW** and **QSO** in CW, **QSO** and **Map** in Phone. The
+choice is remembered for each mode.
+
 **The band strip** is one row over FT8's panes, and only there: it counts FT8
 decodes, so it has nothing to say beside CW, Phone or Images, or on the Shack.
 Each band that has something shows its name, the decodes heard here in the

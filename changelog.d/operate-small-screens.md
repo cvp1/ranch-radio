@@ -1,0 +1,21 @@
+### Changed
+
+- **Operate fits a laptop screen.** Under 1500 px wide the mode's two panes
+  were always one over the other beside the radio, whatever the height: on a
+  1366 x 700 screen that left each 232 px, three Roster rows. Under 900 px
+  high the radio now has one pane beside it at full height (509 px on that
+  screen, and wider: 759 px against 599), and the pane's head has a tab for
+  each of the mode's panes (Roster and Map, CW and QSO, QSO and Map). The
+  choice is remembered per mode. Taller or wider windows are as before.
+
+### Fixed
+
+- **STOP TX no longer takes a second row of the rig bar on a laptop.** With
+  four radios the bar did not fit 1366 px, and STOP TX wrapped under it on
+  every view. A handheld's entry (the UV-PRO add-on's) now gives way first:
+  what does not fit of it is left out whole (its level and meter, then band
+  and mode), its name stays, and ON AIR stays beside the name. The bar wraps
+  only when that is not enough.
+- **The station's name and the clock no longer break onto two lines** in a
+  window around 1280 px wide, which made every view's header taller. The
+  callsign beside the name shortens first.

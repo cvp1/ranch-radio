@@ -362,6 +362,7 @@ const station = (() => {
   function applyLayout(plan) {
     const main = $(".st-main"), was = laid;
     for (const v of main.querySelectorAll(":scope > .st-view[data-pane]")) { delete v.dataset.pane; delete v.dataset.slot; }
+    delete main.dataset.tab;
     for (const c of [...main.classList]) if (c === "lay" || c === "has-strip" || /^(lay|no|op|panes)-/.test(c)) main.classList.remove(c);
     laid = plan ? { name: plan.name, sig: plan.sig, radio: plan.radio?.id || null, addons: plan.addons } : null;
     for (const n of was?.addons || []) if (!laid?.addons.includes(n)) addons.layout(n, { pane: false });
@@ -375,6 +376,55 @@ const station = (() => {
       if (plan.mode) { v.dataset.slot = String(i + 1); fullPageLink(v, n); }
       addons.layout(n, { pane: true, ...(plan.opts || {}) });
     });
+    if (plan.mode) paneTabs(plan);
+  }
+
+  // One pane at a time on a short screen (2026-11-30). Under 1500 px wide a
+  // mode's two panes sat one over the other beside the radio, whatever the
+  // height: on a 1366 x 700 laptop that was 232 px each, three Roster rows.
+  // Under 900 px high station.css now shows one of them at full height, and
+  // each pane's head carries these tabs to pick which (its own name, then the
+  // other's). The choice is kept per mode in this browser ("operate.tab.<mode>",
+  // the add-on's name); the mode's own panel is first. Taller or wider windows
+  // show both panes as before, and the tabs stay hidden (station.css decides:
+  // nothing here reads the window's size). Layout only: a tab sends nothing.
+  const opTab = {};               // mode -> the pane picked on this visit (kept even with storage off)
+  function paneTabs(plan) {
+    const main = $(".st-main"), names = plan.addons;
+    const label = (n) => addons.list().find((d) => d.name === n)?.label || n;
+    const kept = opTab[plan.mode] || store.get(`operate.tab.${plan.mode}`, "");
+    const on = names.includes(kept) ? kept : names[0];
+    if (names.length < 2) delete main.dataset.tab; else main.dataset.tab = String(names.indexOf(on) + 1);
+    for (const n of names) {
+      const head = document.querySelector(`#view-addon-${CSS.escape(n)} .addon-head`);
+      if (!head) continue;
+      head.querySelector(".op-tabs")?.remove();
+      if (names.length < 2) continue;
+      const tabs = document.createElement("span");
+      tabs.className = "op-tabs";
+      tabs.setAttribute("role", "tablist");
+      tabs.setAttribute("aria-label", `${plan.label}: which pane is beside the radio`);
+      for (const m of names) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "op-tab";
+        b.setAttribute("role", "tab");
+        b.setAttribute("aria-selected", String(m === on));
+        b.dataset.tab = m;
+        b.textContent = label(m);
+        b.title = m === on ? `${label(m)} is beside the radio` : `Show ${label(m)} beside the radio instead`;
+        b.onclick = () => {
+          opTab[plan.mode] = m;
+          try { store.set(`operate.tab.${plan.mode}`, m); } catch { /* storage off: this visit only */ }
+          paneTabs(plan);
+          // The pane was not drawn while the other one showed: its add-on sizes itself again.
+          addons.layout(m, { pane: true, ...(plan.opts || {}) });
+          document.querySelector(`#view-addon-${CSS.escape(m)} .op-tab[aria-selected="true"]`)?.focus();
+        };
+        tabs.append(b);
+      }
+      head.prepend(tabs);
+    }
   }
 
   // In a pane an add-on is narrower than on its own page: a link in its head

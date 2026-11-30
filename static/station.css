@@ -3,6 +3,18 @@
 
 body.station { overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
 .station .topbar { flex: none; gap: 14px; width: 100%; }
+/* A laptop-width window (2026-11-30): at 1280 px the bar's parts did not fit,
+   and it was the station's name and the clock that broke onto two lines,
+   making every view's header taller. The callsign beside the name gives way
+   first (it shortens to an ellipsis), then the tabs scroll as they always
+   could; the name and the clock stay whole on one line. Wider than a phone
+   only: under 860 px the bar has its own rules below. */
+@media (min-width: 861px) {
+  .station .topbar .brand { flex: 0 100 auto; min-width: 0; white-space: nowrap; }
+  .station .topbar :is(.brand-mark, .brand-name) { flex: none; }
+  .station .topbar .brand-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .station .topbar :is(.clock, #conn, .st-bell) { flex: none; white-space: nowrap; }
+}
 .st-nav { display: flex; gap: 4px; padding: 3px; border-radius: 12px; overflow-x: auto; scrollbar-width: none;
   background: rgba(0,0,0,.25); border: 1px solid var(--line); }
 .st-tab { display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 12px; border-radius: 9px;
@@ -166,6 +178,28 @@ a.sb-item::after { content: " →"; color: var(--dim); }
   .st-main.lay-operate.panes-1 { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
     grid-template-rows: var(--strip-row) minmax(0, 1fr); grid-template-areas: var(--strip) "radio s1"; }
 }
+/* A short screen (2026-11-30): under 900 px high there is no room for two
+   panes one over the other (1366 x 700 left them 232 px each), so the radio
+   has ONE of the mode's panes beside it, at full height, and the pane's head
+   has tabs for which (station.js paneTabs sets data-tab; the hidden pane is
+   still the add-on's own view, never moved). The radio takes 43%: its page is
+   one column in a pane, and the add-on is what needs the width. Taller, or
+   1500 px and wider, both panes show as above and the tabs are hidden. */
+.op-tabs { display: none; gap: 4px; margin: -3px 0 -3px -4px; }
+.op-tab { padding: 3px 9px; border: 1px solid var(--line); border-radius: 7px; background: none; cursor: pointer;
+  font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.op-tab:hover, .op-tab:focus-visible { color: var(--text); border-color: rgba(var(--accent-rgb), .45); }
+.op-tab[aria-selected="true"] { color: var(--text); background: rgba(var(--accent-rgb), .12); border-color: rgba(var(--accent-rgb), .4); }
+@media (max-width: 1499px) and (max-height: 899px) {
+  .st-main.lay-operate.panes-2 { grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
+    grid-template-rows: var(--strip-row) minmax(0, 1fr); grid-template-areas: var(--strip) "radio pane"; }
+  .st-main.lay-operate.panes-2 > [data-slot] { grid-area: pane; }
+  .st-main.lay-operate.panes-2[data-tab="1"] > [data-slot="2"],
+  .st-main.lay-operate.panes-2[data-tab="2"] > [data-slot="1"] { display: none; }
+  .st-main.lay-operate.panes-2 .addon-head > .op-tabs { display: inline-flex; }
+  .st-main.lay-operate.panes-2 .addon-head > .op-tabs + .label { display: none; }
+  .st-main.lay-operate.panes-1 { grid-template-columns: minmax(0, 43fr) minmax(0, 57fr); }
+}
 /* An add-on in a pane: a link to its own page (station.js fullPageLink), and
    its width is the pane's, so its rules follow the pane, not the window. */
 .addon-full { display: none; text-decoration: none; }
@@ -228,8 +262,20 @@ a.st-card:hover { border-color: rgba(var(--accent-rgb), .45); color: var(--text)
 .rb-rig:not(.focus):not(.rb-aux):hover, .rb-rig:not(.focus):focus-visible { border-color: rgba(var(--accent-rgb), .45); }
 .rb-rig:not(.focus):not(.rb-aux) :is(.rb-mode, .rb-band, .rb-meter, .rb-lvl) { display: none; }
 /* A radio add-on (the UV-50PRO, 2026-11-28): shown in full, never the focus,
-   so it takes no click but its name's. */
-.rb-rig.rb-aux { cursor: default; }
+   so it takes no click but its name's. It gives way first when the bar is
+   full (2026-11-30): on a 1366 px screen four radios and STOP TX did not fit
+   one row, and STOP TX took a second row of every view, 34 px of a 700 px
+   screen. The entry takes the room that is left, up to its own width, and a
+   part that does not fit is left out whole, never cut: its parts wrap onto a
+   second line that is clipped away (level and meter first, then band and
+   mode). Its name stays, and ON AIR next to it. The bar wraps only when
+   even that is not enough. The ::before is a strut: the first line keeps the
+   entry's height, so the parts sit centred as in every other entry. */
+.rb-rig.rb-aux { cursor: default; flex: 1 1 0; min-width: 14em; max-width: max-content;
+  flex-wrap: wrap; align-content: flex-start; height: 28px; row-gap: 28px; overflow: hidden; }
+.rb-rig.rb-aux::before { content: ""; order: -3; height: 22px; margin-right: -8px; }
+.rb-aux .rb-name { order: -2; }
+.rb-aux .rb-air { order: -1; }
 .rb-ch { color: var(--text); }
 .rb-rig.focus { background: rgba(var(--accent-rgb), .06); border-color: rgba(var(--accent-rgb), .35); }
 .rb-rig.tx { background: rgba(255,77,94,.08); border-color: rgba(255,77,94,.6); }

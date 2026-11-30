@@ -27,6 +27,11 @@ page. The browser reaches no network. Nothing transmits. Checks:
   8. with only CW on there is one plain tab, named for the mode
   9. at 1200 the panes stack beside the radio; at 900 there is no Operate and
      CW, QSO and Imaging are back in their drawers
+ 10. a laptop screen (1366 x 700, 2026-11-30): too short for two panes one
+     over the other, so the radio has one of the mode's panes beside it at
+     full height, and tabs in the pane's head pick which; the choice is kept
+     per mode; a one-pane mode has no tabs; taller (1366 x 1000) both panes
+     show again and the tabs are gone; the header is one line at 1280
   N. none of it sends a radio anything: no set, no key, from the station page
      or the radio's frame (only its ping)
 
@@ -394,6 +399,76 @@ try:
           (sorted(b.js(f"{MENU}('tools')")), b.js(f"{MENU}('radios').includes('#/qso')")), (["#/cw", "#/imaging", "#/map", "#/roster"], True))
     resize(1600)
     check("  back at 1600 the group is back", bool(b.wait(f"{MENU}('operate').length === 5", 5)), True)
+
+    # 10. A laptop screen: one pane at a time, at full height.
+    PANE = f"((n) => {{ const v = document.getElementById('view-addon-' + n); return {SHOWN}(v) ? {BOX}(v) : null; }})"
+    TABS = ("((n) => { const h = document.querySelector('#view-addon-' + n + ' .addon-head'); "
+            f"return [{SHOWN}(h.querySelector('.op-tabs')), {SHOWN}(h.querySelector('.label')), "
+            "[...h.querySelectorAll('.op-tab')].map((x) => x.textContent + (x.getAttribute('aria-selected') === 'true' ? '*' : ''))]; })")
+
+    def one(mode, on, off, timeout=8):
+        """Wait for `mode` with pane `on` beside the radio and `off` not drawn; [radio box, pane box]."""
+        b.wait(f"document.querySelector('.st-main').classList.contains('op-{mode}') && !!{PANE}('{on}') && !{PANE}('{off}')", timeout)
+        return [b.js(f"{BOX}(document.querySelector('#view-radio'))"), b.js(f"{PANE}('{on}')"), b.js(f"{PANE}('{off}')")]
+
+    b.js("localStorage.removeItem('ic7300.operate.tab.digital'); localStorage.removeItem('ic7300.operate.tab.cw')")
+    b.js("location.hash = '#/operate/digital'")
+    laid("digital", ["roster", "map"])
+    check("10. at 1600 x 1000 a pane's head has its name, and no tabs on show",
+          b.js(f"{TABS}('roster')"), [False, True, ["Roster*", "Map"]])
+    top16 = b.js("Math.round(document.querySelector('.st-main').getBoundingClientRect().top)")
+    resize(1366, 700)
+    rb, on, off = one("digital", "roster", "map")
+    check("  at 1366 x 700: the radio and ONE pane, the mode's own (the Roster); the Map is not drawn",
+          (bool(on), off, on and rb[0] < on[0] and rb[1] == on[1] and rb[3] == on[3], on and overlap(rb, on)), (True, None, True, 0))
+    check("  the pane has the height: at least 420 px tall and 700 px wide (it was 232 px, stacked)",
+          (on[3] >= 420, on[2] >= 700, rb[2] >= 480), (True, True, True))
+    check("  the radio about 43% of the row", round(rb[2] / (rb[2] + on[2]) * 100), 43)
+    check("  its head has the tabs in place of its name, its own marked", b.js(f"{TABS}('roster')"), [True, False, ["Roster*", "Map"]])
+    S = b.js(STRIP)
+    check("  the band strip is still one row", (S[:2], S[3] <= 34), ([True, True], True))
+    check("  the layout starts no lower than at 1600 (the header and the rig bar are one row each)",
+          b.js("Math.round(document.querySelector('.st-main').getBoundingClientRect().top)"), top16)
+    shot("1366x700-ft8")
+    b.js("document.querySelector('#view-addon-roster .op-tab[data-tab=\"map\"]').click()")
+    rb2, on2, off2 = one("digital", "map", "roster")
+    check("  the Map tab: the Map takes the pane's place, the Roster is not drawn", (on2, off2), (on, None))
+    check("  its head marks Map; focus is on that tab",
+          (b.js(f"{TABS}('map')"), b.js("document.activeElement?.dataset?.tab")), ([True, False, ["Roster", "Map*"]], "map"))
+    check("  the map draws at the pane's size",
+          bool(b.wait("(() => { const w = document.querySelector('#view-addon-map .rm-wrap'); return !!w && w.getBoundingClientRect().height >= 250; })()", 5)), True)
+    check("  the choice is kept for this mode, by the add-on's name", b.js("localStorage.getItem('ic7300.operate.tab.digital')"), '"map"')
+    shot("1366x700-ft8-map")
+    b.js("location.hash = '#/operate/cw'")
+    rb3, on3, off3 = one("cw", "cw", "qso")
+    check("  CW has its own choice: the CW panel first, the QSO log behind its tab",
+          (bool(on3), off3, b.js(f"{TABS}('cw')")), (True, None, [True, False, ["CW*", "QSO"]]))
+    check("  the CW panel at least 420 px tall (it was the upper part of a stack)", on3[3] >= 420, True)
+    shot("1366x700-cw")
+    b.js("location.hash = '#/operate/images'")
+    L = laid("images", ["imaging"])
+    check("  Images has one pane and so no tabs; its name is in its head",
+          (b.js("document.querySelectorAll('#view-addon-imaging .op-tab').length"), b.js(f"{SHOWN}(document.querySelector('#view-addon-imaging .addon-head .label'))"),
+           L["boxes"][1][3] >= 420), (0, True, True))
+    b.js("location.hash = '#/operate/digital'")
+    rb4, on4, off4 = one("digital", "map", "roster")
+    check("  back on FT8: still the Map", (bool(on4), off4), (True, None))
+    resize(1366, 1000)
+    L = laid("digital", ["roster", "map"])
+    bx = L["boxes"]
+    check("  at 1366 x 1000 there is the height: both panes, one over the other, and no tabs",
+          (L["shown"], bx[1][0] == bx[2][0], bx[1][1] + bx[1][3] <= bx[2][1], b.js(f"{TABS}('roster')")[:2], b.js(f"{TABS}('map')")[:2]),
+          (True, True, True, [False, True], [False, True]))
+    resize(1280, 660)
+    one("digital", "map", "roster")
+    check("  at 1280 x 660 the header is one line: the station's name and the clock are not broken",
+          b.js("[document.querySelector('#st-name'), document.querySelector('#utc')].map((e) => e.getBoundingClientRect().height < 30)"
+               ".concat(Math.round(document.querySelector('.topbar').getBoundingClientRect().height) <= 66)"), [True, True, True])
+    check("  nothing is wider than the window", b.js("document.documentElement.scrollWidth <= innerWidth"), True)
+    b.js("localStorage.removeItem('ic7300.operate.tab.digital')")
+    resize(1600)
+    b.js("location.hash = '#/operate/cw'")
+    laid("cw", ["cw", "qso"])
 
     # N. Nothing was sent to a radio.
     sent = b.js("window.__sent")
