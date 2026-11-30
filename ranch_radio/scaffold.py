@@ -239,7 +239,7 @@ Now add, by hand:
         "needs": [],
     }},
 
-3. README.md, the Modules table: one row.
+3. README.md, the Modules table: a short row, and the full one in the roll-up under it.
 4. changelog.d/<branch>.md: an ### Added entry (never CHANGELOG.md itself).
 
 Then: python3 tests/{name}_addon_test.py   (passes once 1 and 2 are in)

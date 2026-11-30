@@ -16,7 +16,29 @@ radio ──USB──> host (Ranch Radio) ──LAN──> browser(s)
 No radio yet? [Try it without one](#try-it-without-a-radio): one command, a
 simulated station on your own machine.
 
+Each section starts with what you need to know. A line with a ▸ opens the detail.
+
 ## What you get
+
+- **The radio on a page.** Frequency, spectrum and waterfall, meters, band,
+  mode, filter, levels, DSP and the tuner.
+- **Audio both ways.** Listen in the browser; push-to-talk with the device's
+  microphone.
+- **Apps keep working.** Each radio answers Hamlib's rigctl on its own port,
+  so WSJT-X and JTDX share it with the page.
+- **Propagation at a glance.** Space weather and each band's decodes under the
+  band buttons, and a Propagation tab.
+- **Packet.** APRS and Winlink packet through Direwolf, a network KISS TNC or
+  a UV-PRO over Bluetooth. Transmit is off until you allow it.
+- **One page for the station.** Every radio, Winlink, Mesh, packet and the
+  add-ons behind one address, with STOP TX for every HF radio on every view,
+  a bell for what needs you, and an **Operate** view for each mode you work.
+- **Updates that don't interrupt you.** A radio in use is left alone until
+  it's free.
+- **Modules** you switch on per machine, from the page or the command line.
+
+<details>
+<summary><b>What each of those includes</b></summary>
 
 - **The radio on a page.** A big tunable frequency display, the radio's own
   spectrum and waterfall (where it has one), S-meter and transmit meters,
@@ -46,6 +68,8 @@ simulated station on your own machine.
 - **Modules** you switch on per machine, from a **Modules** tab on the page or
   the command line (below).
 
+</details>
+
 <p align="center"><img src="docs/images/phone.png" width="300" alt="The radio page on a phone"></p>
 
 ![An IC-7300's spectrum and waterfall on the radio page: FT8 signals on 20 m, the passband shaded at the tuned frequency](docs/images/waterfall.png)
@@ -58,6 +82,18 @@ air, what needs you, and every radio and service, on one screen at 1440x900
 or larger.
 
 ![The Shack: the rig bar with STOP TX for all HF radios, what's on the air and what needs you, the Now row of needed stations, the radios, messaging, mesh and tools](docs/images/mission-control.png)
+
+- **The rig bar** is on every view: each HF radio's frequency, mode and
+  S-meter, and **STOP TX all HF** at its right.
+- **The bell** counts what needs you, on every view.
+- **The Shack's cards** open each radio, Winlink, Mesh and add-on. **Now**
+  lists the stations on the air that you need.
+- **Operate** puts the radio beside what the mode you are working needs.
+- **On a phone** the tabs move to the bottom. **On a spare screen,** `#/wall`
+  is a read-only wall view.
+
+<details>
+<summary><b>The rig bar, STOP TX all HF and the bell</b></summary>
 
 - **The rig bar** sits under the top bar on every view. Each HF radio shows
   its frequency, mode, band and S-meter (watts in red while it's on the
@@ -83,6 +119,12 @@ or larger.
   switch them on; on, something new raises a desktop notification while the
   page is not in front, in the page's own words (a count, a radio's name),
   never text from the air. Key **a** opens the panel.
+
+</details>
+
+<details>
+<summary><b>The Shack:</b> a radio that isn't answering, Now and Log, keys</summary>
+
 - **A radio that isn't answering says so.** When a radio's server is up but
   the radio itself is silent (switched off, its cable out), its card reads
   **no answer** and gives its last dial as that, not as where it is now. The
@@ -93,6 +135,8 @@ or larger.
   click on its Roster row does. Beside it, **Log** shows QSOs, DXCC and
   grids worked and confirmed.
 - **Keys:** 1 to 9 open a card's tab, and 0 comes back.
+
+</details>
 
 **Operate** puts the focus radio beside what the mode you are working needs
 (1100 px wide or more). There is one view per mode, for the add-ons the
@@ -105,6 +149,11 @@ station runs:
 | **Phone** | the QSO log entry and the Map |
 | **Images** | the SSTV and weather-fax pictures |
 
+![The Operate tab in FT8: the band strip in one row, then the focus radio's compact page with its scope, the Roster of decoded stations and the Map](docs/images/operate.png)
+
+<details>
+<summary><b>How Operate follows the radio</b></summary>
+
 Operate opens the view for the mode the radio is in and follows it when the
 mode changes; picking a mode by name keeps that view. It changes what is on
 screen only: it never retunes or keys a radio. The radio pane is its own page,
@@ -112,6 +161,11 @@ so Listen keeps playing as you switch tabs. **Controls** opens levels, TX
 settings, filter and AGC. CW, QSO and Imaging are reached here instead of from
 their own tabs while Operate can be shown; **Full page** in a pane's head opens
 that add-on alone.
+
+</details>
+
+<details>
+<summary><b>How the panes sit,</b> on a monitor and on a laptop</summary>
 
 How the panes sit follows the window. At 1500 px wide or more the radio and
 the mode's two panes are side by side. Narrower, the two panes go one over the
@@ -123,6 +177,11 @@ choice is remembered for each mode.
 
 ![Operate on a 1366 x 700 laptop screen, in CW: the rig bar on one row, the focus radio's page on the left and the CW panel at full height beside it, with CW and QSO tabs in the panel's head](docs/images/operate-laptop.png)
 
+</details>
+
+<details>
+<summary><b>The band strip</b> (FT8 only)</summary>
+
 **The band strip** is one row over FT8's panes, and only there: it counts FT8
 decodes, so it has nothing to say beside CW, Phone or Images, or on the Shack.
 Each band that has something shows its name, the decodes heard here in the
@@ -133,7 +192,10 @@ that isn't set up or isn't answering says so once beside the row instead of
 showing zero. A band's name tunes the focus radio there. **Key** explains the
 marks and links to the Propagation tab, which has every band in full.
 
-![The Operate tab in FT8: the band strip in one row, then the focus radio's compact page with its scope, the Roster of decoded stations and the Map](docs/images/operate.png)
+</details>
+
+<details>
+<summary><b>Spots on the scope, retune checks and call cards</b></summary>
 
 - **Spots on the scope.** Each radio's spectrum names the stations JTDX
   decoded and the POTA activators the Map add-on has, most needed first. A
@@ -149,6 +211,11 @@ marks and links to the Propagation tab, which has every band in full.
 
 ![A call card open over the Roster: two QSOs with JA5XYZ, one confirmed](docs/images/callcard.png)
 
+</details>
+
+<details>
+<summary><b>On a phone, and the wall view</b></summary>
+
 **On a phone** (700 px wide or less) the tabs move to a bar at the bottom,
 clear of the iPhone home indicator, and the rig bar stays at the top.
 **On a spare screen,** `#/wall` (or `?wall` in the address) shows a
@@ -157,6 +224,11 @@ focus radio's waterfall and recent events. Only STOP TX and Exit wall take
 input, and the screen is kept awake.
 
 ![The wall view: a large map of who you hear and who hears you, a big UTC clock, the focus radio's spectrum and waterfall, and the band strip](docs/images/wall.png)
+
+</details>
+
+<details>
+<summary><b>Radios on other stations</b> (peers on the LAN)</summary>
 
 **Radios on other stations.** A station can use the radios on any other
 Ranch Radio station on the LAN. Name each one under `station.peers` in the
@@ -184,6 +256,8 @@ radio: the transmit time limit, the STOP TX latch and Resume are its own.
 station's shared rigctl port, a Winlink radio or a JS8 radio, because those
 need its sound card on this machine. Stations don't chain: each one lists
 only its own radios to its peers.
+
+</details>
 
 ## Supported radios
 
@@ -213,6 +287,12 @@ cd ~/ranch-radio && python3 -m venv .venv && .venv/bin/pip install -r requiremen
 ./ranch-radio demo
 ```
 
+Open the address it prints: a station page with a simulated IC-7300 behind it.
+Ctrl-C stops it. Nothing is installed and nothing can transmit.
+
+<details>
+<summary><b>What the demo shows, and what it leaves alone</b></summary>
+
 It prints an address on this machine, `http://127.0.0.1:<port>/`. Open it:
 a station page with a simulated IC-7300 behind it, and a Roster and Map of
 made-up stations. Tune, change band and mode, open the spectrum. A simulated
@@ -220,6 +300,8 @@ radio cannot transmit, and a click on a Roster row says it is the demo rather
 than reaching JTDX. Ctrl-C stops it. The demo writes no host file, starts no
 service and leaves your home directory alone: everything it runs lives in a
 scratch directory it removes on exit. Ready for the real thing: install below.
+
+</details>
 
 ## Install (macOS or Linux)
 
@@ -229,6 +311,15 @@ You need Python 3.12 or newer and git. Plug the radio in first.
 git clone https://github.com/cvp1/ranch-radio.git ~/ranch-radio
 cd ~/ranch-radio && ./install.sh --call YOURCALL
 ```
+
+Then open `https://<this-machine>:7300/`. The certificate is self-signed; on a
+Mac, `macos/install-webapp.sh` trusts it and installs the page as an app.
+
+**Without `--call` the radio is receive-only.** To allow transmit later:
+`ranch-radio init --force --call YOURCALL`, then `ranch-radio update --apply`.
+
+<details>
+<summary><b>What install.sh does</b></summary>
 
 `install.sh` is safe to run again. It:
 
@@ -244,11 +335,30 @@ cd ~/ranch-radio && ./install.sh --call YOURCALL
 5. Runs `ranch-radio doctor`, which lists anything left with its fix. Steps
    that need root, like joining the serial port's group, are printed for you.
 
-Then open `https://<this-machine>:7300/`. The certificate is self-signed; on a
-Mac, `macos/install-webapp.sh` trusts it and installs the page as an app.
+</details>
 
-**Without `--call` the radio is receive-only.** To allow transmit later:
-`ranch-radio init --force --call YOURCALL`, then `ranch-radio update --apply`.
+### Linux Sound Card Node Stability & WirePlumber
+
+On Linux the installer pins each radio's USB sound card by name, so a replug
+or a reboot doesn't swap them.
+
+<details>
+<summary><b>How, and how to check the names</b></summary>
+
+On Linux, Ranch Radio pairs USB audio sound cards via PipeWire. Replugging a device
+or system reboot can cause dynamic ALSA enumeration shifts. Ranch Radio's installer
+renders WirePlumber rules (`~/.config/wireplumber/wireplumber.conf.d/51-ranch-radio-audio.conf`)
+from each radio's configured `audio_in` and `audio_out` node names, matching nodes
+and enforcing persistent node naming and session priority.
+
+Verify active sound card node names at any time with:
+```sh
+wpctl status
+# or
+pw-cli list-objects Node | grep -E 'node.name =|media.class ='
+```
+
+</details>
 
 ## Everyday commands
 
@@ -271,7 +381,12 @@ ranch-radio radios            # this station's radios, one line each
 ## Updates
 
 `ranch-radio update --apply` is the one update command, and it is safe to run
-any time:
+any time. It leaves a radio in use alone, checks that every server serves
+again, and puts the old code back by itself if one doesn't. A daily check
+tells you when there is an update.
+
+<details>
+<summary><b>What an update checks, leaves alone and rolls back</b></summary>
 
 - **Packages first.** It checks that the host's Python has what
   `requirements.txt` asks for, and installs it into the checkout's `.venv`
@@ -299,6 +414,11 @@ any time:
   for example by a hand `git pull`, `--check` says so. The next
   `update --apply` restarts the servers on it, with the same checks.
 
+</details>
+
+<details>
+<summary><b>The daily check:</b> when it runs, applying by itself, turning it off</summary>
+
 **The daily check.** Every host runs `ranch-radio update --scheduled` at 10:00:
 a launchd agent on macOS, a systemd timer on Linux. It shows a desktop
 notification once per new commit. To have it apply updates itself, with the
@@ -318,13 +438,58 @@ have nothing to check the new code against. On a Mac its log
 is `~/Library/Logs/ranch-radio-update.log`; on Linux,
 `journalctl --user -u ranch-radio-update`.
 
+</details>
+
 ## Modules
+
+Switch one on with `ranch-radio add <module>` or from the page's **Modules**
+tab. Each row is the short version; the full table is under it.
+
+| Module | What it adds | Needs |
+|---|---|---|
+| `winlink` | Winlink email over HF (ARDOP), from the page | Pat; ardopcf |
+| `vara` | Winlink over VARA HF beside ARDOP (macOS; xara) | `winlink`; xara |
+| `mercury` | Winlink over Mercury HF beside ARDOP, in xara's place (macOS) | `winlink`; Mercury, built by you (`ranch-radio doctor` prints how) |
+| `varachat` | Keyboard chat over VARA HF with one station (macOS) | `vara` |
+| `js8` | A JS8 engine beside each radio, receive-first | jf8call (`js8/build.sh`) |
+| `js8call` | The JS8 tab: activity, messages and stations; sending while armed | `js8` |
+| `cw` | Morse decoded from a radio's audio, and sent (IC-7300) | numpy |
+| `imaging` | SSTV pictures and HF weather fax, decoded from a radio's audio | numpy |
+| `qso` | Log a phone or CW contact by hand, with a QRZ lookup | `logsync` |
+| `logsync` | Every QSO JTDX logs, to Wavelog, QRZ and LoTW | their keys; TQSL |
+| `roster` | Who JTDX hears now, coloured by what you still need; click to answer | `logsync` |
+| `map` | Who you hear, who hears you and what is on the air, on a map | `logsync` |
+| `grids` | The grid squares you still need, by mode and band | `logsync` |
+| `logbook` | Your web logbook (Wavelog, Cloudlog) in a tab | a logbook with a web page |
+| `wavelog_cat` | Radio frequency and mode to Wavelog; its spot clicks tune the radio | Wavelog's API key |
+| `propagation` | Space weather and each band's activity, as badges and a tab | Internet for NOAA |
+| `packet` | An APRS and Winlink packet hub; optional receive-only iGate | Direwolf, a network TNC, or Bluetooth |
+| `uvpro` | UV-PRO / UV-50PRO control: channels, settings, beacon | `benlink`; the packet hub |
+| `opengd77` | A TYT MD-UV390 on OpenGD77: front panel, channels, codeplug | `dmrconf` (qdmr) |
+| `mesh` | A Meshtastic node on the page: channels, messages, nodes, map, health | a node; the `meshtastic` package |
+| `halow` | A Wi-Fi HaLow bridge or mesh: links, signal, health, controls | SSH to the bridge |
+| `macos-widget` | A menu-bar on/off switch for the radio server | Xcode command-line tools |
+| `macos-webapp` | Trusts the certificate and installs the page as an app (`macos/install-webapp.sh`) | a Mac |
+| `omarchy-bar` | Bar toggle, tune button and JTDX launcher on Omarchy Linux | Omarchy |
+| `remote-audio` | JTDX on another machine, with the radio's audio over the network (Linux) | PipeWire |
+
+Three more modules are services a host gets from its host file rather than
+switches: `station` (every radio on one page, Linux), `audio` (pinned
+PipeWire sound card names, Linux) and `updates` (the daily check, under Updates).
+
+Add one with `ranch-radio add <module>` or from the page's **Modules** tab;
+either shows the change to the host file first. Then run
+`ranch-radio doctor --fix` and `ranch-radio update --apply`. Each add-on also
+has an on/off switch on the page.
+
+<details>
+<summary><b>Every module in full:</b> what each one does and needs, at length</summary>
 
 | Module | What it adds | Needs |
 |---|---|---|
 | `winlink` | Winlink email over HF (ARDOP), from the page | Pat; ardopcf (built from `ardop/`) |
 | `vara` | Winlink over VARA HF beside ARDOP, picked per session (macOS; xara, unregistered) | `winlink`; xara (built with cargo, below) |
-| `js8` | A JS8 engine beside each radio (jf8call, JS8Call-compatible, headless), receive-first: TX disarmed at every start, keyed only through the radio's own rigctl port. The station's JS8 tab comes in a later release | jf8call built by `js8/build.sh` (below) |
+| `js8` | A JS8 engine beside each radio (jf8call, JS8Call-compatible, headless), receive-first: TX disarmed at every start, keyed only through the radio's own rigctl port. The station's JS8 tab is the `js8call` module | jf8call built by `js8/build.sh` (below) |
 | `js8call` | The JS8 tab: band activity by offset, complete messages and stations heard from each radio's JS8 engine; sending while armed (per radio, time-boxed, ended by STOP TX or closing the page), with every JS8 directed command in a Commands palette (`/`) and one-click answers to a station's queries; a red UNSAFE banner if an engine reports TX on unarmed | the `js8` module |
 | `varachat` | The VARA Chat tab (Mac, with the `vara` module): keyboard chat over VARA HF through xara, with one station at a time. Chat mode pauses Pat's VARA HF while it is on; it transmits only through the radio's VARA lane, armed for a call, a listen window (up to 30 min) or a session (15 min by default, `session_max_min`; ended after `idle_max_min` with nothing typed), on the HF data sub-bands of your license class. Talks plain lines to another Ranch Radio station; not VarAC-compatible | the `vara` module |
 | `mesh` | A Meshtastic node on the page: channels, conversations, replies and reactions, a Health view (traffic, channel load over 24 h, chatty nodes, hop limits, the main relay, the packet log), long messages in parts, a failed send sent again by itself (Cancel to stop it), nodes (telemetry, ask for position / telemetry / user info, ignore, remove), a map with neighbour links, hops, routers, distance rings and the list of who hears you and whom you hear, settings, reboot | a node over USB, Bluetooth or Wi-Fi (`tcp:HOST`; its port has no login, so a trusted LAN only); the `meshtastic` package; more than one node with `"radios"` (below) |
@@ -343,6 +508,11 @@ is `~/Library/Logs/ranch-radio-update.log`; on Linux,
 | `macos-widget` | A menu-bar on/off switch for the radio server | Xcode command-line tools |
 | `omarchy-bar` | Bar toggle, tune button and JTDX launcher on Omarchy Linux | Omarchy |
 | `remote-audio` | JTDX on another machine, with the radio's audio over SSH or WebSocket (Linux, set up by hand) | PipeWire |
+
+</details>
+
+<details>
+<summary><b>Mesh:</b> finding radios, several nodes, a node that stays reachable, its clock</summary>
 
 **Find radios.** The Mesh tab's "Find radios" lists the Meshtastic radios the
 station can reach: USB serial devices and radios advertising on Bluetooth,
@@ -383,14 +553,10 @@ connects and every hour after, as the phone apps do: a node without GPS has
 no clock of its own after a restart. Keep the station's clock right (NTP); a
 Linux station that says its clock is not synchronised leaves the node alone.
 
-Three more modules are services a host gets from its host file rather than
-switches: `station` (every radio on one page, Linux), `audio` (pinned
-PipeWire sound card names, Linux) and `updates` (the daily check, below).
+</details>
 
-Add one with `ranch-radio add <module>` or from the page's **Modules** tab;
-either shows the change to the host file first. Then run
-`ranch-radio doctor --fix` and `ranch-radio update --apply`. Each add-on also
-has an on/off switch on the page.
+<details>
+<summary><b>Propagation:</b> the optional sources, the forecast, needed near you</summary>
 
 The `propagation` add-on reads NOAA's public space weather feeds with no
 setup. Two optional sources fill in the bands:
@@ -428,6 +594,11 @@ counts DXCC needs alone; each browser keeps its own choice.
 
 ![The Propagation tab: K index, X-ray and solar flux with what they mean, then each band's decodes, regions, best signal and who heard you](docs/images/propagation.png)
 
+</details>
+
+<details>
+<summary><b>The Logbook tab</b> (your web logbook in a frame)</summary>
+
 **The Logbook tab.** The `logbook` add-on shows your web logbook (Wavelog,
 Cloudlog) in a tab beside Propagation, with a link to open it in its own tab.
 The browser loads the logbook directly, with its own login, and only when the
@@ -446,10 +617,20 @@ radio page can't frame a plain-http logbook: the tab then offers only the
 link, so give the logbook an https front door. If the frame is blank, open
 the logbook once in its own tab and accept its certificate.
 
+</details>
+
+<details>
+<summary><b>Winlink: the mailbox</b></summary>
+
 **The Winlink mailbox.** Open a message to read it (that marks it read in
 Pat), then Reply, Reply all, Forward (its attachments go along), Archive or
 Delete (a second click confirms) from the read pane; while a session runs the
 outbox is Pat's, and the page and the server both refuse to change it.
+
+</details>
+
+<details>
+<summary><b>Winlink packet through a UV-PRO</b></summary>
 
 **Winlink packet through a UV-PRO.** With the `uvpro` add-on on and reaching
 the radio through the packet hub's control port (`"control"`), a packet
@@ -472,6 +653,11 @@ dialing on whatever channel the radio is on. With the add-on off, or
 borrowing the radio instead of using `"control"`, nothing is tuned: the
 panel tells you which frequency the radio must already be on.
 
+</details>
+
+<details>
+<summary><b>Winlink peer-to-peer (P2P),</b> the P2P directory and maintaining it</summary>
+
 **Winlink peer-to-peer (P2P).** Mail between two stations with no gateway
 and no internet. Switch the session panel from Gateway to Peer, pick the via
 and type the other station's callsign: the frequency (kHz) for a radio via,
@@ -485,36 +671,6 @@ VHF/UHF data sub-bands (47 CFR 97.305(c): 2 m from 144.1 MHz) and never on
 the APRS channel, 144.390 MHz. Another station calling yours is shown as
 "Answering CALL"; the outbox is Pat's until it ends, and it is capped like
 your own sessions.
-
-**Attended HF listening.** To be callable on HF while you are at the radio,
-list channels in the host file and use **Listen on HF (attended)** in the
-Winlink panel:
-
-```json
-"winlink": {"listen_hf": {"channels": [{"khz": 7102.5, "modem": "ardop"},
-                                       {"khz": 10145, "modem": "ardop"}],
-                          "max_minutes": 60, "presence_minutes": 15}}
-```
-
-`khz` is the centre frequency (as the P2P directory lists it); the radio goes
-to the dial, 1.5 kHz below. The window is local control, so it is held to you
-being there: closing the page ends it, so does leaving **I'm here** unanswered
-for 2 minutes when asked, the time limit, or STOP TX. The radio's lane is
-armed only for the window, and disarms by itself if the station stops.
-Channels must fit an HF data sub-band at General privileges; ones inside a
-47 CFR 97.221(b) segment are marked. Unattended HF listening is not offered.
-
-**HF frequencies and your license class.** An ARDOP or VARA HF connect
-must fit an HF data sub-band at the privileges of the call Pat logs in with
-(its MyCall). The station looks that call up in the FCC license database
-(through [callook.info](https://callook.info), kept 24 hours): Amateur Extra
-also gets the bottom 25 kHz of 80, 40, 20 and 15 m; Technician and Novice get
-10 m only (28.0-28.3 MHz). If the lookup can't answer (offline, a club or
-non-US call), General's sub-bands apply. Turn the lookup off with
-`"license_lookup": false` in the host file's `winlink` block (every call is
-then General), or state the class yourself with `"license_class": "extra"`
-(or `advanced`, `general`, `technician`, `novice`): then nothing is looked
-up. Set it only to the class of the call Pat logs in with.
 
 **P2P directory.** In Peer mode the panel lists stations that asked to be
 listed for P2P Winlink (a public directory; spec and "get listed" at
@@ -547,6 +703,46 @@ text (to fix a frequency, say). **Save to directory** checks it the same way,
 commits `listings: edit CALL` and pushes; the listing's confirmed date stays.
 If the listing changed after you opened it, the save is refused.
 
+</details>
+
+<details>
+<summary><b>Winlink on HF:</b> attended listening, and the frequencies your license class allows</summary>
+
+**Attended HF listening.** To be callable on HF while you are at the radio,
+list channels in the host file and use **Listen on HF (attended)** in the
+Winlink panel:
+
+```json
+"winlink": {"listen_hf": {"channels": [{"khz": 7102.5, "modem": "ardop"},
+                                       {"khz": 10145, "modem": "ardop"}],
+                          "max_minutes": 60, "presence_minutes": 15}}
+```
+
+`khz` is the centre frequency (as the P2P directory lists it); the radio goes
+to the dial, 1.5 kHz below. The window is local control, so it is held to you
+being there: closing the page ends it, so does leaving **I'm here** unanswered
+for 2 minutes when asked, the time limit, or STOP TX. The radio's lane is
+armed only for the window, and disarms by itself if the station stops.
+Channels must fit an HF data sub-band at General privileges; ones inside a
+47 CFR 97.221(b) segment are marked. Unattended HF listening is not offered.
+
+**HF frequencies and your license class.** An ARDOP or VARA HF connect
+must fit an HF data sub-band at the privileges of the call Pat logs in with
+(its MyCall). The station looks that call up in the FCC license database
+(through [callook.info](https://callook.info), kept 24 hours): Amateur Extra
+also gets the bottom 25 kHz of 80, 40, 20 and 15 m; Technician and Novice get
+10 m only (28.0-28.3 MHz). If the lookup can't answer (offline, a club or
+non-US call), General's sub-bands apply. Turn the lookup off with
+`"license_lookup": false` in the host file's `winlink` block (every call is
+then General), or state the class yourself with `"license_class": "extra"`
+(or `advanced`, `general`, `technician`, `novice`): then nothing is looked
+up. Set it only to the class of the call Pat logs in with.
+
+</details>
+
+<details>
+<summary><b>Winlink: listening for calls</b> on VHF/UHF packet (a listen window)</summary>
+
 **Listening for calls (a listen window).** So that others can leave mail
 at your station when the internet or the gateways are down, the Winlink
 panel can answer stations that call yours, on one VHF/UHF packet
@@ -568,6 +764,11 @@ is allowed in these sub-bands (47 CFR 97.221(b)), so closing the page does
 not end it; the hub ends its own window at the same time whatever happens to
 the server, and a server that crashed undoes the window when it starts
 again. HF listening is not offered.
+
+</details>
+
+<details>
+<summary><b>Winlink over VARA HF (xara), on a Mac:</b> build, set up, judge, drop</summary>
 
 **Winlink over VARA HF (xara), on a Mac.** VARA HF is the HF mode most
 Winlink gateways run; the `vara` module adds it beside ARDOP, picked per
@@ -619,7 +820,26 @@ modems are ARDOP only. With VARA off the server does not open the VARA lane,
 so a xara left running can't key; `ranch-radio doctor` warns while one is
 still there.
 
+</details>
+
 ## Safety
+
+- **Receive-only until you give a callsign** (`init --call`).
+- **Every transmission has a time limit,** and the radio unkeys if the
+  operator's browser goes quiet.
+- **Winlink keys only during a session you armed,** and a session ends with a
+  station ID.
+- **STOP TX** ends any transmission and latches until you press Resume. It
+  survives a restart, a crash or a reboot.
+- **A handheld is retuned for Winlink only with APRS held,** and put back
+  after.
+- **LAN only.** Pages from other sites can't reach the radio. There is no
+  login: run it on a network you trust, or start the server with `--token`.
+
+You are responsible for operating within your license.
+
+<details>
+<summary><b>How each of those is enforced</b></summary>
 
 - **Receive-only until you give a callsign** (`init --call`).
 - **Transmit limits.** Every transmission has a time limit (60 s in the host
@@ -652,22 +872,13 @@ still there.
   your LAN, can't reach the radio. There is no login: run it on a network you
   trust, or start the server with `--token`.
 
-You are responsible for operating within your license.
+</details>
 
-### Linux Sound Card Node Stability & WirePlumber
+## Packet hub
 
-On Linux, Ranch Radio pairs USB audio sound cards via PipeWire. Replugging a device
-or system reboot can cause dynamic ALSA enumeration shifts. Ranch Radio's installer
-renders WirePlumber rules (`~/.config/wireplumber/wireplumber.conf.d/51-ranch-radio-audio.conf`)
-from each radio's configured `audio_in` and `audio_out` node names, matching nodes
-and enforcing persistent node naming and session priority.
-
-Verify active sound card node names at any time with:
-```sh
-wpctl status
-# or
-pw-cli list-objects Node | grep -E 'node.name =|media.class ='
-```
+APRS and Winlink packet run through the packet hub, on a UV-PRO over
+Bluetooth, a network KISS TNC, or Direwolf on a sound card cable. It is
+receive-only until the host file says `"tx": true`.
 
 ### Network KISS TNC & Packet Hub
 
@@ -677,6 +888,9 @@ Bluetooth TNC. Direwolf owns the sound card and modem; the hub connects to its
 KISS-over-TCP port and adds the APRS store, the web page, transmit safety, and
 AGWPE and KISS ports for Pat and other clients. A host with no radios of its own
 can run it.
+
+<details>
+<summary><b>Set it up:</b> Direwolf, the host file, check it</summary>
 
 **1. Direwolf.** Enable its KISS port in `direwolf.conf`:
 
@@ -707,6 +921,11 @@ example `Packet (Direwolf)`).
 `curl http://127.0.0.1:7310/api/status` shows `"radio": {"up": true}` once it
 has connected. Received frames appear in the heard list and the APRS store.
 
+</details>
+
+<details>
+<summary><b>Transmit, authentication, ports and reconnecting</b></summary>
+
 - **Receive-only until you say so.** `"tx": false` (or leaving it out) never
   transmits. Set `"tx": true` to allow it. Every frame must come from one of
   `allow_calls` (any SSID); anything else is refused and logged.
@@ -719,6 +938,12 @@ has connected. Received frames appear in the heard list and the APRS store.
   `KISSPORT 8011`) and use that port in `"tnc"`.
 - **If Direwolf goes away,** the hub keeps running and reconnects by itself,
   retrying after 2, 4, 8, 16, then every 30 seconds.
+
+</details>
+
+<details>
+<summary><b>iGate</b> (receive only, for any TNC)</summary>
+
 - **iGate, receive only, for any TNC:** add
   `"igate": {"login": "N9ABC-10", "passcode": "~/.config/ranch-radio/aprs-is-passcode"}`
   to the `"packet"` block (`"server"` is optional, default `noam.aprs2.net`).
@@ -736,6 +961,12 @@ has connected. Received frames appear in the heard list and the APRS store.
   `"beacon_min": 30` (10 to 120) adds the iGate's own position beacon, to
   APRS-IS only, never RF, with the receive-only iGate symbol `R&`; it needs
   `"position"` in the `"packet"` block. `"comment"` sets its text.
+
+</details>
+
+<details>
+<summary><b>Fill-in digipeater</b></summary>
+
 - **Fill-in digipeater, for any TNC but Direwolf:** add
   `"digi": {"call": "N9ABC-1"}` to the `"packet"` block (with `"tx": true`).
   It repeats only WIDE1-1 as the first hop (`WIDE1-1,WIDE2-1` becomes
@@ -746,6 +977,12 @@ has connected. Received frames appear in the heard list and the APRS store.
   gaps. Each packet goes at most once per 30 s, through the transmit gate with
   its own `"max_per_min"` (default 6). `api/status` shows it under `"digi"`.
   With Direwolf as the modem, use Direwolf's own `DIGIPEAT` instead.
+
+</details>
+
+<details>
+<summary><b>APRS messaging</b></summary>
+
 - **APRS messaging:** add `"aprs": {"messaging": "send"}` to the `"packet"`
   block (with `"tx": true`). The packet page's Messages tab gets threads and
   a compose box, enabled once **TX ARMED** is switched on in that browser.
@@ -766,6 +1003,12 @@ has connected. Received frames appear in the heard list and the APRS store.
   unread, and **Export** it as text. Read marks live in the hub, so every
   browser shows the same unread badge. Heard messages between other stations
   are kept 30 days; yours stay until you delete them.
+
+</details>
+
+<details>
+<summary><b>The round-trip probe and the iGate watch</b></summary>
+
 - **The round-trip probe:** `"aprs": {"probe": {"target": "WXBOT", "text":
   "CWOP"}}` puts a **Probe** button on the Messages tab. One press sends one
   message and reports five legs separately: sent, digipeated copy heard,
@@ -781,12 +1024,17 @@ has connected. Received frames appear in the heard list and the APRS store.
   only on a drop and on the recovery; `api/status` shows the last day under
   `"aprs" "igate_watch"`.
 
+</details>
+
 ### Direwolf on a USB sound card cable (AIOC), and an iGate
 
 A VHF/UHF radio with no built-in TNC can do packet through a sound card
 cable, such as an [AIOC](https://github.com/skuep/AIOC), a Digirig, or a CM108
 dongle, with Direwolf as the modem. Ranch Radio runs both Direwolf and the
 packet hub, on macOS or Linux:
+
+<details>
+<summary><b>The host file block and each setting</b></summary>
 
 ```json
 "packet": {"url": "http://127.0.0.1:7310", "agwpe": "127.0.0.1:8000",
@@ -822,11 +1070,18 @@ packet hub, on macOS or Linux:
 [`examples/hosts/mac-aioc.json`](examples/hosts/mac-aioc.json) is a whole
 host file. `ranch-radio doctor` checks that Direwolf is installed.
 
+</details>
+
 ## Logbook sync
 
 `logsync` takes over the uploads GridTracker does: every QSO JTDX logs goes
 to Wavelog, QRZ and LoTW, and LoTW receipts and confirmations (and QRZ's)
-come back. The station runs it from the host file's `logsync` block:
+come back. The station runs it from the host file's `logsync` block.
+The Roster, Map and Grids tabs build on it, and its status is on the Logbook
+tab.
+
+<details>
+<summary><b>The host file block</b></summary>
 
 ```json
 "logsync": {"udp": {"group": "224.0.0.1", "port": 2237}, "forward": ["192.168.1.77:2237"],
@@ -838,6 +1093,11 @@ come back. The station runs it from the host file's `logsync` block:
                      "location": "Home", "login": "N0CALL",
                      "password_file": "~/.config/ranch-radio/lotw-password"}}
 ```
+
+</details>
+
+<details>
+<summary><b>How it hears JTDX, records a QSO once, uploads, and keeps credentials</b></summary>
 
 - **Hearing JTDX.** With `udp.group`, point JTDX's UDP server at the group
   (224.0.0.1:2237) and logsync joins it beside GridTracker; GridTracker's
@@ -860,12 +1120,24 @@ come back. The station runs it from the host file's `logsync` block:
   when used: never on a command line, in a log or on the page. The LoTW
   certificate must have no password: TQSL is never given `-p`, and a TQSL
   waiting on a dialog is killed after 60 s and LoTW held.
+
+</details>
+
+<details>
+<summary><b>The first start and backfill</b></summary>
+
 - **The first start** imports your Wavelog log with QRZ and LoTW *held*, then
   marks what LoTW and QRZ already have. `ranch-radio logsync backfill`
   writes a report (counts, every held QSO, near misses) and its hash;
   `ranch-radio logsync backfill --apply HASH` releases exactly that set.
   `ranch-radio logsync status` shows the ledger. `ranch-radio doctor` checks
   TQSL, the credential files and the UDP port.
+
+</details>
+
+<details>
+<summary><b>What you still need</b> (<code>ranch-radio logsync needs</code>)</summary>
+
 - **What you still need.** `ranch-radio logsync needs` prints DXCC entities and
   grids worked and confirmed (from the ledger; LoTW or QRZ confirmations),
   and with `--call CALL --grid GRID --band 20m --mode FT8` what that station
@@ -874,6 +1146,33 @@ come back. The station runs it from the host file's `logsync` block:
   It keeps country-files.com's cty.csv (weekly) and ARRL's LoTW user list
   (daily) beside the ledger, and falls back to the cached copy when a fetch
   fails. The roster and map build on it.
+
+</details>
+
+<details>
+<summary><b>The Roster tab</b></summary>
+
+- **The Roster tab** (the `roster` add-on: `ranch-radio add roster`). Who JTDX
+  is hearing now, coloured by what you still need — new DXCC, new on this
+  band or in this mode, new grid (or a grid new on this band or in this
+  mode), not yet confirmed, new call — with the
+  entity, a LoTW marker, distance and bearing; stations calling you sit at
+  the top. The table fits the room it has: as it narrows, the message as
+  sent and its age are left out first, then the entity, grid and DF, and
+  in a narrow pane or on a phone it is Call, To, Distance, dB and Need, with
+  the bearing giving way last. Filters: CQ only, needs only; an optional alert (sound and a
+  browser notification) at a chosen need level. **Click a row to answer that
+  station**: JTDX gets a Reply, exactly as if you had double-clicked the line
+  in JTDX. Ranch Radio never enables transmit: whether JTDX starts calling is
+  JTDX's own double-click setting. A decode older than 45 s can't be
+  answered. Needs the logbook sync in unicast relay mode (its intake hears
+  JTDX and answers on the relay's path).
+
+</details>
+
+<details>
+<summary><b>The Map tab</b></summary>
+
 - **The Map tab** (the `map` add-on: `ranch-radio add map`). Who you hear,
   who hears you, and what the station is doing, on one map.
   - *You hear* (dots): every station JTDX decoded with a grid in the last
@@ -900,6 +1199,11 @@ come back. The station runs it from the host file's `logsync` block:
 
   Needs the logbook sync.
 
+</details>
+
+<details>
+<summary><b>The Grids tab</b></summary>
+
 - **The Grids tab** (the `grids` add-on: `ranch-radio add grids`). The grid
   squares you still need, by operating mode and band: what GridTracker2's grid
   tracking shows, from your own logbook.
@@ -920,6 +1224,11 @@ come back. The station runs it from the host file's `logsync` block:
 
   Read-only. Needs the logbook sync.
 
+</details>
+
+<details>
+<summary><b>Map backgrounds</b></summary>
+
 - **Map backgrounds.** Every map (the Map tab, Mesh, MeshCore, APRS) has a
   menu for its background; the choice is kept in the browser, one for the
   world map and one for the local maps.
@@ -935,21 +1244,12 @@ come back. The station runs it from the host file's `logsync` block:
   The tiles are fetched by your browser straight from each provider; the
   server asks for none. Past a background's deepest zoom its deepest tiles are
   drawn larger. Without internet the maps draw on a plain background.
-- **The Roster tab** (the `roster` add-on: `ranch-radio add roster`). Who JTDX
-  is hearing now, coloured by what you still need — new DXCC, new on this
-  band or in this mode, new grid (or a grid new on this band or in this
-  mode), not yet confirmed, new call — with the
-  entity, a LoTW marker, distance and bearing; stations calling you sit at
-  the top. The table fits the room it has: as it narrows, the message as
-  sent and its age are left out first, then the entity, grid and DF, and
-  in a narrow pane or on a phone it is Call, To, Distance, dB and Need, with
-  the bearing giving way last. Filters: CQ only, needs only; an optional alert (sound and a
-  browser notification) at a chosen need level. **Click a row to answer that
-  station**: JTDX gets a Reply, exactly as if you had double-clicked the line
-  in JTDX. Ranch Radio never enables transmit: whether JTDX starts calling is
-  JTDX's own double-click setting. A decode older than 45 s can't be
-  answered. Needs the logbook sync in unicast relay mode (its intake hears
-  JTDX and answers on the relay's path).
+
+</details>
+
+<details>
+<summary><b>Settings on the Logbook tab</b></summary>
+
 - **Settings on the Logbook tab.** Open *Settings* under the sync's strip to
   change the Wavelog address and station profile, TQSL's path and station
   location, the LoTW login and where each credential file lives. A change
@@ -960,6 +1260,7 @@ come back. The station runs it from the host file's `logsync` block:
   *Test* checks each destination live and read-only (the key, the profile,
   the login, the TQSL location).
 
+</details>
 
 ### Wavelog CAT (`wavelog_cat`)
 
@@ -967,6 +1268,9 @@ What WaveLogGate did beyond the uploads: the radio's frequency and mode reach
 Wavelog's live QSO form, and a click on a DX-cluster or bandmap spot in
 Wavelog tunes the radio. The station does it for each radio from the host
 file's `wavelog_cat` block (url and key_file default to `logsync.wavelog`'s):
+
+<details>
+<summary><b>The block and its settings</b></summary>
 
 ```json
 "wavelog_cat": {"radios": {"ic7300": "IC-7300"},
@@ -983,12 +1287,18 @@ file's `wavelog_cat` block (url and key_file default to `logsync.wavelog`'s):
   `"mode": false` moves the frequency and leaves the mode alone.
 - Never keys the radio; refused while it transmits or a Winlink session has
   its lane. Not offered on a station with a token.
+
+</details>
+
 ## JS8 (`js8`)
 
 A JS8 engine runs beside each radio with a `js8_port`: jf8call, a headless,
 JS8Call-compatible daemon by Jeff Francis (N0GQ), in Dan Kingshott's fork,
-with Ranch Radio patches (`js8/patches/`). This release adds only the engine; the
-station's JS8 tab comes in a later one.
+with Ranch Radio patches (`js8/patches/`). The station's JS8 tab is
+the `js8call` module. TX is disarmed at every start.
+
+<details>
+<summary><b>Build it and add it</b></summary>
 
 ```sh
 js8/build.sh                                      # -> js8/build/jf8call
@@ -998,6 +1308,11 @@ ranch-radio add js8 --set call=N0CALL --set grid=FN31 \
     --set audio_in="USB Audio CODEC" --set audio_out="USB Audio CODEC"   # Mac; Linux takes the radio's own
 ranch-radio install
 ```
+
+</details>
+
+<details>
+<summary><b>What the engine is held to</b></summary>
 
 - **TX is disarmed at every start.** `js8_engine.py` puts these back in
   jf8call's `settings.json` each time, whatever a client set: TX off;
@@ -1031,6 +1346,8 @@ ranch-radio install
   not when the decode finished. Turbo and Slow SNR are not yet compared on air.
 - **jf8call reports a frame as sent even when its PTT was refused.** What
   went out on air is the radio's own state, as the radio page shows it.
+
+</details>
 
 ## How it fits together
 
