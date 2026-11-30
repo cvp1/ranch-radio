@@ -50,7 +50,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: System packages
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libhamlib-utils
+        run: bash tests/ci/apt_install.sh libhamlib-utils   # an unrelated repository failing its update is not fatal
       - name: Python packages
         run: python -m venv .venv && .venv/bin/pip install -q -r requirements.txt -c constraints.txt
       - name: Safety and ops tests
@@ -103,7 +103,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: System packages (Hamlib for the rigctl contract test)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libhamlib-utils
+        run: bash tests/ci/apt_install.sh libhamlib-utils   # an unrelated repository failing its update is not fatal
       - name: Python packages
         run: |
           python -m venv .venv
