@@ -250,6 +250,9 @@ try:
           b.js(f"(() => {{ const s = document.querySelector('#op-bands'); return {SHOWN}(s) && "
                "s.querySelectorAll('.bs-cell').length > 0 && s.getBoundingClientRect().bottom <= "
                "document.querySelector('#view-radio').getBoundingClientRect().top; })()"), True)
+    check("    in one row (the slim form, 2026-11-30): no taller than 34 px",
+          b.js("(() => { const s = document.querySelector('#op-bands'); "
+               "return [s.classList.contains('bs-slim'), s.getBoundingClientRect().height <= 34]; })()"), [True, True])
     # The G90's frame may exist: the station builds the focus radio's frame
     # early (PR 1c), and on a slow runner the G90 can be the focus for a moment
     # while the radios connect (CI, 2026-11-19). What matters is that it is

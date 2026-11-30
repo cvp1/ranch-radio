@@ -1,9 +1,9 @@
 "use strict";
 
-// The Shack's band strip (UX plan PR 3a, 2026-11-19): one cell per
-// amateur band at or below 54 MHz that the focus radio covers (its
-// config.caps.freq), each with three facts kept apart, each with its own
-// source, window and unknown states, never merged into one "open/closed":
+// The band strip (UX plan PR 3a, 2026-11-19): one cell per amateur band
+// at or below 54 MHz that the focus radio covers (its config.caps.freq),
+// each with three facts kept apart, each with its own source, window and
+// unknown states, never merged into one "open/closed":
 //
 //   heard here  skywatch's decodes on the band, last window_min minutes
 //   hears you   PSKReporter stations that reported your call on the band
@@ -30,9 +30,16 @@
 // context (station.tuneFocus, the one way that page retunes a radio). The
 // rest of a cell stays display: its facts keep their own titles.
 //
+// Where it is (2026-11-30): beside FT8 only, and one row high there. It
+// counts FT8 decodes and FT8 needs, so on the Shack and over the CW, Phone
+// and Images panes it said nothing about the mode in hand, and at full size
+// it took 150 to 220 px that a laptop screen's panes needed (1366 x 700: the
+// Roster had 135 px left). Operate's FT8 view draws the slim form (render's
+// `slim`); the wall, read from across a room, keeps the full one.
+//
 // Reads addons.data("propagation") and addons.data("roster") (UX plan 5.3).
-// station.js calls render(el, {range, radio, autoTune, tune}) whenever
-// the Shack redraws, and for Operate's strip (PR 2b); each strip keeps
+// station.js calls render(el, {range, radio, autoTune, tune, slim}) for
+// Operate's FT8 view (PR 2b) and wall.js for the wall; each strip keeps
 // its own ctx; the strip also redraws itself when the UTC hour
 // turns, with or without an event, since a window "now to 05Z" ends on the
 // hour and the next one starts. Uses common.js (BANDS, esc, regionName,
@@ -40,8 +47,8 @@
 
 const bandStrip = (() => {
   // Each element it draws into: its context and the HTML last written. Two
-  // now (UX plan PR 2b, 2026-11-19): the Shack's and Operate's; one
-  // shared "last HTML" would leave the second blank when both say the same.
+  // (UX plan PR 2b, 2026-11-19): Operate's and the wall's; one shared
+  // "last HTML" would leave the second blank when both say the same.
   const drawn = new Map();
   let ctx = {}, lastHour = null, keyOpen = false;
   const FORECAST_STALE_S = 36 * 3600;          // skywatch issues one a day (propagation.js)
@@ -72,11 +79,13 @@ const bandStrip = (() => {
   function heard(P, k) {
     if (!P) return { state: "off", text: "", title: "Propagation is not on: what this station heard is unknown" };
     if (!P.skywatch) return { state: "off", text: "", title: "Heard here: not set up (no skywatch database)" };
-    if (P.heard_error) return { state: "err", text: "heard: ?", title: `${P.heard_error}: what this station heard on ${k} is unknown, not zero` };
-    if (!P.heard_checked) return { state: "wait", text: "heard: …", title: "Waiting for skywatch's first answer" };
+    // bs-w: a word the slim form leaves out (station.css), keeping the mark.
+    if (P.heard_error) return { state: "err", text: `<span class="bs-w">heard: </span>?`, title: `${P.heard_error}: what this station heard on ${k} is unknown, not zero` };
+    if (!P.heard_checked) return { state: "wait", text: `<span class="bs-w">heard: </span>…`, title: "Waiting for skywatch's first answer" };
     const d = (P.bands || {})[k], w = P.window_min;
     if (!d || !d.n) return { state: "none", text: "no decodes", title: `${k}: no decodes in the last ${w} min: may not have been monitored` };
-    return { state: "ok", text: `<b>${fmtN(d.n)}</b> decodes`, title: `${k}: ${fmtN(d.n)} decodes, last ${w} min` };
+    // The word is its own element: the slim form shows the count alone.
+    return { state: "ok", text: `<b>${fmtN(d.n)}</b><span class="bs-w"> decodes</span>`, title: `${k}: ${fmtN(d.n)} decodes, last ${w} min` };
   }
 
   function hearsYou(P, k) {
@@ -153,14 +162,15 @@ const bandStrip = (() => {
     const R = addons.data("roster");
     if (!R || R.error || !R.roster || !R.roster.band) return null;
     const c = R.need_counts;
-    if (!c) return { band: R.roster.band, state: "wait", text: "DXCC and grid needs: unknown",
+    // short: the slim form's words (one row: no room for the sentence).
+    if (!c) return { band: R.roster.band, state: "wait", text: "DXCC and grid needs: unknown", short: "needs: ?",
       title: "The needs index is not ready (building, or no logbook): unknown, not zero" };
     // "needed for DXCC or grids" (2026-11-23, bug bash): the count includes a
     // worked entity or grid that is new on this band or in this mode, which
     // "new DXCC or grid" overstated.
     const text = `${plural(c.strong, "station", "stations")} needed for DXCC or grids` +
       (c.unconfirmed ? ` · ${c.unconfirmed} unconfirmed` : "");
-    return { band: c.band, state: c.strong ? "ok" : "none", text,
+    return { band: c.band, state: c.strong ? "ok" : "none", text, short: `${c.strong} needed now`,
       title: `JTDX on ${c.band} ${c.mode}, the last two minutes: ${text}; ${plural(c.new_calls, "new call", "new calls")}` };
   }
 
@@ -181,8 +191,8 @@ const bandStrip = (() => {
   // One line for each fact whose state is the same on every band (not set
   // up, waiting, failed): said once here, not eleven times in the cells.
   // Each note is {t, key}: key marks a legend line (what a fact means, its
-  // source answering), which the Shack's compact strip folds behind "Key";
-  // a note that something is unknown, off or failing is never folded.
+  // source answering), which the slim strip folds behind "Key"; a note that
+  // something is unknown, off or failing is never folded.
   function notes(P, cells, N, shown) {
     const out = [];
     const legend = (t) => out.push({ t, key: true });
@@ -196,7 +206,8 @@ const bandStrip = (() => {
       else if (y) out.push(y.title);
       if (f && (f.state === "ok" || f.state === "none")) {
         const old = api.now() - P.forecast_issued > FORECAST_STALE_S;
-        const t = `Forecast: skywatch, ${old ? "out of date, " : ""}issued ${ago(P.forecast_issued)}; peak is a path's best hour, not the chance now`;
+        // Slim: a path open now is a dot (its words are the dot's title).
+        const t = `${ctx.slim ? "● " : ""}Forecast: skywatch, ${old ? "out of date, " : ""}issued ${ago(P.forecast_issued)}; peak is a path's best hour, not the chance now`;
         if (old) out.push(t); else legend(t);
       } else if (f) out.push(f.title);
       if (n && (n.state === "ok" || n.state === "none")) legend(`Need: stations decoded near ${P.near_grid}, last ${P.near_window_min} min (PSKReporter), ${nearDxcc() ? "DXCC only" : "new DXCC or grid"}`);
@@ -208,15 +219,15 @@ const bandStrip = (() => {
 
   // A band where every source answered and said nothing (no decodes, nobody
   // reported you, no forecast window, nobody you need), and JTDX is not on
-  // it. On the Shack's compact strip (2026-11-23) it shrinks to its name:
-  // eight cells reading "no decodes" were most of what the strip showed. A
-  // fact that is unknown (waiting, failed, stale) keeps the cell open, so
-  // unknown is never drawn as nothing.
+  // it. On the slim strip (the Shack's compact one, 2026-11-23) it shrinks
+  // to its name: eight cells reading "no decodes" were most of what the
+  // strip showed. A fact that is unknown (waiting, failed, stale) keeps the
+  // cell open, so unknown is never drawn as nothing.
   const QUIET = new Set(["none", "off"]);
   const quiet = (c, dec) => !dec && [c.h, c.y, c.f, c.n].every((f) => QUIET.has(f.state));
 
   function html() {
-    const P = addons.data("propagation"), N = needs(), now = api.now();
+    const P = addons.data("propagation"), N = needs(), now = api.now(), slim = !!ctx.slim;
     const cells = bandsFor(ctx.range).map((b) => {
       const k = key(b);
       return { b, k, h: heard(P, k), y: hearsYou(P, k), f: forecast(P, k, now), n: nearNeeds(P, k) };
@@ -224,11 +235,11 @@ const bandStrip = (() => {
     const shown = N && cells.some((c) => c.k === N.band);
     const body = cells.map((c) => {
       const dec = N && c.k === N.band;
-      const q = ctx.compact && quiet(c, dec);
+      const q = slim && quiet(c, dec);
       return `<div class="bs-cell${dec ? " bs-decoding" : ""}${q ? " bs-quiet" : ""}" data-band="${esc(c.k)}"${q ? ` title="${esc(`${c.k}: quiet. ${c.h.title}`)}"` : ""}>
         <div class="bs-head">${bandEl(c)}${fact("bs-you", c.y)}</div>
         ${fact("bs-heard", c.h)}${fact("bs-fc", c.f)}${fact("bs-near", c.n)}
-        ${dec ? `<div class="bs-needs" data-state="${N.state}" title="${esc(N.title)}">${esc(N.text)}</div>` : ""}
+        ${dec ? `<div class="bs-needs" data-state="${N.state}" title="${esc(N.title)}">${esc(slim ? N.short : N.text)}</div>` : ""}
       </div>`;
     }).join("");
     const ns = notes(P, cells, N, shown);
@@ -237,16 +248,20 @@ const bandStrip = (() => {
       ? `<button type="button" class="bs-near-mode" aria-pressed="${nearDxcc()}" title="${nearDxcc()
           ? "Counting DXCC needs only: click to count new grids too" : "Counting new DXCC and new grids: click to count DXCC only"}">${nearDxcc() ? "Need: DXCC only" : "Need: DXCC + grids"}</button>` : "";
     const span = (n) => `<span>${esc(n.t)}</span>`;
-    const shownNs = ctx.compact ? ns.filter((n) => !n.key) : ns, keyNs = ctx.compact ? ns.filter((n) => n.key) : [];
+    const shownNs = slim ? ns.filter((n) => !n.key) : ns, keyNs = slim ? ns.filter((n) => n.key) : [];
+    // The slim form leaves out what a band's forecast and quiet facts say in
+    // words: the Key ends with where they are in full.
+    const more = P ? `<a href="#/propagation">Every band in full: Propagation</a>` : "";
     // The key is a <details>: open it once and it stays open across redraws
     // only if the HTML is unchanged, so its state is kept here (keyOpen).
-    const keyBox = keyNs.length ? `<details class="bs-key"${keyOpen ? " open" : ""}><summary>Key</summary>${keyNs.map(span).join("")}</details>` : "";
+    const keyBox = keyNs.length ? `<details class="bs-key"${keyOpen ? " open" : ""}><summary>Key</summary>${keyNs.map(span).join("")}${more}</details>` : "";
     return `<div class="bs-cells" role="list" aria-label="Bands">${body}</div>` +
       (ns.length || sw ? `<div class="bs-notes">${shownNs.map(span).join("")}${sw}${keyBox}</div>` : "");
   }
 
   // target: the strip's element; c: {range: the focus radio's caps.freq or
-  // null, compact: the Shack's short form (quiet bands shrink, the key folds)}.
+  // null, slim: one row (quiet bands shrink to their name, a fact is its
+  // number or mark, the key folds); station.css .bs-slim draws it}.
   function render(target, c = {}) {
     if (!target) return;
     const d = drawn.get(target) || { html: "" };
@@ -254,11 +269,11 @@ const bandStrip = (() => {
     drawn.set(target, d);
     ctx = c;
     // One listener per strip, reading that strip's newest ctx at click time
-    // (the Shack's and Operate's each have their own): a click tunes
+    // (Operate's and the wall's each have their own): a click tunes
     // whatever radio has focus then (tuneFocus reads it again).
     if (!target.dataset.tuneBound) {
       target.dataset.tuneBound = "1";
-      // The compact strip's Key: remembered so a redraw doesn't close it.
+      // The slim strip's Key: remembered so a redraw doesn't close it.
       target.addEventListener("toggle", (e) => { if (e.target.matches?.(".bs-key")) keyOpen = e.target.open; }, true);
       target.addEventListener("click", (e) => {
         if (e.target.closest?.(".bs-near-mode")) {          // a display choice: redraw every strip, tune nothing
@@ -275,9 +290,10 @@ const bandStrip = (() => {
     // Nothing to say without the add-ons that feed it.
     const here = addons.list().some((x) => x.name === "propagation" || x.name === "roster");
     target.hidden = !here;
+    target.classList.toggle("bs-slim", !!c.slim);
     if (!here) { d.html = ""; target.innerHTML = ""; return; }
     const h = html();
-    if (h === d.html) return;              // the Shack redraws often (S-meters)
+    if (h === d.html) return;              // asked for often (every add-on push)
     d.html = h;
     target.innerHTML = h;
   }

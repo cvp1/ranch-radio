@@ -121,15 +121,13 @@ a.sb-item::after { content: " →"; color: var(--dim); }
    it. Each member view carries data-pane; a view without one stays hidden.
    position: relative, not static: #view-radio stays the containing block of
    its absolutely positioned frames, so the frame's box is the pane's. */
-.st-main.lay { display: grid; gap: 10px; padding: 8px 12px 12px; grid-template-rows: auto minmax(0, 1fr); }
+.st-main.lay { display: grid; gap: 10px; padding: 8px 12px 12px; grid-template-rows: minmax(0, 1fr); }
 .st-main.lay > .st-view { position: relative; inset: auto; min-width: 0; min-height: 0; }
 .st-main.lay > [data-pane="strip"] { grid-area: strip; overflow: visible; }
 .st-main.lay > [data-pane="radio"] { grid-area: radio; overflow: hidden; border-radius: var(--radius); }
 /* A mode's add-on panes by slot, in the mode's order (station.js MODES). */
 .st-main.lay > [data-slot="1"] { grid-area: s1; }
 .st-main.lay > [data-slot="2"] { grid-area: s2; }
-.op-bands { margin: 0; }
-.op-bands .bs-cells { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); }   /* one row from 1100 px */
 /* An add-on's view in a pane: its panel fills the track (the Map's own height
    follows it, map.css .rm-pane); a taller Roster scrolls in its pane. */
 .st-main.lay > .st-view > .st-grid { display: flex; flex-direction: column; height: 100%; max-width: none; margin: 0; padding: 0; }
@@ -140,11 +138,17 @@ a.sb-item::after { content: " →"; color: var(--dim); }
    the panes one over the other. A mode sets its own shares (--radio, --s1,
    --s2: columns; --r1, --r2: the stacked rows). A pane that is missing gives
    its track to the others (panes-1). Under 1100 px there is no Operate
-   (station.js sends the route home). */
-.st-main.lay-operate { --radio: 36fr; --s1: 26fr; --s2: 38fr; --r1: 1fr; --r2: 1fr;
+   (station.js sends the route home). The band strip has a row of its own
+   only where there is one (has-strip: FT8, station.js operateStrip): --strip
+   and --strip-row are that row or nothing, so a mode without it has no empty
+   row and no gap above its panes (2026-11-30). */
+.st-main.lay-operate { --radio: 36fr; --s1: 26fr; --s2: 38fr; --r1: 1fr; --r2: 1fr; --strip: ; --strip-row: ;
   grid-template-columns: minmax(0, var(--radio)) minmax(0, var(--s1)) minmax(0, var(--s2));
-  grid-template-areas: "strip strip strip" "radio s1 s2"; }
-.st-main.lay-operate.panes-1 { grid-template-columns: minmax(0, var(--radio)) minmax(0, var(--s1)); grid-template-areas: "strip strip" "radio s1"; }
+  grid-template-rows: var(--strip-row) minmax(0, 1fr);
+  grid-template-areas: var(--strip) "radio s1 s2"; }
+.st-main.lay-operate.has-strip { --strip: "strip strip strip"; --strip-row: auto; }
+.st-main.lay-operate.panes-1 { grid-template-columns: minmax(0, var(--radio)) minmax(0, var(--s1)); grid-template-areas: var(--strip) "radio s1"; }
+.st-main.lay-operate.panes-1.has-strip { --strip: "strip strip"; }
 /* FT8 with the Roster off: the Map keeps the Map's share. */
 .st-main.lay-operate.op-digital.no-roster { --s1: 38fr; }
 /* CW (2026-11-29): the decoder and keyer are the mode, the log entry a narrow
@@ -157,9 +161,10 @@ a.sb-item::after { content: " →"; color: var(--dim); }
 .st-main.lay-operate.op-images { --radio: 42fr; --s1: 58fr; }
 @media (max-width: 1499px) {
   .st-main.lay-operate { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
-    grid-template-rows: auto minmax(0, var(--r1)) minmax(0, var(--r2)); grid-template-areas: "strip strip" "radio s1" "radio s2"; }
+    grid-template-rows: var(--strip-row) minmax(0, var(--r1)) minmax(0, var(--r2)); grid-template-areas: var(--strip) "radio s1" "radio s2"; }
+  .st-main.lay-operate.has-strip { --strip: "strip strip"; }
   .st-main.lay-operate.panes-1 { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
-    grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "strip strip" "radio s1"; }
+    grid-template-rows: var(--strip-row) minmax(0, 1fr); grid-template-areas: var(--strip) "radio s1"; }
 }
 /* An add-on in a pane: a link to its own page (station.js fullPageLink), and
    its width is the pane's, so its rules follow the pane, not the window. */
@@ -348,8 +353,9 @@ span.mc-need:hover { transform: none; }
 
 /* The band strip (static/bands.js, UX plan PR 3a, 2026-11-19): a cell per
    band, three facts each. A fact not set up takes no room; one that is
-   unknown is dim, never styled as "nothing there". */
-.mc-bands { margin: 8px 20px 0; }
+   unknown is dim, never styled as "nothing there". These rules are the full
+   form, which the wall draws; Operate's FT8 view draws the slim one below.
+   No strip on the Shack from 2026-11-30. */
 .bs-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 6px; }
 .bs-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 7px 9px 8px; border-radius: 10px;
   border: 1px solid rgba(255,255,255,.07); background: rgba(255,255,255,.025);
@@ -376,15 +382,35 @@ span.mc-need:hover { transform: none; }
 .bs-near-mode[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .bs-needs[data-state="wait"], .bs-needs[data-state="none"] { color: var(--dim); font-weight: 500; }
 .bs-notes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 16px; margin: 6px 2px 0; font: 500 11.5px var(--mono); color: var(--dim); }
-/* The Shack's compact strip (2026-11-23, bands.js ctx.compact; Operate's
-   too beside CW, Phone and Images, .bs-compact, 2026-11-29): a quiet band
-   (every source answered, nothing there) is just its name, and the legend
-   folds behind Key; a note that something is unknown stays in the open. */
-:is(#mc-bands, .bs-compact) .bs-cells { display: flex; flex-wrap: wrap; }
-:is(#mc-bands, .bs-compact) .bs-cell { flex: 1 1 112px; }
-:is(#mc-bands, .bs-compact) .bs-cell.bs-quiet { flex: 0 0 auto; padding: 7px 10px; background: transparent; border-color: rgba(255,255,255,.05); }
-:is(#mc-bands, .bs-compact) .bs-quiet .bs-band { color: var(--dim); font-weight: 600; }
-:is(#mc-bands, .bs-compact) .bs-quiet :is(.bs-fact, .bs-needs) { display: none; }
+/* The slim strip (2026-11-30, bands.js ctx.slim; grown from the Shack's
+   compact one of 2026-11-23): Operate's FT8 view, one row high. A band is
+   its name, then each fact as a number or a mark with its words as its
+   title: decodes heard here (the count; ? or an ellipsis while unknown),
+   who hears you (a tick and a count), a forecast path open now (a dot), who
+   you need. A quiet band (every source answered, nothing there) is just its
+   name. The legend folds behind Key at the row's end; a note that something
+   is unknown stays in the open, said once, so a fact that is unknown on
+   every band (the forecast, the needs) is not repeated in eleven cells. */
+.bs-slim { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.bs-slim[hidden] { display: none; }
+.bs-slim .bs-cells { display: flex; flex-wrap: wrap; flex: 0 1 auto; gap: 4px; min-width: 0; }
+.bs-slim .bs-cell { flex: none; flex-direction: row; align-items: baseline; gap: 7px; padding: 3px 9px; border-radius: 8px; white-space: nowrap; }
+.bs-slim .bs-head { display: contents; }
+.bs-slim .bs-band { order: 0; font-size: 13px; }
+.bs-slim .bs-heard { order: 1; }
+.bs-slim .bs-you { order: 2; }
+.bs-slim .bs-fc { order: 3; }
+.bs-slim .bs-near { order: 4; }
+.bs-slim .bs-needs { order: 5; }
+.bs-slim :is(.bs-w, .bs-fact[data-state="none"], .bs-needs[data-state="none"], .bs-fc:not([data-state="ok"]), .bs-near:not([data-state="ok"])) { display: none; }
+.bs-slim .bs-fc[data-state="ok"] { align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--warm); font-size: 0; overflow: hidden; }
+.bs-slim .bs-decoding .bs-near { display: none; }      /* on JTDX's own band the Roster's count is the nearer one */
+.bs-slim .bs-cell.bs-quiet { padding: 3px 7px; background: transparent; border-color: rgba(255,255,255,.05); }
+.bs-slim .bs-quiet .bs-band { color: var(--dim); font-weight: 600; }
+.bs-slim .bs-quiet :is(.bs-fact, .bs-needs) { display: none; }
+.bs-slim .bs-notes { margin: 0 0 0 auto; }
+.bs-slim .bs-notes:has(.bs-key[open]) { flex-basis: 100%; margin-left: 2px; }
+.bs-key a { color: var(--accent); }
 .bs-key { display: contents; }
 .bs-key summary { cursor: pointer; color: var(--dim); list-style: none; }
 .bs-key summary::-webkit-details-marker { display: none; }
@@ -397,9 +423,6 @@ span.mc-need:hover { transform: none; }
   .bs-cells { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 132px; overflow-x: auto;
     scroll-snap-type: x proximity; padding-bottom: 4px; align-items: start; }   /* a quiet band stays short */
   .bs-cell { scroll-snap-align: start; }
-  #mc-bands .bs-cells { flex-wrap: nowrap; overflow-x: auto; }
-  #mc-bands .bs-cell { flex: 0 0 132px; }
-  #mc-bands .bs-cell.bs-quiet { flex: 0 0 auto; }
 }
 
 /* Lanes flow in rows (UX plan PR 3b, 2026-11-19): Radios and Tools take a row
@@ -494,7 +517,7 @@ span.mc-need:hover { transform: none; }
 #view-home .st-help:empty { display: none; }
 
 /* Now and Log (static/station.js renderNow, UX plan PR 3b, 2026-11-19): one
-   row under the band strip. A Now entry is a button: the Roster's Reply. */
+   row over the lanes. A Now entry is a button: the Roster's Reply. */
 .mc-now { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin: 8px 20px 0; }
 .mc-now[hidden] { display: none; }
 .mc-now-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
@@ -514,23 +537,22 @@ span.mc-need:hover { transform: none; }
 .mc-log b { color: var(--text); font: 600 13px var(--mono); }
 .mc-log[href]:hover { border-color: rgba(var(--accent-rgb), .5); color: var(--text); }
 
-/* A phone: one column, in the order on air and needs, Now, radios, bands,
-   then the rest (PR 3b; the bands moved below the radios 2026-11-23: on a
-   phone the first screen is for "is anything on the air, does anything need
-   me", and the strip scrolls sideways anyway). The Now row and the lanes box give up their own
-   boxes so their parts can take those places. */
+/* A phone: one column, in the order on air and needs, Now, radios, then the
+   rest (PR 3b: on a phone the first screen is for "is anything on the air,
+   does anything need me"; the band strip that sat under the radios left the
+   Shack 2026-11-30). The Now row and the lanes box give up their own boxes
+   so their parts can take those places. */
 @media (max-width: 620px) {
   #view-home:not([hidden]) { display: flex; flex-direction: column; }
   #view-home > .mc-now:not([hidden]), #view-home > .mc-lanes { display: contents; }
   #view-home > * { order: 6; }
   #view-home > *, #view-home .mc-now-list, #view-home .mc-lane, #view-home .mc-log { flex-shrink: 0; }   /* the view scrolls; nothing squeezes */
   #view-home > .mc-band { order: 1; }
-  /* Now stays one row that scrolls sideways, like the band strip above it. */
+  /* Now stays one row that scrolls sideways. */
   #view-home .mc-now-list { order: 2; margin: 8px 20px 0; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
   .mc-now-item { flex: none; }
   #view-home .mc-lane { order: 5; padding: 0 20px; }
   #view-home .mc-lane-radios { order: 3; }
-  #view-home > #mc-bands { order: 4; }
   #view-home .mc-log { order: 5; margin: 8px 20px 0; align-self: flex-start; }
   #view-home > .st-help { order: 7; }
 }
@@ -565,7 +587,6 @@ body.wall .topbar { display: none; }
 .wall-scope .mc-scope { display: block; width: 100%; height: 100%; }
 .wall-scope-note { margin-top: -6px; font: 500 12px var(--mono); color: #ffb547; }
 .wall-scope-note[hidden] { display: none; }
-.wall-bands { margin: 0; }
 .wall-bands .bs-cells { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
 .wall-ticker { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px;
   font: 500 clamp(12px, .9vw, 16px)/1.35 var(--mono); color: var(--muted); }

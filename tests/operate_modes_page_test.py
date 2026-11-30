@@ -155,6 +155,12 @@ LAID = (f"(() => {{ const m = document.querySelector('.st-main'); if (!m.classLi
         "const slots = [...m.querySelectorAll(':scope > .st-view[data-slot]')].sort((a, c) => a.dataset.slot - c.dataset.slot); "
         f"return {{mode, panes: slots.map((v) => v.dataset.pane), boxes: [{BOX}(document.querySelector('#view-radio')), ...slots.map({BOX})], "
         f"shown: slots.every({SHOWN}) && {SHOWN}(document.querySelector('#view-radio')), main: {BOX}(m)}}; }})()")
+# The band strip (FT8's alone, 2026-11-30): [on screen, .st-main has its row,
+# how far under the layout's top edge the radio pane starts, the strip's height].
+STRIP = ("(() => { const m = document.querySelector('.st-main'), s = document.querySelector('#op-bands'); "
+         f"return [{SHOWN}(s), m.classList.contains('has-strip'), "
+         "Math.round(document.querySelector('#view-radio').getBoundingClientRect().top - m.getBoundingClientRect().top), "
+         "Math.round(s.getBoundingClientRect().height)]; })()")
 # The Operate group's members (its menu), and each drawer's.
 MENU = ("((g) => [...document.querySelectorAll(`#st-nav .st-menu[data-group=\"${g}\"] a`)].map((a) => a.getAttribute('href')))")
 
@@ -280,6 +286,8 @@ try:
           b.js("[document.querySelector('#st-subnav a.on')?.textContent.trim(), "
                "[...document.querySelectorAll('#st-subnav a')].filter((a) => a.querySelector('.st-dot.ok')).map((a) => a.getAttribute('href'))]"),
           ["Auto · Phone", ["#/operate/phone"]])
+    check("  no band strip beside Phone (it counts FT8): the panes start at the view's top, no empty row",
+          b.js(STRIP), [False, False, 8, 0])
     shot("1600-phone")
 
     radio_mode("CW", False, 7_030_000)
@@ -300,11 +308,16 @@ try:
                "return [getComputedStyle(q('.cw-stations')).gridTemplateColumns.split(' ').length, "
                "q('.cw-txhost').getBoundingClientRect().top < q('.cw-rxhost').getBoundingClientRect().top]; })()"), [1, True])
     check("  the radio's frame was not reloaded", frame_js("ic7300", "window.__opMarker"), "kept")
+    check("  no band strip beside CW", b.js(STRIP), [False, False, 8, 0])
     shot("1600-cw")
 
     radio_mode("USB", True, 14_074_000)
     L = laid("digital", ["roster", "map"])
     check("  USB with data on: FT8 (the radio, the Roster, the Map)", (L and L["mode"], L and L["panes"]), ("digital", ["roster", "map"]))
+    S = b.wait(f"(() => {{ const s = {STRIP}; return s[0] && s; }})()", 5) or b.js(STRIP)
+    check("  FT8 has the band strip, in one row over the panes (no taller than 34 px)",
+          (S[:2], 8 < S[2] <= 8 + 34 + 10, 0 < S[3] <= 34), ([True, True], True, True))
+    shot("1600-ft8")
     radio_mode("USB", False, 14_074_000)
     L = laid("digital", ["roster", "map"])
     check("  plain USB on the dial JTDX reports: still FT8", L and L["mode"], "digital")
@@ -328,6 +341,7 @@ try:
     check("5. Images: the radio beside the pictures, two panes sharing the width",
           (L and L["panes"], L and overlap(L["boxes"][0], L["boxes"][1]),
            L and abs(L["boxes"][1][0] + L["boxes"][1][2] - (L["main"][0] + L["main"][2])) <= 13), (["imaging"], 0, True))
+    check("  no band strip beside Images", b.js(STRIP), [False, False, 8, 0])
     shot("1600-images")
 
     # 6. Full page, and the Shack's card.
