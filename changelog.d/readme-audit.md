@@ -5,5 +5,6 @@
   that isn't answering looks like (its card reads "no answer", the on-air row
   says its state is not known); the Roster section says which columns give
   way as its table narrows; and there is a picture of Operate on a laptop
-  screen (`docs/images/operate-laptop.png`, retaken by
-  `tools/readme_screenshots.py` with the others).
+  screen (`docs/images/operate-laptop.png`). Every picture was retaken with
+  `tools/readme_screenshots.py`, so each shows the page as it is now (the
+  wall's still had wording the band strip dropped on 2026-11-23).
