@@ -31,7 +31,9 @@ false leaves that to the page's Retry.
 is a line there, so a monitor can say so. Seen live 2026-11-22: a node's USB
 link was out for 11 hours overnight and nothing outside the page knew. So is
 a node connected but with no packet passed on for SILENT_S: the same day, a
-Bluetooth link stayed connected and delivered nothing for five hours.
+Bluetooth link stayed connected and delivered nothing for five hours. The
+engine restarts such a bridge once first (mesh.py SILENT_RESTART_S, 20 min);
+if it stays silent, the line counts from when the silence began.
 
 More than one node (mesh-radios, 2026-11-21): "radios" lists the others,
 each with its own bridge, log and engine, e.g. a LongFast monitor beside a
@@ -225,7 +227,9 @@ class MeshAddon(Addon):
                     out.append(f"mesh {label} not connected for {int((now - e.changed) // 60)} min"
                                + (f": {e.error}" if e.error else ""))
                 continue
-            quiet = now - max(e.changed, getattr(e, "last_rx", None) or 0)
+            # After the engine's one silence restart, count from the spell's start
+            # (mesh.py quiet_since): a reconnect must not hide a link still dead.
+            quiet = now - (getattr(e, "quiet_since", None) or max(e.changed, getattr(e, "last_rx", None) or 0))
             if quiet >= SILENT_S:
                 out.append(f"mesh {label} connected but no packets for {int(quiet // 60)} min")
         return out
