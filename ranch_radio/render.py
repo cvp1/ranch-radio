@@ -147,6 +147,7 @@ RULES = [
     (("mesh", "port"), TOKEN), (("mesh", "keys", "*"), TOKEN), (("mesh", "python"), TOKEN),
     (("mesh", "bridge"), TOKEN), (("mesh", "log"), TOKEN),
     (("mesh", "feed"), TOKEN), (("mesh", "feed_cred"), TOKEN),
+    (("mesh", "uplink"), TOKEN), (("mesh", "uplink_cred"), TOKEN), (("mesh", "uplink_channels", "*"), TOKEN),
     (("station", "tls_names", "*"), TOKEN), (("station", "label"), LABEL), (("station", "path"), TOKEN),
     (("station", "peers", "*", "name"), SLUG), (("station", "peers", "*", "url"), TOKEN),
     (("station", "peers", "*", "pin_sha256"), TOKEN), (("station", "peers", "*", "token_file"), TOKEN),
@@ -173,7 +174,7 @@ PORTS = [("radios", "*", "web"), ("radios", "*", "rigctl"), ("radios", "*", "lan
          ("station", "rigctl_port"), ("logsync", "udp", "port")]
 BOOLS = [("radios", "*", "tx"), ("radios", "*", "https"), ("radios", "*", "auto_tune"), ("radios", "*", "codec_save"),
          ("packet", "tx"), ("packet", "igate", "observe"), ("station", "https"), ("addons", "*", "enabled"),
-         ("updates", "apply"), ("mesh", "feed_tx"), ("logsync", "adopt_wavelog"), ("js8", "pskreporter")]
+         ("updates", "apply"), ("mesh", "feed_tx"), ("mesh", "uplink_map"), ("logsync", "adopt_wavelog"), ("js8", "pskreporter")]
 
 # APRS messaging (plan 2026-11-07, 3.7): packet.aprs caps -> the hub's flags,
 # with their bounds. The hub's overall runaway cap (300/min) bounds the UI total.
