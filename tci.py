@@ -56,6 +56,10 @@ PAGE_RATE = 16_000          # audio.RATE: what the page sends and plays
 RATIO = RATE // PAGE_RATE
 CHUNK = PAGE_RATE // 50 * 2   # audio.CHUNK: 20 ms of s16le mono
 TX_BUFFER_MAX = RATE * 3 // 10   # 300 ms of 48 kHz samples, as the CoreAudio player keeps
+# OpenX6X00 refuses `trx:0,true,tci;` (answers trx:0,false at once, no prompt)
+# from a client whose audio stream is not started: seen on a real X6200,
+# 2026-11-30. A key opens the stream itself and waits this long before asking.
+AUDIO_BEFORE_KEY_S = 0.3
 
 # TCI modulation <-> (mode, data). OpenX6X00 also takes fm/wfm (-> nfm) and
 # sam/dsb (-> am); it reports only these.
@@ -229,6 +233,7 @@ class TciRadio(Radio):
         self._caps_cbs = []
         self._audio_on = False
         self._tci_tx = False        # keyed by us with our audio (trx:0,true,tci)
+        self._audio_for_tx = False  # the stream was opened by a key, not by a listening page
         self.greeting = {}
 
     def on_caps(self, cb):
@@ -272,6 +277,7 @@ class TciRadio(Radio):
                 log.warning("TCI %s: %s (retrying)", self.url, e)
             self._ws = None
             self._audio_on = False      # a new connection starts with no audio; _hello asks again
+            self._audio_for_tx = False
             # The radio unkeys a client that leaves; nothing of ours is on the air now.
             self._tci_tx = False
             self.audio.tx_clear()
@@ -292,6 +298,9 @@ class TciRadio(Radio):
             self._want_audio(True)
 
     def _want_audio(self, on):
+        if not on and self._tci_tx:
+            self._audio_for_tx = True   # the page left mid-transmission: the unkey stops the stream
+            return
         if on == self._audio_on or self._ws is None or self._ws.closed:
             return
         self._audio_on = on
@@ -385,6 +394,11 @@ class TciRadio(Radio):
                 if not s["connected"]:
                     raise ValueError(f"{self.name}: not connected; nothing keyed")
                 self.audio.tx_clear()
+                if not self._audio_on:
+                    # The radio keys a TCI client only with its audio stream started.
+                    self._audio_on = self._audio_for_tx = True
+                    await self._send("audio_start:0;")
+                    await asyncio.sleep(AUDIO_BEFORE_KEY_S)
                 self._tci_tx = True
                 await self._send("trx:0,true,tci;")
             else:
@@ -395,6 +409,10 @@ class TciRadio(Radio):
                     await self._send("trx:0,false;")
                 except ConnectionError:
                     pass        # gone: the radio unkeys a client that leaves
+                if self._audio_for_tx:
+                    self._audio_for_tx = False
+                    if not self.audio.listening:
+                        self._want_audio(False)
             # The radio's trx answer is the truth (a refused start comes back false).
             return
         if key == "freq":

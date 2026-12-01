@@ -168,7 +168,8 @@ class FakeTci:
             await ws.send_str(f"{name}:0,false;")
         elif name == "trx" and len(a) >= 2:
             if a[1] == "true":
-                if self.refuse or self.keyed or len(a) < 3 or a[2] != "tci":
+                # The real radio refuses a client whose audio stream is not started (X6200, 2026-11-30).
+                if self.refuse or self.keyed or len(a) < 3 or a[2] != "tci" or not fmt["audio"]:
                     await ws.send_str("trx:0,false;")
                     return
                 self.keyed, self.owner = True, ws
