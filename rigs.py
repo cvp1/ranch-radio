@@ -120,6 +120,28 @@ PROFILES = {
         "scope": False, "smeter_cal": None,
         "tested": True,
     },
+    # Xiegu X6200 on the OpenX6X00 firmware: control and audio over its TCI
+    # server (tci.py; --port is the radio's host[:port], 50001 by default). Its
+    # CI-V answers PTT only, so the x6100 profile above is for Xiegu's own
+    # firmware. Built from OpenX6X00's tci_server.c and run on a real X6200.
+    # TCI there has no tune, split, NB/NR, AF/RF gain or squelch (it answers
+    # false / 0), so none is claimed; "power" is TCI's drive, 0-100 % of the
+    # radio's range (8 W at most on the X6200, 5 W on its battery).
+    "openx6200": {
+        "name": "Xiegu X6200 (OpenX6X00)", "backend": "tci", "addr": None, "baud": None,
+        "max_watts": 8,
+        # Replaced by the radio's own vfo_limits at connect.
+        "freq": [500_000, 55_000_000],
+        "modes": ["LSB", "USB", "AM", "CW", "CW-R", "FM"], "data_modes": ["LSB", "USB"],
+        "filters": 0, "agc": [[0, "OFF"], [1, "FAST"], [2, "SLOW"], [3, "AUTO"]],
+        "preamp": ["OFF"], "att_on": None, "att_label": "ON",
+        "levels": ["power"], "meters": ["smeter", "po", "swr"],
+        "features": [],
+        "scope": False, "smeter_cal": None,
+        # Run on an X6200 (OpenX6X00 0.3.13, base 1.0.7), 2026-11-30: receive,
+        # rigctl keying, and the page's microphone at 8 W.
+        "tested": True,
+    },
     # Anything Hamlib supports (Yaesu, Kenwood, Elecraft, ...), via rigctld.
     # Capabilities are discovered from the radio when it connects.
     "hamlib": {
@@ -157,6 +179,8 @@ def describe():
             bits.append(f"CI-V {p['addr']:02X}h @ {p['baud']}")
         elif p["backend"] == "qmx":
             bits.append("Kenwood-style CAT (USB)")
+        elif p["backend"] == "tci":
+            bits.append("TCI over the network")
         else:
             bits.append("via rigctld")
         if p["scope"]:

@@ -271,6 +271,7 @@ only its own radios to its peers.
 | `ic9700` | ICOM IC-9700 | CI-V over USB | Built from the CI-V reference |
 | `ic7100` | ICOM IC-7100 | CI-V over USB | Built from the CI-V reference |
 | `x6100` | Xiegu X6100 | CI-V | Built from the CI-V reference |
+| `openx6200` | Xiegu X6200 on [OpenX6X00](https://openx6x00.org/) firmware | TCI over the network (no USB; `device` is the radio's `host[:port]`, 50001 by default) | Built from OpenX6X00's TCI server source |
 | `hamlib` | anything `rigctl -l` lists | via rigctld | Generic |
 
 "Tested" means run against the real radio. The page shows only the controls

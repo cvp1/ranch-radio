@@ -2174,11 +2174,20 @@ def main():
     elif caps["backend"] == "hamlib":
         from hamlib_rig import HamlibRadio
         radio = HamlibRadio(caps, args.hamlib_model, args.port, args.baud, args.rigctld)
+    elif caps["backend"] == "tci":
+        # --port is the radio's TCI server (host[:port] or ws:// URL); its audio comes with it.
+        from tci import TciRadio
+        radio = TciRadio(caps, args.port)
     else:
         from civ import CivRadio
         radio = CivRadio(caps, args.port, args.baud, args.civ_addr)
 
-    audio = None if args.no_audio else AudioBridge(args.audio_device, sim=radio if args.sim else None)
+    if args.no_audio:
+        audio = None
+    elif caps["backend"] == "tci" and not args.sim:
+        audio = radio.audio
+    else:
+        audio = AudioBridge(args.audio_device, sim=radio if args.sim else None)
     station = Station(radio, audio, args)
     saver = None
     if args.codec_save:
