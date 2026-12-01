@@ -965,6 +965,10 @@ def cmd_radios(a):
     sep, keys = RADIO_FORMATS[a.format]
     for r in radios:
         vals = [str(r.get(k, "")) for k in keys]
+        # A network radio's device is host:port (TCI), not a node a script can
+        # look for: it prints empty, which reads "no node to wait for".
+        if "device" in keys and not vals[keys.index("device")].startswith("/"):
+            vals[keys.index("device")] = ""
         if any(sep in v for v in vals):
             print(f"ranch-radio radios: {r.get('id')}: a field holds {sep!r}; skipped", file=sys.stderr)
             continue

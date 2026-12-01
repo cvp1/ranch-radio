@@ -38,6 +38,10 @@ if list=$("$REPO/ranch-radio" radios --format server 2>/dev/null) && [[ -n "$lis
 fi
 (( ${#RADIOS[@]} )) || RADIOS=("g90:G90:/dev/g90:4533" "qmx:QMX:/dev/qmx:4534")
 
+# A radio's device node is there, or it has none to wait for (a network radio:
+# `ranch-radio radios` prints its device empty).
+node_there() { [[ -z "$1" || -e "$1" ]]; }
+
 radio_units() { local r; for r in "${RADIOS[@]}"; do echo "${r%%:*}-remote.socket" "${r%%:*}-remote.service"; done; }
 
 # A missing unit is installed from this host's file when it has one
@@ -75,7 +79,7 @@ on() {
   local r id dev
   for r in "${RADIOS[@]}"; do
     IFS=: read -r id _ dev _ <<<"$r"
-    [[ -e "$dev" ]] && systemctl --user start "$id-remote.socket" "$id-remote.service"
+    node_there "$dev" && systemctl --user start "$id-remote.socket" "$id-remote.service"
   done
   return 0
 }
@@ -107,7 +111,7 @@ status() {
   done
   for r in "${RADIOS[@]}"; do
     IFS=: read -r id name dev own <<<"$r"
-    if [[ ! -e "$dev" ]]; then
+    if ! node_there "$dev"; then
       tip+=$'\n'"$name: not connected"
     elif systemctl --user is-active --quiet "$id-remote.service"; then
       shared=""; [[ "$id" == "$first" ]] && shared=" + $SHARED (shared)"
@@ -145,7 +149,7 @@ restart() {
   local r id dev
   for r in "${RADIOS[@]}"; do
     IFS=: read -r id _ dev _ <<<"$r"
-    [[ -e "$dev" ]] && systemctl --user restart "$id-remote.service"
+    node_there "$dev" && systemctl --user restart "$id-remote.service"
   done
   return 0
 }
