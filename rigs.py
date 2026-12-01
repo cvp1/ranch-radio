@@ -117,7 +117,7 @@ PROFILES = {
     # Xiegu X6200 on the OpenX6X00 firmware: control and audio over its TCI
     # server (tci.py; --port is the radio's host[:port], 50001 by default). Its
     # CI-V answers PTT only, so the x6100 profile above is for Xiegu's own
-    # firmware. Built from OpenX6X00's tci_server.c, not yet run on a radio.
+    # firmware. Built from OpenX6X00's tci_server.c and run on a real X6200.
     # TCI there has no tune, split, NB/NR, AF/RF gain or squelch (it answers
     # false / 0), so none is claimed; "power" is TCI's drive, 0-100 % of the
     # radio's range (8 W at most on the X6200, 5 W on its battery).
@@ -132,6 +132,9 @@ PROFILES = {
         "levels": ["power"], "meters": ["smeter", "po", "swr"],
         "features": [],
         "scope": False, "smeter_cal": None,
+        # Run on an X6200 (OpenX6X00 0.3.13, base 1.0.7), 2026-11-30: receive,
+        # rigctl keying, and the page's microphone at 8 W.
+        "tested": True,
     },
     # Anything Hamlib supports (Yaesu, Kenwood, Elecraft, ...), via rigctld.
     # Capabilities are discovered from the radio when it connects.

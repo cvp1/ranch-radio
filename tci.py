@@ -6,8 +6,9 @@ control and the audio, so the radio needs no USB cable, Digirig or sound card
 on this host. Its CI-V answers PTT only, so the CI-V backend can't drive it.
 
 Built from OpenX6X00's own src/tci_server.c (main at 0517ed9bcd, 2026-11-27)
-and its manual's "TCI server" section, not from the radio; `tested` stays off
-until it has run against a real X6200.
+and its manual's "TCI server" section; run on a real X6200 on 2026-11-30
+(OpenX6X00 0.3.13, base 1.0.7), which is where the audio-before-key rule
+came from.
 
 What the wire looks like, from that source:
   - Text messages are `name:args;`, lower case. On connect the radio sends a
