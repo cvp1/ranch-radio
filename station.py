@@ -593,7 +593,10 @@ class Station:
         while True:
             changed = False
             for r in self.radios:
-                up = (not r.device or os.path.exists(r.device)) and await self._up(r.web)
+                # A device node must be there; a network radio's device is
+                # host:port (TCI), so only its server answering can say.
+                node = r.device if r.device and r.device.startswith("/dev/") else None
+                up = (not node or os.path.exists(node)) and await self._up(r.web)
                 if up != r.present:
                     r.present, changed = up, True
                     r.since = (self._unit_since(r) if first else time.monotonic()) if up else None
