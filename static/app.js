@@ -76,6 +76,38 @@ function swrVal(r) {
   return 9.9;
 }
 
+// Scroll first (2026-12-01): unlocked, the VFO, the scope and the level
+// knobs each took any wheel that crossed them, so scrolling the Operate pane
+// with Controls open (most of it is scope, VFO and knobs) retuned the radio
+// mid-QSO. A wheel gesture now has one owner, picked at its first event and
+// kept until the wheel is quiet for GAP ms, as a browser latches nested
+// scrollers: a scroll that starts on the page stays a scroll whatever slides
+// under the pointer, trackpad momentum included. And after the page scrolled,
+// a control takes a new gesture only once the pointer has moved onto it
+// (MOVE px): scrolling on, after a pause, over a control the content carried
+// under a still pointer is still scrolling. A control's wheel handler asks
+// wheelGate.mine(el) and, when not, returns without preventDefault.
+const wheelGate = (() => {
+  const GAP = 400, MOVE = 4, els = new WeakSet();
+  let last = 0, owner = null, x = 0, y = 0, pageAt = null;
+  addEventListener("pointermove", (e) => { x = e.clientX; y = e.clientY; }, { capture: true, passive: true });
+  addEventListener("wheel", (e) => {
+    const now = performance.now();
+    if (now - last > GAP) {
+      let el = e.target instanceof Element ? e.target : null;
+      while (el && !els.has(el)) el = el.parentElement;
+      const moved = !pageAt || Math.hypot(x - pageAt[0], y - pageAt[1]) >= MOVE;
+      owner = el && moved ? el : "page";
+    }
+    last = now;
+    if (owner === "page") pageAt = [x, y];
+  }, { capture: true, passive: true });
+  return {
+    add(el) { els.add(el); },
+    mine(el) { return owner === el; },
+  };
+})();
+
 // Mouse-wheel notches -> one step each; trackpad pixel scrolling accumulates.
 function wheelSteps(e, acc) {
   if (e.deltaMode !== 0 || Math.abs(e.deltaY) >= 50) return e.deltaY < 0 ? 1 : -1;
@@ -364,8 +396,9 @@ const snap = (f, s = step) => Math.round(f / s) * s;
 
 function bindFreq() {
   let wheelAcc = { v: 0 }, drag = null;
+  wheelGate.add(freqEl);
   freqEl.addEventListener("wheel", (e) => {
-    if (locked) return;   // let the page scroll
+    if (locked || !wheelGate.mine(freqEl)) return;   // let the page scroll
     e.preventDefault();
     const d = e.target.closest(".d");
     const unit = d ? 10 ** +d.dataset.pow : step;
@@ -752,8 +785,9 @@ class Scope {
       drag = null;
     });
     b.addEventListener("pointerleave", () => { cur.hidden = true; });
+    wheelGate.add(b);
     b.addEventListener("wheel", (e) => {
-      if (locked) return;
+      if (locked || !wheelGate.mine(b)) return;   // let the page scroll
       e.preventDefault();
       const n = wheelSteps(e, wheelAcc);
       if (n) tune(snap(S.freq, step) + n * step);
@@ -932,8 +966,9 @@ class Knob {
       this.change(drag.slider ? fromX(e.clientX) : drag.v + ((drag.y - e.clientY) / 160) * 255);
     });
     this.host.addEventListener("pointerup", () => { if (locked) nudgeLock(); drag = null; });
+    wheelGate.add(this.host);
     this.host.addEventListener("wheel", (e) => {
-      if (locked) return;
+      if (locked || !wheelGate.mine(this.host)) return;   // let the page scroll
       e.preventDefault(); this.change(this.v + (e.deltaY < 0 ? 5 : -5));
     }, { passive: false });
     this.host.addEventListener("keydown", (e) => {
