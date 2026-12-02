@@ -11,13 +11,19 @@ more). Stand-in Chromes, one real start; nothing transmits, no page is served.
   a DevTools port that answers with no page: says so
   the stderr tail is bounded
   a real Chrome still starts, evaluates and closes cleanly
+  a page test killed mid-run leaves no Chrome behind (2026-12-01: 13 orphans
+    from run_all.sh's timeout had the host swapping): on SIGTERM its finally:
+    still closes Chrome and removes the profile; on SIGKILL (Linux) the kernel
+    stops Chrome and every helper
 
     python3 tests/cdp_browser_test.py
 """
 import glob
 import os
 import shutil
+import signal
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -67,6 +73,56 @@ def start(chrome, bound=None):
         cdp_browser.START_S = saved
     left = set(glob.glob(os.path.join(tempfile.gettempdir(), "page-chrome-*"))) - before
     return msg, time.monotonic() - t0, left
+
+
+def gone(pgid):
+    """No live process left in Chrome's group (its own session). A zombie
+    still answers killpg, so on Linux the group's members are read from /proc."""
+    if sys.platform != "linux":
+        try:
+            os.killpg(pgid, 0)
+            return False
+        except ProcessLookupError:
+            return True
+    for stat_path in glob.glob("/proc/[0-9]*/stat"):
+        try:
+            with open(stat_path) as f:
+                fields = f.read().rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        if int(fields[2]) == pgid and fields[0] != "Z":   # state, ppid, pgrp
+            return False
+    return True
+
+
+def killed(sig):
+    """Start a page test with a real Chrome in a child, send it sig while it is
+    mid-test (in its try:), and return (Chrome's pid, its profile dir)."""
+    script = os.path.join(TMP, "killed_page_test.py")
+    with open(script, "w") as f:
+        f.write(f"import sys, time\nsys.path.insert(0, {os.path.join(ROOT, 'tests')!r})\n"
+                "from cdp_browser import Browser\n"
+                f"b = Browser({CHROME!r}, {testkit.free_port()})\n"
+                "try:\n    print(b.proc.pid, b.dir, flush=True)\n    time.sleep(600)\n"
+                "finally:\n    b.close()\n")
+    p = subprocess.Popen([sys.executable, script], stdout=subprocess.PIPE, text=True)
+    try:
+        pid, d = p.stdout.readline().split()
+        p.send_signal(sig)
+        p.wait(30)
+    finally:
+        if p.poll() is None:
+            p.kill()
+    return int(pid), d
+
+
+def reap(pid):
+    """A failed check must not leave its own orphan behind."""
+    if not gone(pid):
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
 
 try:
@@ -133,6 +189,20 @@ HTTPServer(("127.0.0.1", port), H).serve_forever()
         b.close()
         left = sorted(os.path.relpath(os.path.join(r, f), d) for r, _, fs in os.walk(d) for f in fs)
         check("  close removes its profile (what is left)", (os.path.exists(d), left[:10]), (False, []))
+
+        print("\n# a page test killed mid-run", flush=True)
+        pid, d = killed(signal.SIGTERM)
+        check("SIGTERM (run_all.sh's timeout): Chrome and its helpers stop", testkit.wait_for(lambda: gone(pid), 15), True)
+        check("  and finally: removes the profile", os.path.exists(d), False)
+        reap(pid)
+        shutil.rmtree(d, ignore_errors=True)
+        if sys.platform == "linux":
+            pid, d = killed(signal.SIGKILL)
+            check("SIGKILL (no finally:): Chrome and its helpers still stop", testkit.wait_for(lambda: gone(pid), 15), True)
+            reap(pid)
+            shutil.rmtree(d, ignore_errors=True)   # nothing ran to remove it
+        else:
+            print("skip  SIGKILL: the kernel's parent-death signal is Linux's")
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

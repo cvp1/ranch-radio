@@ -1,5 +1,6 @@
 """Headless Chromium for the page tests, over the DevTools protocol."""
 import asyncio
+import ctypes
 import json
 import os
 import shutil
@@ -7,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 
@@ -37,6 +39,47 @@ def tail(path, lines=TAIL_LINES, cap=TAIL_BYTES):
     return "\n".join(text.splitlines()[-lines:])
 
 
+# A test that dies without running its finally: never calls close(), and Chrome,
+# in its own session for _stop's killpg, outlives it with nothing left to stop
+# it. run_all.sh's `timeout 300` does exactly that: Python's default SIGTERM
+# exits at once. 13 orphans on one laptop, 2026-12-01 (10 from one evening's
+# suite runs three days earlier, two of them rc 124): 12.8 GB of Chrome, 3.4 GB
+# of profiles on a tmpfs /tmp, the host swapping. Two layers:
+#   SIGTERM (timeout, a killed shell) becomes SystemExit, so finally: runs and
+#     close() stops Chrome and removes its profile;
+#   on Linux the kernel sends Chrome SIGTERM when the thread that started it
+#     dies, so a SIGKILL or a crash still takes Chrome with it (the profile is
+#     left; it is only files).
+def _sigterm(signum, _frame):
+    signal.signal(signum, signal.SIG_DFL)   # a second SIGTERM kills at once
+    sys.exit(128 + signum)
+
+
+def _exit_on_sigterm():
+    """Turn SIGTERM into SystemExit, unless the test chose its own handling.
+    Only the main thread can set a handler, and it is the one that gets it."""
+    if threading.current_thread() is threading.main_thread() \
+            and signal.getsignal(signal.SIGTERM) is signal.SIG_DFL:
+        signal.signal(signal.SIGTERM, _sigterm)
+
+
+_PR_SET_PDEATHSIG = 1
+# Resolved here, not in the forked child: dlopen there can deadlock on a lock
+# another thread held at fork (most page tests serve pages from a thread).
+_prctl = ctypes.CDLL(None, use_errno=True).prctl if sys.platform == "linux" else None
+
+
+def _die_with_parent(parent):
+    """A preexec_fn: Chrome gets SIGTERM when the thread that forked it ends.
+    That is the thread, not the process, so only the main thread asks for it;
+    a Browser started from a worker would otherwise die with the worker."""
+    def preexec():
+        _prctl(_PR_SET_PDEATHSIG, signal.SIGTERM)
+        if os.getppid() != parent:      # the parent died before prctl took hold
+            os._exit(1)
+    return preexec
+
+
 class Browser:
     def __init__(self, chrome, cdp_port, size="1500,1400", extra=()):
         self.dir = tempfile.mkdtemp(prefix="page-chrome-")
@@ -44,6 +87,8 @@ class Browser:
         # DEVNULL before, and CI's "chromium did not start" said nothing more).
         self.err_path = os.path.join(self.dir, "chrome-stderr.log")
         self._err = open(self.err_path, "wb")
+        _exit_on_sigterm()
+        main = threading.current_thread() is threading.main_thread()
         self.proc = subprocess.Popen(
             # --mute-audio: the page tests play simulator audio (Listen, the
             # audio scope); headless Chrome still sends it to the host's
@@ -53,7 +98,8 @@ class Browser:
             # its own process group: Chrome's helpers (the network service)
             # outlive the browser process and kept writing into the profile
             # after close removed it (1 close in 12 on Linux, 2026-11-20)
-            stdout=subprocess.DEVNULL, stderr=self._err, env=self._env(), start_new_session=True)
+            stdout=subprocess.DEVNULL, stderr=self._err, env=self._env(), start_new_session=True,
+            preexec_fn=_die_with_parent(os.getpid()) if _prctl and main else None)
         page = self._wait_for_page(cdp_port, START_S)
         self.loop = asyncio.new_event_loop()
         self.n = 0
