@@ -69,9 +69,11 @@ class Client:
 class Rig:
     """fake radio + server.py on it, for one scenario."""
 
-    def __init__(self, fake_kw=None, extra=()):
+    def __init__(self, fake_kw=None, extra=(), start_muted=False):
         self.fails_at_start = fails
-        self.fake = FakeCiv(RIG, **(fake_kw or {})).start()
+        self.fake = FakeCiv(RIG, **(fake_kw or {}))
+        self.fake.mute = start_muted        # the port is there, the radio not answering yet
+        self.fake.start()
         self.rport, self.web = free_port(), free_port()
         self.out = None
         self.proc = subprocess.Popen(
@@ -83,7 +85,8 @@ class Rig:
         self.lines = []
         self._log_reader = threading.Thread(target=self._read_log, daemon=True)
         self._log_reader.start()
-        up = self.wait_log("rigctl listener on", timeout=30) and fake_ready(self.fake)
+        up = self.wait_log("rigctl listener on", timeout=30) and (
+            self.wait_log("opened ", timeout=30) if start_muted else fake_ready(self.fake))
         if not up:
             check_true("server started and polled the radio", False, "".join(self.lines)[-800:])
 
@@ -1294,6 +1297,30 @@ def test_ic7300_scope_back_after_power_cycle():
         r.close()
 
 
+def test_ic7300_scope_on_when_radio_answers_after_port_opens():
+    """The port opens while the radio is still starting up (an IC-7300 switched
+    on enumerates its USB port first) and drops the scope frames sent on
+    opening: the radio's first answer sends them again (no scope data after a
+    06:03 power-on, 2026-12-02)."""
+    if RIG != "ic7300":
+        return
+    print("\n# IC-7300: scope output sent again when the radio first answers after the port opens")
+    r = Rig(start_muted=True)
+    fake = r.fake
+    try:
+        def scope_frames(since):
+            with fake.lock:
+                return {bytes(f.data) for f in fake.frames if f.t >= since and f.cmd == 0x27}
+        check("scope frames sent on opening, to a radio not answering yet",
+              wait_for(lambda: {b"\x10\x01", b"\x11\x01"} <= scope_frames(0), 10), True)
+        t = fake.mark()
+        fake.mute = False
+        ok = wait_for(lambda: {b"\x10\x01", b"\x11\x01"} <= scope_frames(t), 10)
+        check("scope on + scope output sent again once the radio answers", ok, True)
+    finally:
+        r.close()
+
+
 TESTS = [test_f1_sigterm_while_keyed, test_f1_unit_unkey_then_stop, test_stop_drops_queued_key,
          test_f1_manual_tx_left_alone_on_shutdown, test_f1_manual_tx_after_our_key_left_alone,
          test_f2_back_to_back_ptt, test_f2_split_hop_order,
@@ -1313,7 +1340,8 @@ TESTS = [test_f1_sigterm_while_keyed, test_f1_unit_unkey_then_stop, test_stop_dr
          test_f17_keepalive_after_timeout_does_not_rekey,
          test_f17_keepalive_after_other_unkey_does_not_rekey,
          test_f18_no_split_or_swap_while_keyed,
-         test_ic7300_scope_back_after_power_cycle]
+         test_ic7300_scope_back_after_power_cycle,
+         test_ic7300_scope_on_when_radio_answers_after_port_opens]
 
 if __name__ == "__main__":
     only = os.environ.get("ONLY")

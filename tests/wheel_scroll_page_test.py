@@ -123,7 +123,12 @@ try:
     check("the page scrolls at 900x700", b.js("document.scrollingElement.scrollHeight > innerHeight + 300"), True)
 
     # 1. Onto the scope, then wheel: tunes.
-    b.js("scrollTo(0, 0)")
+    # The scope's middle sits ~20 px above the bottom of a 900x700 window at
+    # scrollY 0, and off it when the runner lays the page out a little taller:
+    # the wheel then hit nothing (CI, #264 and #268). Bring it into view; a
+    # programmatic scroll is not a wheel, so the gate still sees a fresh gesture.
+    b.js("document.querySelector('.scope-body').scrollIntoView({block: 'center'}); true")
+    time.sleep(0.3)
     move(*middle(".scope-body"))
     wheel(4)
     check("1. pointer moved onto the scope, then a wheel: it tunes", "freq" in sent(), True)
