@@ -787,10 +787,30 @@ async def t_cancel():
         await r.close()
 
 
+async def t_gate_refusal_backs_off():
+    r = await rig()
+    try:
+        real, asked = r.hub.transmit, []
+        def refuse(f, origin, digi=False):
+            if origin == "aprs:msg":
+                asked.append(clock.t)
+                raise TxRefused("message rate limit (2/min)")
+            return real(f, origin, digi)
+        r.hub.transmit = refuse
+        await r.eng.compose("W7TST", "refused by the gate")
+        await r.run_until(clock.t + 25)
+        check("a gate refusal is retried every 10 s, not every tick", len(asked), 3)
+        r.hub.transmit = real
+        await r.run_until(clock.t + 11)
+        check("  then it goes once the gate allows", len(r.radio.frames), 1)
+    finally:
+        await r.close()
+
+
 async def main():
     for t in (t_acking, t_not_acked, t_matching, t_retry_slots, t_hold_skips_slots, t_blocked_slot_later,
               t_t0_is_first_send, t_one_per_addressee, t_gate_reserves, t_pauses, t_races, t_restart_mid_retry,
-              t_restart_cooldown, t_modes, t_firmware_readout, t_is_never_acked, t_contract, t_msgno, t_cancel):
+              t_restart_cooldown, t_modes, t_firmware_readout, t_is_never_acked, t_contract, t_msgno, t_cancel, t_gate_refusal_backs_off):
         if os.environ.get("ONLY") and os.environ["ONLY"] not in t.__name__:
             continue
         print(f"--- {t.__name__}")
