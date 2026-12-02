@@ -1836,7 +1836,8 @@ if (document.documentElement.classList.contains("embedded")) {
 
   // The Operate pane (UX plan PR 2b, 2026-11-19): this page in a narrow
   // column beside the Roster and the Map. Layout only (app.css html.pane):
-  // the top row keeps STOP TX and the connection state; Levels, the TX panel
+  // the top row keeps STOP TX and the connection state, the arm switch and
+  // PTT stay in one slim row (2026-12-01); Levels, the rest of the TX panel
   // and Filter/AGC wait behind "Controls", closed on each visit. Every
   // control is still here, one click away; nothing that stops TX is behind
   // it, and nothing is sent to the radio server.
@@ -1850,7 +1851,7 @@ if (document.documentElement.classList.contains("embedded")) {
       b.type = "button";
       b.className = "chip chip-mini pane-controls";
       b.textContent = "Controls";
-      b.title = "Levels, the TX panel, Filter and AGC";
+      b.title = "Levels, Listen and Mic, TX level, Filter and AGC";
       b.onclick = () => paneOpen(!root.classList.contains("pane-open"));
       $(".topbar").insertBefore(b, $("#rtt"));
     }

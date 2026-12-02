@@ -821,8 +821,9 @@ textarea.wl-intake-text { width: 100%; box-sizing: border-box; resize: vertical;
    (Connected included: here the pill is this radio's, beside the Roster and
    Map); the stopped banner and its Resume stay. A compact VFO, the meters in
    one row, the scope filling what is left, band and mode chips one row each.
-   Levels, the TX panel and Filter/AGC wait behind "Controls" (html.pane-open),
-   closed on each visit: still here, one click away, and none of them stops TX. */
+   Levels, the rest of the TX panel and Filter/AGC wait behind "Controls"
+   (html.pane-open), closed on each visit: still here, one click away, and none
+   of them stops TX. The arm switch and PTT stay out (2026-12-01, below). */
 .pane-controls { display: none; }
 html.pane .pane-controls { display: inline-flex; align-items: center; }
 html.pane body { height: 100vh; overflow: hidden; display: flex; flex-direction: column; padding-bottom: 0; }
@@ -874,10 +875,22 @@ html.pane .bandmode .chips { display: flex; flex-wrap: nowrap; gap: 4px; margin:
 html.pane .bandmode #modes { margin-bottom: 0; }
 html.pane .bandmode .chips .chip { flex: none; min-width: 0; height: 28px; padding: 0 8px; }
 /* Never tucked away while this page could be transmitting: keyed, armed or
-   tuning, the TX panel (PTT, the arm switch) and Levels (TUNE) stay shown,
-   Controls closed or not, so what ends it is where it was started. */
+   tuning, Levels (TUNE) and Filter/AGC stay shown, Controls closed or not, so
+   what ends it is where it was started. */
 html.pane:not(.pane-open) body:not(.tx):not(:has(#btn-arm[aria-checked="true"], #t-tune.on))
-  :is(.bandmode .row-2, .levels, .txpanel) { display: none; }
+  :is(.bandmode .row-2, .levels) { display: none; }
+/* Arm and PTT are always in the pane (2026-12-01): mid-QSO on Operate's Phone
+   view, transmitting meant leaving for the radio page. With Controls closed
+   the TX panel is one slim row, the arm switch beside a short PTT; Listen,
+   Mic and the levels wait behind Controls, except the TX level while its test
+   tone is on (PTT then sends the tone, not the voice). The same buttons and
+   gates as the radio page: nothing new keys. */
+html.pane:not(.pane-open) .txpanel { flex-direction: row; align-items: stretch; gap: 10px; }
+html.pane:not(.pane-open) .txpanel > :is(.audio-row, .vol, #micl),
+html.pane:not(.pane-open) .txpanel > #txl:not(:has(#txl-tone.on)) { display: none; }
+html.pane:not(.pane-open) .txpanel .arm-row { flex: none; flex-direction: column; justify-content: center; align-items: flex-start; gap: 4px; }
+html.pane:not(.pane-open) .txpanel .ptt { min-height: 48px; border-radius: 12px; flex-direction: row; gap: 10px; }
+html.pane:not(.pane-open) .txpanel .ptt-main { font-size: 18px; }
 html.pane.pane-open .bandmode .row-2 { margin-top: 6px; }
 
 /* Single-radio page tabs (tabs.js): one view at a time, as on the station page. */
