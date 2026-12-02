@@ -28,6 +28,9 @@ group per run).
   backfill    an accepted-but-unconfirmed QSO (qso_qsl=no, not yes) is never
               queued; nothing leaves held_backfill across restarts without
               `ranch-radio logsync backfill --apply HASH`; a stale hash is refused
+  needs       the needs index takes in what a pull adds: the first-start
+              backfill, a QSO pulled from Wavelog later, a new LoTW or QRZ
+              confirmation
   pulls       a LoTW HTML login page or truncated ADIF is a failure: cursor
               unchanged, no misses counted
   outage      one destination down -> the other two keep sending; it catches up
@@ -631,6 +634,44 @@ try:
     check("adopt_wavelog must be true or false", "accepted", "refused")
 except ValueError as e:
     check("adopt_wavelog must be true or false (the refusal names it)", "adopt_wavelog" in str(e), True)
+
+
+# ================================================================ needs: rebuilt after a pull
+
+# The needs index is rebuilt only when it is marked stale. A pull that takes
+# QSOs in from Wavelog, or a new LoTW or QRZ confirmation, must mark it; before
+# this, only a QSO from JTDX did, and the rest waited for the daily rebuild
+# (cvptp 2026-12-01: 8037 backfilled QSOs, an index of 0 for a day).
+_needs_min = logsync.NEEDS_MIN_S
+logsync.NEEDS_MIN_S = 0.1
+h = H(start=False)
+for call, t, grid in (("N9AAA", qa, "EM10"), ("N9QRZ", qc, "DM79")):
+    h.wl.add({**rec(call, t), "GRIDSQUARE": grid})
+h.lotw.accept({**rec("N9AAA", qa), "GRIDSQUARE": "EM10"})      # on LoTW, not yet confirmed
+h.start()
+
+
+def needs():
+    n = h.eng.needs
+    return n.summary() if n is not None else {}
+
+
+check("needs: the first-start backfill reaches the index",
+      testkit.wait_for(lambda: needs().get("qsos") == 2, 10), True)
+check("  nothing confirmed yet", needs().get("grids_confirmed"), 0)
+h.wl.add({**rec("N9HND", qb), "GRIDSQUARE": "FN31"})            # later: hand-typed / another host
+BG.run(h.eng.pull_wavelog())
+check("  a QSO pulled from Wavelog later reaches it", testkit.wait_for(lambda: needs().get("qsos") == 3, 10), True)
+h.lotw.confirm("N9AAA", qa.strftime("%Y%m%d"), qa.strftime("%H%M%S"))
+BG.run(h.eng.pull_lotw())
+check("  a new LoTW confirmation reaches it",
+      testkit.wait_for(lambda: needs().get("grids_confirmed") == 1, 10), True)
+h.qrz.add({**rec("N9QRZ", qc), "GRIDSQUARE": "DM79"}, status="C")
+BG.run(h.eng.pull_qrz())
+check("  a new QRZ confirmation reaches it",
+      testkit.wait_for(lambda: needs().get("grids_confirmed") == 2, 10), True)
+h.close()
+logsync.NEEDS_MIN_S = _needs_min
 
 
 # ================================================================ LoTW pull failures
