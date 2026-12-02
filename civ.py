@@ -456,6 +456,12 @@ class CivRadio(Radio):
                 # Scope on, and stream waveform data over CI-V.
                 self._queue("scope_on", 0x27, b"\x10\x01")
                 self._queue("scope_out", 0x27, b"\x11\x01")
+                # The port can come back before the radio does: an IC-7300
+                # switched on enumerates its USB serial port while it's still
+                # starting up, and drops the two frames above. Count this as a
+                # silence, so the radio's first answer sends them again (no
+                # scope all day after a 06:03 reopen, 2026-12-02).
+                self._was_silent = True
             try:
                 await self._pump()
             except OSError as e:
