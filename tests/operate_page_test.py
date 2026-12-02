@@ -11,8 +11,9 @@ https URL (the map's tiles) is blocked. Nothing transmits. Checks:
      at least 320 px wide; the radio frame's box is its pane's; the band
      strip is over them; the bar's STOP TX and the frame's own STOP TX are
      both visible, the frame's with its connection state; Controls (Levels,
-     the TX panel, Filter/AGC) is closed and opens and closes, and while the
-     page is armed those stay shown with Controls closed
+     Listen/Mic, Filter/AGC) is closed and opens and closes, the arm switch
+     and PTT stay shown as one slim row with it closed, and while the page
+     is armed Levels and Filter/AGC stay shown with Controls closed
   2. the frame is not reloaded: a marker on its window survives entering and
      leaving; the audio started from the bar's Listen keeps running; the
      frame sends its radio nothing but its ping meanwhile
@@ -274,16 +275,23 @@ try:
     check("  the frame's top row keeps its connection state",
           (frame_js("ic7300", vis % "#conn"), frame_js("ic7300", "document.querySelector('#conn b').textContent")),
           (True, "Connected"))
-    hid = "(() => [...document.querySelectorAll('.levels, .txpanel, .bandmode .row-2')].map((e) => getComputedStyle(e).display === 'none'))()"
-    check("  Controls closed: Levels, the TX panel, Filter/AGC out of the way",
+    hid = "(() => ['.levels', '.txpanel .audio-row', '.bandmode .row-2'].map((q) => getComputedStyle(document.querySelector(q)).display === 'none'))()"
+    check("  Controls closed: Levels, Listen/Mic, Filter/AGC out of the way",
           (frame_js("ic7300", hid), frame_js("ic7300", "document.querySelector('#pane-controls').getAttribute('aria-expanded')")),
           ([True, True, True], "false"))
+    # Arm and PTT stay in the pane (2026-12-01: mid-QSO on Phone, keying meant
+    # leaving for the radio page). Visible and in the frame; nothing is pressed.
+    check("  Controls closed: the arm switch and PTT still in the pane",
+          (frame_js("ic7300", vis % "#btn-arm"), frame_js("ic7300", vis % "#ptt")), (True, True))
+    slim = frame_js("ic7300", "Math.round(document.querySelector('.txpanel').getBoundingClientRect().height)")
+    check("  as one slim row (under 90 px)", isinstance(slim, int) and 0 < slim < 90, True)
+    print("     TX row height:", slim)
     fill = frame_js("ic7300", "(() => { const g = document.querySelector('.grid'), s = document.querySelector('.scope').getBoundingClientRect(), "
-                              "m = document.querySelector('.bandmode').getBoundingClientRect(); "
+                              "m = document.querySelector('.txpanel').getBoundingClientRect(); "
                               "return [Math.round(s.height), g.scrollHeight - g.clientHeight, Math.round(innerHeight - m.bottom)]; })()")
-    check("  the scope fills what the rest leaves (over 300 px; nothing to scroll; the chips at the bottom)",
+    check("  the scope fills what the rest leaves (over 300 px; nothing to scroll; the TX row at the bottom)",
           [fill[0] > 300, fill[1] <= 1, 0 <= fill[2] <= 12] if isinstance(fill, list) else fill, [True, True, True])
-    print("     scope height, overflow, gap under the chips:", fill)
+    print("     scope height, overflow, gap under the TX row:", fill)
     shot("1600")
 
     # T. PO, SWR and ALC: their own row, large, with the last transmission's
@@ -324,7 +332,8 @@ try:
     # Armed (the page's own switch state, set here in the DOM only: nothing is
     # sent), the TX panel and Levels stay shown with Controls closed.
     frame_js("ic7300", "document.querySelector('#btn-arm').setAttribute('aria-checked', 'true')")
-    check("  armed: Levels and the TX panel shown though Controls is closed", frame_js("ic7300", hid), [False, False, False])
+    check("  armed: Levels and Filter/AGC shown though Controls is closed; Listen/Mic stay put",
+          frame_js("ic7300", hid), [False, True, False])
     frame_js("ic7300", "document.querySelector('#btn-arm').setAttribute('aria-checked', 'false')")
     check("  disarmed: out of the way again", frame_js("ic7300", hid), [True, True, True])
 
