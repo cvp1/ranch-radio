@@ -66,6 +66,7 @@ PACE_S = 2.0                            # UI frames this far apart, acks first
 COOLDOWN_S = 60
 FW_ACK_WINDOW_S = 120                   # the firmware-ack evidence window (U1)
 TICK_S = 0.5
+REFUSED_BACKOFF_S = 10.0                # a refused send waits this long before the next attempt (not every tick)
 MSGNO_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 ACTIVE = ("queued", "pending", "sending")
 
@@ -93,6 +94,7 @@ class Engine:
                  cooldown_s=COOLDOWN_S, clock=time.time):
         self.hub = hub
         self.clock = clock
+        self.refused_until = {}                 # row id -> no attempt before this (after a refusal)
         self.mode = mode
         self.firmware_acks = firmware_acks
         self.effective, self.why = effective_mode(mode, firmware_acks)
@@ -318,6 +320,8 @@ class Engine:
             seen.add(row["dst"])
             if row["state"] != "pending":
                 continue
+            if self.refused_until.get(row["id"], 0) > now:
+                continue
             if row["first_sent"] is None:
                 out.append((row, 0))
                 continue
@@ -367,12 +371,15 @@ class Engine:
             self.hub.transmit(frame, "aprs:msg")
         except (TxRefused, ValueError, FrameError) as e:
             self.counts["msg_refused"] += 1
+            if not why:                       # the hub's gate said no (rate, airtime): don't re-ask every tick
+                self.refused_until[row["id"]] = self.clock() + REFUSED_BACKOFF_S
             await self._save(row, **before, why=f"slot {n + 1} not sent: {e}")
             log.info("message %s to %s: slot %d not sent: %s", row["msgno"], row["dst"], n + 1, e)
             return
         _test_point("aprs-after-write")
         if ra:
             self.peer_ra.pop(row["dst"], None)
+        self.refused_until.pop(row["id"], None)
         await self._save(row, state="pending", tries=(row["tries"] or 0) + 1, reply_ack=ra, why=None)
         self.counts["msg_sent"] += 1
         self._emit("on_tx", row, frame)
@@ -407,6 +414,7 @@ class Engine:
     async def _finish(self, row, state, why=None, t=None):
         await self._save(row, state=state, why=why, acked_t=t)
         self.out.pop(row["id"], None)
+        self.refused_until.pop(row["id"], None)
         log.info("message %s to %s: %s%s", row["msgno"], row["dst"], state, f" ({why})" if why else "")
         nxt = next((r for r in sorted(self.out.values(), key=lambda r: r["id"])
                     if r["dst"] == row["dst"] and r["state"] == "queued"), None)
