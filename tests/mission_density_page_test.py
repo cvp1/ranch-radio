@@ -8,6 +8,9 @@ reaches nothing). The Roster's state is given to the page raw, as the
 station's socket delivers it (no logbook sync runs here). No network. Checks:
 
   fits      #view-home does not scroll at 1600x1000 or at 1440x900
+  readout   a radio card's mode and band ("USB · 20 m") stay one piece in a
+            narrow card beside its spectrum: three radios at 1600 split it
+            "USB ·" / "20 m" (2026-12-03)
   lanes     Messaging and Mesh share one row
   now       up to five fresh decodes for a new DXCC or grid, the band strip's
             filter: a row from the previous band, another mode, a stale one
@@ -237,6 +240,15 @@ try:
               b.js("(() => { const t = (s) => Math.round(document.querySelector(s).getBoundingClientRect().top);"
                    " return t('.mc-lane-messaging') === t('.mc-lane-mesh'); })()"), True)
         shot(f"{w}x{h}")
+    # A card as narrow as one of three at 1600 (2026-12-03): the readout
+    # column beside the spectrum is about 240 px, and the mode and band wrapped
+    # inside themselves. They may move under the digits, never split.
+    SPLIT = ("[...document.querySelectorAll('#st-cards .mc-wide .mc-big small')]"
+             ".map((e) => e.getClientRects().length)")
+    b.js("document.querySelectorAll('#st-cards .mc-wide').forEach((c) => { c.style.width = '520px'; c.style.flex = 'none'; })")
+    check("readout: a narrow card keeps the mode and band in one piece",
+          b.wait(f"(() => {{ const n = {SPLIT}; return n.length === 2 && n; }})()"), [1, 1])
+    b.js("document.querySelectorAll('#st-cards .mc-wide').forEach((c) => { c.style.width = ''; c.style.flex = ''; })")
 
     print("\n# reply: the Roster's own")
     b.js("window.__sent = []; const s = WebSocket.prototype.send; "

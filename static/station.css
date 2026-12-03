@@ -540,7 +540,10 @@ span.mc-need:hover { transform: none; }
 .mc-card .st-card-line ~ .st-card-line ~ .st-card-line { display: none; }
 .mc-big { font: 600 24px var(--mono); color: var(--text); line-height: 1.15; font-variant-numeric: tabular-nums; }
 .mc-wide .mc-big { font-size: 26px; }
-.mc-big small { margin-left: 6px; font: 500 13.5px var(--sans); color: var(--muted); }
+/* The mode and band are one piece (2026-12-03): three radios at 1600 left
+   about 240 px beside each spectrum and "USB · 20 m" broke as "USB ·" / "20 m".
+   Where it doesn't fit beside the digits it moves under them whole. */
+.mc-big small { margin-left: 6px; font: 500 13.5px var(--sans); color: var(--muted); display: inline-block; white-space: nowrap; }
 .mc-card.tx .mc-f { color: #ff4d5e; text-shadow: 0 0 20px rgba(255,77,94,.5); }
 .mc-card.ok .mc-f { color: var(--accent); text-shadow: 0 0 22px rgba(var(--accent-rgb), .35); }
 .mc-scope-slot { height: 64px; border-radius: 8px; overflow: hidden; background: var(--deep);
