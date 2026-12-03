@@ -1198,6 +1198,7 @@ const micLevel = {
       if (this.builtIn(this.label) && CFG.audio)
         toast("Built-in mic: it hears the room and the speaker. A headset mic is clearer.", "info");
       this.devices();
+      if (!(p && p.checked)) this.note(`"${this.label}" hasn't been checked: the first PTT press runs Mic check (talk for ${this.CHECK_S} s).`, "warn");
     }
     this.render();
   },
@@ -1257,49 +1258,86 @@ const micLevel = {
     };
   },
 
-  async check() {
-    if (!this.node) return;
+  // The page's mic is in use, not the test tone, and this mic has never had
+  // a Mic check: PTT checks it before it may key.
+  needsCheck() {
+    if (!this.node || audio.tone) return false;
+    const p = this.profile(this.label);
+    return !(p && p.checked);
+  },
+
+  // beforeTx: started by a PTT press on an unchecked mic (the press did not key).
+  async check(beforeTx = false) {
+    if (!this.node || this.checking) return;
     const btn = $("#mic-check");
     btn.disabled = true;
     this.checking = [];
-    this.note(`Talk now, as you would on the air, for ${this.CHECK_S} seconds…`);
+    this.note(beforeTx
+      ? `"${this.label}" hasn't been checked, so that press didn't transmit. Talk now, as you would on the air, for ${this.CHECK_S} seconds…`
+      : `Talk now, as you would on the air, for ${this.CHECK_S} seconds…`);
+    renderTx();
     await new Promise((r) => setTimeout(r, this.CHECK_S * 1000 + 200));
     const reps = this.checking || []; this.checking = null;
     btn.disabled = false;
+    renderTx();
     const a = this.analyse(reps);
     if (a.speechS < 1) {
-      this.note(`Heard almost nothing from "${this.label}". Is it the right mic, unmuted, and close to your mouth?`, "warn");
-      pageLog(`mic check "${this.label}": no speech (${a.speechS} s)`);
+      this.note(`Heard almost nothing from "${this.label}". Is it the right mic, unmuted, and close to your mouth?` +
+        (beforeTx ? " PTT stays on Mic check until it hears you." : ""), "warn");
+      pageLog(`mic check "${this.label}": no speech (${a.speechS} s)${beforeTx ? " (before TX)" : ""}`);
       return;
     }
     const was = this.gainDb;
-    this.gainDb = clamp(Math.round(was + this.TARGET - a.rms), this.MIN, this.MAX);
+    this.gainDb = clamp(Math.round(was + this.TARGET - a.rms), this.MIN, this.MAX) + 0;   // + 0: never -0
     this.saveProfile(this.label, { gainDb: this.gainDb, checked: new Date().toISOString().slice(0, 10) });
     this.send(); this.devices();
     const pinned = this.gainDb === this.MAX ? " That is the most gain there is: this mic is very quiet, move it closer." :
       this.gainDb === this.MIN ? " That is the least gain there is: this mic is very hot." : "";
     const noisy = a.floor != null && a.rms - a.floor < 20
       ? ` Background noise is only ${Math.round(a.rms - a.floor)} dB under your voice: quieter room or closer mic.` : "";
-    this.note(`Checked: gain ${was} → ${this.gainDb} dB for "${this.label}".${pinned}${noisy}`, pinned || noisy ? "warn" : "");
+    this.note(`Checked: gain ${was} → ${this.gainDb} dB for "${this.label}".${pinned}${noisy}` +
+      (beforeTx ? " Press PTT again to transmit." : ""), pinned || noisy ? "warn" : "");
     pageLog(`mic check "${this.label}": speech ${a.rms.toFixed(1)} dBFS at ${was} dB, gain now ${this.gainDb} dB` +
-      `${a.floor != null ? `, floor ${a.floor.toFixed(0)}` : ""}`);
+      `${a.floor != null ? `, floor ${a.floor.toFixed(0)}` : ""}${beforeTx ? " (before TX)" : ""}`);
+    this.render(); renderTx();
   },
 
   txStart() { this.tx = this.node ? [] : null; },
 
-  // After a page transmission with the mic: was it heard clearly?
+  // After a page transmission with the mic: was it heard clearly? A quiet or
+  // hot over with enough speech to judge (TRIM_MIN_S) moves this mic's gain
+  // toward TARGET, at most TRIM_MAX dB an over, so a mic that drifted (moved,
+  // swapped, a different room) corrects itself over the next transmissions
+  // instead of only being told about it.
+  TRIM_MIN_S: 1.5, TRIM_MAX: 10,
+  trim(a) {
+    if (a.speechS < this.TRIM_MIN_S) return 0;
+    let d = 0;
+    if (a.rms < this.TARGET - 8) d = this.TARGET - a.rms;
+    else if (a.limiting > 0.3) d = Math.min(this.TARGET - a.rms, -3);   // peaky speech near TARGET: still come down
+    return Math.round(clamp(d, -this.TRIM_MAX, this.TRIM_MAX)) + 0;
+  },
+
   txDone() {
     const reps = this.tx; this.tx = null;
     if (!reps || reps.length < 5) return;
     const a = this.analyse(reps);
+    const was = this.gainDb;
+    const d = this.trim(a);
+    if (d) {
+      this.gainDb = clamp(was + d, this.MIN, this.MAX);
+      this.saveProfile(this.label, { gainDb: this.gainDb });
+      this.send(); this.render();
+    }
+    const moved = this.gainDb !== was ? ` Gain ${d < 0 ? "lowered" : "raised"} ${was} → ${this.gainDb} dB for the next one.` : "";
     let msg, warn = true;
     if (a.speechS < 0.5) msg = "Last transmission: almost no speech reached the radio. Check the mic, or run Mic check.";
-    else if (a.rms < this.TARGET - 8) msg = `Last transmission was quiet (${Math.round(a.rms)} dBFS). Raise the mic gain or run Mic check.`;
-    else if (a.limiting > 0.3) msg = `Last transmission was hot: limited ${Math.round(a.limiting * 100)}% of the time. Lower the mic gain or back off the mic.`;
+    else if (a.rms < this.TARGET - 8) msg = `Last transmission was quiet (${Math.round(a.rms)} dBFS).` + (moved || " Raise the mic gain or run Mic check.");
+    else if (a.limiting > 0.3) msg = `Last transmission was hot: limited ${Math.round(a.limiting * 100)}% of the time.` + (moved || " Lower the mic gain or back off the mic.");
     else { msg = `Last transmission: good level (${Math.round(a.rms)} dBFS).`; warn = false; }
     this.note(msg, warn ? "warn" : "");
     pageLog(`voice level "${this.label}": speech ${a.speechS} s at ${a.rms != null ? a.rms.toFixed(1) : "-"} dBFS, ` +
-      `limiting ${Math.round((a.limiting || 0) * 100)}%, gain ${this.gainDb} dB`);
+      `limiting ${Math.round((a.limiting || 0) * 100)}%, gain ${was} dB` + (this.gainDb !== was ? `, auto gain now ${this.gainDb} dB` : ""));
   },
 
   note(msg, cls = "") {
@@ -1438,6 +1476,12 @@ function needsData() {
 
 function pttDown() {
   if (!armed || pttHeld || !CFG.tx_allowed || wlArmed || needsData() || outOfBand()) return;
+  // A mic never checked goes on the air at whatever level it happens to have
+  // (linux-station, 2026-12-02: a "Default" mic at gain 0 arrived 16 dB hot, limited
+  // ~80% of every over, and nobody came back). The press runs Mic check
+  // instead of keying; the next press transmits.
+  if (micLevel.checking) return;
+  if (micLevel.needsCheck()) { micLevel.check(true); return; }
   pttHeld = true;
   audio.resume();                          // a gesture: the one moment a browser lets it run
   $("#ptt").classList.add("active");
@@ -1504,7 +1548,10 @@ function renderTx() {
     : wlArmed ? "Winlink session armed · waits until it ends"
     : outOfBand() ? "outside the amateur bands · tune into a band"
     : needsData() ? `turn DATA on · plain ${S.mode} sends no audio from here`
-    : !armed ? "arm TX to transmit" : S.tx ? "on air" : "hold · or hold space";
+    : !armed ? "arm TX to transmit" : S.tx ? "on air"
+    : micLevel.checking ? "mic check · keep talking"
+    : micLevel.needsCheck() ? "mic not checked · press to check it first"
+    : "hold · or hold space";
   if (S.tx && !txSince) txSince = performance.now();
   if (!S.tx) txSince = 0;
 }

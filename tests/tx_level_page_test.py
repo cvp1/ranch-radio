@@ -3,6 +3,8 @@
 Checks the row appears only when the server has a codec level, shows the
 band and level for the chosen use, steps the level with the buttons (the
 lock respected), marks an unsaved level, and hides Save without --codec-save.
+The mic row: a PTT press on a mic never checked runs Mic check instead of
+keying, and each over's verdict moves the mic's gain toward the target.
 Server-side behaviour is tests/tx_level_test.py; this is the page.
 
     python3 tests/tx_level_page_test.py          # SHOTS=dir to keep screenshots
@@ -199,6 +201,28 @@ try:
         b.js("setRadio('freq', 14230000)")
         b.wait("!document.querySelector('#ptt').disabled")
 
+        print("\n# an unchecked mic: PTT runs Mic check instead of keying (linux-station, 2026-12-02)")
+        check("a fresh mic needs a check", b.js("micLevel.needsCheck()"), True)
+        b.wait(f"({TEXT})('#ptt-sub').includes('not checked')")
+        check("PTT says so, and stays pressable",
+              (b.js(f"({TEXT})('#ptt-sub')"), b.js("document.querySelector('#ptt').disabled")),
+              ("mic not checked · press to check it first", False))
+        check("the mic row says so", "hasn't been checked" in b.js(f"({TEXT})('#mic-note')"), True)
+        b.js("micLevel.CHECK_S = 3")
+        press_ptt(hold_s=0.2)
+        check("the press did not key", "voice: page PTT keyed" in open(SLOG).read(), False)
+        check("the press started Mic check, and says it didn't transmit",
+              (b.js("Array.isArray(micLevel.checking)"), "didn't transmit" in b.js(f"({TEXT})('#mic-note')")),
+              (True, True))
+        check("PTT reads 'keep talking' during the check", b.js(f"({TEXT})('#ptt-sub')"), "mic check · keep talking")
+        b.js("micLevel.checking = Array(20).fill({rms: -30, peak: -14, gr: 0})")
+        b.wait("micLevel.checking === null", timeout=6)
+        check("checked: saved, and the next press may transmit",
+              (bool(b.js("micLevel.profile(micLevel.label).checked")), b.js("micLevel.needsCheck()"),
+               "Press PTT again" in b.js(f"({TEXT})('#mic-note')")), (True, False, True))
+        b.wait(f"({TEXT})('#ptt-sub') === 'hold · or hold space'")
+        check("the tone needs no mic check", b.js("audio.tone = {}; const r = micLevel.needsCheck(); audio.tone = null; r"), False)
+
         print("\n# the page's mic, reported in the server log (diagnosis)")
         # Regression: a suspended audio engine sent PTT out silent. The press must resume it.
         b.js("audio.ctx.suspend()")
@@ -238,12 +262,28 @@ try:
                  "...Array(10).fill({rms: -70, peak: -60, gr: 0})])")
         check("analyse: 2 s of speech at -30 dBFS, floor -70",
               (a["speechS"], round(a["rms"]), a["floor"], a["limiting"]), (2, -30, -70, 0))
+        print("\n# after each over: the verdict, and the gain moved toward -24 dBFS")
         b.js("micLevel.tx = [...Array(30).fill({rms: -40, peak: -30, gr: 0})]; micLevel.txDone()")
-        check("verdict: quiet", "quiet" in b.js(f"({TEXT})('#mic-note')"), True)
-        b.js("micLevel.tx = [...Array(30).fill({rms: -16, peak: -12, gr: 9})]; micLevel.txDone()")
-        check("verdict: hot", "hot" in b.js(f"({TEXT})('#mic-note')"), True)
+        check("verdict: quiet, gain raised at most 10 dB (wanted +16)",
+              ("quiet" in b.js(f"({TEXT})('#mic-note')"), "raised" in b.js(f"({TEXT})('#mic-note')"),
+               b.js("micLevel.gainDb"), b.js("micLevel.profile(micLevel.label).gainDb")), (True, True, g0 + 10, g0 + 10))
+        b.js(f"micLevel.gainDb = {g0}")
+        # last night's overs: speech at -8 dBFS, limited ~80% of the time
+        b.js("micLevel.tx = [...Array(30).fill({rms: -8, peak: -12, gr: 9})]; micLevel.txDone()")
+        check("verdict: hot, gain lowered 10 dB",
+              ("hot" in b.js(f"({TEXT})('#mic-note')"), "lowered" in b.js(f"({TEXT})('#mic-note')"),
+               b.js("micLevel.gainDb")), (True, True, g0 - 10))
+        b.js(f"micLevel.gainDb = {g0}")
+        b.js("micLevel.tx = [...Array(30).fill({rms: -22, peak: -12, gr: 9})]; micLevel.txDone()")
+        check("hot but near the target: still comes down 3 dB", b.js("micLevel.gainDb"), g0 - 3)
+        b.js(f"micLevel.gainDb = {g0}")
+        b.js("micLevel.tx = [...Array(10).fill({rms: -40, peak: -30, gr: 0})]; micLevel.txDone()")
+        check("1 s of speech is too little to judge: verdict only, gain kept",
+              ("quiet" in b.js(f"({TEXT})('#mic-note')"), b.js("micLevel.gainDb")), (True, g0))
         b.js("micLevel.tx = [...Array(30).fill({rms: -24, peak: -12, gr: 1})]; micLevel.txDone()")
-        check("verdict: good", b.js(f"({TEXT})('#mic-note')"), "Last transmission: good level (-24 dBFS).")
+        check("verdict: good, gain kept",
+              (b.js(f"({TEXT})('#mic-note')"), b.js("micLevel.gainDb")), ("Last transmission: good level (-24 dBFS).", g0))
+        b.js(f"micLevel.gainDb = {g0}; micLevel.saveProfile(micLevel.label, {{gainDb: {g0}}}); micLevel.send()")
         print("\n# Mic check: the gain that puts this speech at -24 dBFS")
         b.js("micLevel.CHECK_S = 1; micLevel.check(); "
              "setTimeout(() => { micLevel.checking = Array(10).fill({rms: -34, peak: -20, gr: 0}); }, 300)")
