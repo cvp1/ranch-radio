@@ -73,6 +73,22 @@ def _choice(options):
     return check
 
 
+def drive_cap(caps):
+    """The highest 0..255 power level an amplifier behind this radio may be
+    driven with, or None (no amp: the radio's whole range). From the host
+    file's amp.max_drive_watts over the rig's max_watts, rounded DOWN, and
+    down again until the backend's coarsest step (TCI's drive is a whole
+    percent: round(level * 100 / 255)) still lands at or under the cap. An
+    XPA125B takes 5 W in at most; an X6200 can give 8 W (2026-12-04)."""
+    cap, top = caps.get("max_drive_watts"), caps.get("max_watts")
+    if not cap or not top:
+        return None
+    level = max(0, min(255, int(255 * cap / top)))
+    while level > 0 and round(level * 100 / 255) * top / 100 > cap:
+        level -= 1
+    return level
+
+
 def settable(caps):
     """Validators for what a client may set on a radio with these capabilities."""
     feats, levels = set(caps["features"]), set(caps["levels"])
@@ -149,7 +165,16 @@ class Radio:
         at this, not at what the client sent ("2" is not 2)."""
         if key not in self._settable:
             raise ValueError(f"{self.name} has no setting {key!r}")
-        return self._settable[key](value)
+        v = self._settable[key](value)
+        if key == "power":
+            # An amplifier behind the radio: every power set, whoever sent it
+            # (page, rigctl, CW keyer, a restore), stops at its drive cap.
+            cap = drive_cap(self.caps)
+            if cap is not None and v > cap:
+                log.warning("power %d lowered to %d: the %s's drive cap (%s W)",
+                            v, cap, self.caps.get("amp") or "amplifier", self.caps["max_drive_watts"])
+                v = cap
+        return v
 
     async def set(self, key, value):
         await self._apply(key, self.validate(key, value))

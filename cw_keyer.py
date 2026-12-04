@@ -115,8 +115,12 @@ class Keyer:
         top = self.st.radio.caps.get("max_watts")
         if "power" not in self.st.radio.caps.get("levels", []) or not top:
             return None, "this radio's power can't be set from here; set it on the radio"
-        if not isinstance(watts, (int, float)) or isinstance(watts, bool) or not 1 <= watts <= top:
-            return None, f"power {watts!r} W: 1..{top} W"
+        # An amplifier behind the radio: the message may ask for no more than
+        # its drive cap (radio.validate would lower it anyway; say so here).
+        most = self.st.radio.caps.get("max_drive_watts") or top
+        if not isinstance(watts, (int, float)) or isinstance(watts, bool) or not 1 <= watts <= most:
+            return None, f"power {watts!r} W: 1..{most:g} W" + (
+                f" (the {self.st.radio.caps.get('amp') or 'amplifier'}'s drive cap)" if most != top else "")
         return max(1, min(255, round(255 * watts / top))), None
 
     async def send(self, ws, text, wpm, watts=None):
@@ -245,7 +249,8 @@ class Keyer:
                                                    "left": round(max(0.0, s.secs - (time.monotonic() - s.started)), 1)},
                 "wired": "cw_send" in self.st.radio.caps.get("features", []),
                 "license_class": self.license_class, "max_chars": MAX_CHARS, "wpm_range": list(WPM_RANGE),
-                "max_watts": self.st.radio.caps.get("max_watts"),
+                # The panel's watts slider tops out at the amp's drive cap, if any.
+                "max_watts": self.st.radio.caps.get("max_drive_watts") or self.st.radio.caps.get("max_watts"),
                 "power_settable": "power" in self.st.radio.caps.get("levels", [])}
 
     def _tell(self, ws, d):
