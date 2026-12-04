@@ -40,6 +40,7 @@ import codec_level
 import cw_keyer
 import modem_status
 import rigctl_server
+import radio as radio_mod
 import rigs
 import station_id
 import logcap
@@ -79,6 +80,21 @@ HOLD_MAX_RESTORES = 3        # per HOLD_WINDOW_S; then stop fighting and warn
 HOLD_WINDOW_S = 30.0
 TUNE_START_GRACE_S = 5.0     # a tune we asked for must show up (tuner=2) by then
 WINLINK_LEAVE_WAIT_S = 3.0   # disarm: how long the mode restore waits for the radio to report RX
+# An amplifier behind the radio (host file amp, --amp/--max-drive-watts): a
+# keyed radio whose own measured output stays over the drive cap by this
+# ratio for AMP_TRIP_READINGS readings in a row is unkeyed. The cap itself is
+# enforced on every set (radio.drive_cap); this catches what a set can't:
+# the knob turned at the radio, or a drive step that isn't the power it says.
+AMP_TRIP_RATIO = 1.4
+AMP_TRIP_S = 0.5             # ...over it for this long while keyed: unkeyed
+# A backend may write a set into its state before the radio answers (TCI
+# does), and a radio that won't take the drive answers with the old one:
+# lowering is paced, gives up loudly, and keying waits until no report over
+# the cap has come in for AMP_SETTLE_S (2026-12-04: unpaced, a stuck drive
+# looped set/echo thousands of times a second, and T 1 keyed between them).
+AMP_LOWER_EVERY_S = 2.0
+AMP_LOWER_TRIES = 3
+AMP_SETTLE_S = 1.0
 TX_OFF_CONFIRM_S = 1.0       # "not transmitting" must hold this long to mean an unkey at the radio
 # Settings that retune or re-route the transmitter: refused while on the air.
 PENDING_FREQ_MAX_S = 30.0    # a queued change waits this long for a tune to end
@@ -187,6 +203,11 @@ class Station(TxAudio):
 
     def __init__(self, radio, audio, args):
         self.radio, self.audio, self.args = radio, audio, args
+        self._amp_trip = None        # the task that unkeys if the output stays over the cap
+        self._amp_lowered_at = None  # monotonic: the last time we set the power down to the cap
+        self._amp_recheck = None     # a paced lowering waiting its turn
+        self._amp_tries = 0          # lowerings since the power last held at or under the cap
+        self._amp_over_at = None     # monotonic: the last report of a power over the cap
         self.clients = set()
         self.ptt_owner = None
         self._winlink_arming = None  # the page arming a session (mode, codec) right now
@@ -203,6 +224,9 @@ class Station(TxAudio):
         self.auto_tune = bool(getattr(args, "auto_tune", False))
         if self.auto_tune and (args.no_tx or "tuner" not in radio.caps["features"]):
             log.warning("--auto-tune ignored: needs transmit allowed and an ATU")
+            self.auto_tune = False
+        if self.auto_tune and radio_mod.drive_cap(radio.caps) is not None:
+            log.warning("--auto-tune ignored: an amplifier is in line (its own ATU tunes)")
             self.auto_tune = False
         self._band = None            # band of the last frequency seen
         self._tune_armed_at = None   # no auto-tune until the radio has reported in
@@ -330,6 +354,10 @@ class Station(TxAudio):
                 "addons": self.addons.describe() if self.addons else [],
                 "modules": False,
                 "tx_timeout": self.args.tx_timeout, "sim": self.args.sim,
+                # An amplifier behind the radio: the page's watts and SWR are
+                # the radio's own, i.e. the amp's drive and its INPUT match.
+                "amp": ({"name": self.radio.caps.get("amp"), "max_drive_watts": self.radio.caps["max_drive_watts"]}
+                        if self.amp_cap is not None else None),
                 "audio": self.audio is not None, "caps": rigs.caps_for_client(self.radio.caps),
                 "codec": ({"uses": [u for u in codec_level.USES if self.codec.has(u)],
                            "min_db": self.codec.min_db, "max_db": self.codec.max_db,
@@ -370,6 +398,8 @@ class Station(TxAudio):
             self._tune_quiet_until = max(self._tune_quiet_until, time.monotonic() + AUTO_TUNE_QUIET_S)
         if "freq" in diff:
             self._band_watch(diff["freq"])
+        if self.amp_cap is not None and diff.keys() & {"power", "connected", "po", "tx"}:
+            self._amp_watch(diff)
         if diff.keys() & {"freq", "mode", "data", "split", "tx", "tuner"}:
             self._check_hold()
         if diff.keys() & {"freq", "tx"}:
@@ -1176,11 +1206,125 @@ class Station(TxAudio):
             return "A frequency change is waiting for the ATU tune to finish."
         if self.ptt_owner is None and s.get("tx"):
             return "The radio is already transmitting (keyed at the radio)."
+        why = self.amp_drive_refusal()
+        if why:
+            return why
         if self._radio_split_unsafe():
             log.warning("PTT refused: the radio's own split is on; turning it off")
             await self.radio.set("split", False)
             return "The radio's split was on (it would transmit on VFO B); turned it off. Key again."
         return None
+
+    # an amplifier behind the radio: its drive cap
+
+    @property
+    def amp_cap(self):
+        """The 0..255 power level the amp may be driven with, or None (no amp)."""
+        return radio_mod.drive_cap(self.radio.caps)
+
+    def _amp_text(self):
+        c = self.radio.caps
+        return f"the {c.get('amp') or 'amplifier'}'s {c['max_drive_watts']:g} W drive cap"
+
+    def amp_drive_refusal(self):
+        """Why nothing may key because the radio's power is over the amp's
+        drive cap (None: it may). Where the power is read over CAT, a level
+        over the cap (turned up at the radio, or not yet reported: the
+        default is half power), or one reported in the last AMP_SETTLE_S,
+        refuses the key and lowers it; where it can't be read (a G90), only
+        the measured-output trip guards."""
+        cap = self.amp_cap
+        if cap is None or "power" not in self.radio.caps["levels"]:
+            return None
+        level = self.radio.state.get("power")
+        recent = self._amp_over_at is not None and time.monotonic() - self._amp_over_at < AMP_SETTLE_S
+        if level is not None and level <= cap and not recent:
+            self._amp_tries = 0
+            return None
+        log.warning("amp: keying refused at power level %s (cap %d%s)", level, cap,
+                    ", just reported over it" if recent else "")
+        self._amp_lower(f"keying refused at level {level}")
+        if self._amp_tries > AMP_LOWER_TRIES:
+            return (f"The radio's power is over {self._amp_text()} and won't come down from here; "
+                    "turn it down on the radio.")
+        return (f"The radio's power was over {self._amp_text()}; lowering it. "
+                "Key again once it reads back.")
+
+    def _amp_lower(self, why):
+        """Set the power down to the cap: at most once per AMP_LOWER_EVERY_S,
+        and AMP_LOWER_TRIES times before giving up loudly. Only ever lowers."""
+        now = time.monotonic()
+        if self._amp_lowered_at is not None and now - self._amp_lowered_at < AMP_LOWER_EVERY_S:
+            # Too soon: look again when the pace allows, not never (a knob
+            # turned up just after a lowering must still come down).
+            if self._amp_recheck is None or self._amp_recheck.done():
+                self._amp_recheck = asyncio.ensure_future(
+                    self._amp_lower_later(self._amp_lowered_at + AMP_LOWER_EVERY_S - now))
+            return
+        if self._amp_tries >= AMP_LOWER_TRIES:
+            if self._amp_tries == AMP_LOWER_TRIES:
+                self._amp_tries += 1           # say it once
+                log.error("amp: the radio kept its power over %s after %d tries; transmit refused "
+                          "until it reads at or under it", self._amp_text(), AMP_LOWER_TRIES)
+                self.notice(f"The radio won't take a lower power: over {self._amp_text()}. "
+                            "Transmit is refused until it's turned down on the radio.", "error")
+            return
+        self._amp_lowered_at, self._amp_tries = now, self._amp_tries + 1
+        log.warning("amp: %s; setting power to %d (%s)", why, self.amp_cap, self._amp_text())
+
+        async def lower():
+            try:
+                await self.radio.set("power", self.amp_cap)
+            except Exception:                    # noqa: BLE001 (logged; keying stays refused)
+                log.exception("amp: lowering the power failed")
+        asyncio.ensure_future(lower())
+
+    async def _amp_lower_later(self, delay):
+        try:
+            await asyncio.sleep(delay)
+            level = self.radio.state.get("power")
+            if self.radio.state.get("connected") and level is not None and level > self.amp_cap:
+                self._amp_lower(f"the radio still reports power level {level}")
+        except asyncio.CancelledError:
+            pass
+
+    def _amp_watts_over(self):
+        """The radio's measured output in watts, if it's over the trip line; else None."""
+        watts = rigctl_server.po_frac(self.radio.state.get("po") or 0) * self.radio.caps["max_watts"]
+        return watts if watts > self.radio.caps["max_drive_watts"] * AMP_TRIP_RATIO else None
+
+    def _amp_watch(self, diff):
+        s, cap = self.radio.state, self.amp_cap
+        if diff.get("connected"):
+            self._amp_tries, self._amp_lowered_at = 0, None   # a fresh connection: try again
+        if "power" in self.radio.caps["levels"] and ("power" in diff or diff.get("connected")):
+            level = s.get("power")
+            if level is not None and level > cap:
+                self._amp_over_at = time.monotonic()
+                if s.get("connected"):
+                    if self._amp_tries == 0:
+                        self.notice(f"The radio's power was over {self._amp_text()}; lowering it.", "warn")
+                    self._amp_lower(f"the radio reports power level {level}")
+        if s.get("tx") and self._amp_watts_over() is not None and (
+                self._amp_trip is None or self._amp_trip.done()):
+            self._amp_trip = asyncio.ensure_future(self._amp_trip_after())
+
+    async def _amp_trip_after(self):
+        """Unkey if the radio is still keyed and still over the line AMP_TRIP_S
+        from now. A state that doesn't change sends no further diff, so this
+        looks again itself rather than counting readings."""
+        try:
+            await asyncio.sleep(AMP_TRIP_S)
+            watts = self._amp_watts_over()
+            if not self.radio.state.get("tx") or watts is None:
+                return
+            log.warning("amp: measured %.1f W out of the radio, over %s; unkeying", watts, self._amp_text())
+            self.notice(f"Unkeyed: the radio measured {watts:.1f} W, over {self._amp_text()}.", "warn")
+            await self.unkey(f"{watts:.1f} W over {self._amp_text()}", force=True)
+            if "power" in self.radio.caps["levels"]:
+                self._amp_lower("measured over the cap")
+        except asyncio.CancelledError:
+            pass
 
     def cutover_key_refusal(self):
         """Why nothing new may key now because a backend switch is running
@@ -1260,6 +1404,14 @@ class Station(TxAudio):
         if fenced:
             log.warning("ATU tune refused: %s", fenced)
             self.tune_refusal = f"Not now: {fenced}."
+            return False
+        if self.amp_cap is not None:
+            # With an amp in line the radio's ATU matches the amp's input, not
+            # the antenna, and its tune carrier (about 10 W on an IC-7300) is
+            # not under the drive cap. The amp's own ATU tunes (2026-12-04).
+            log.warning("ATU tune refused: %s is in line", self._amp_text())
+            self.tune_refusal = (f"Not with the {self.radio.caps.get('amp') or 'amplifier'} in line: "
+                                 "tune with the amp's own ATU.")
             return False
         self._tune_ours_at, self._tune_seen = time.monotonic(), False
         await self.radio.set("tuner", 2)
@@ -1592,6 +1744,8 @@ class Station(TxAudio):
                     self.notice(getattr(self, "tune_refusal", None) or STOP_MSG, "warn", ws)
                     await self._confirm(ws, k)
             else:
+                if k == "power" and self.amp_cap is not None and v < _as_int(m["v"]):
+                    self.notice(f"Power stops at {self._amp_text()}.", "warn", ws)
                 self.app_set(k, v)
                 await self.radio.set(k, v)
         elif t == "tx_stop":
@@ -2021,6 +2175,13 @@ async def restart_xara(label):
         log.info("VARA HF: restarted xara (%s) so its PTT reconnects to this lane", label)
 
 
+def _as_int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return -1
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--rig", default="ic7300", help="radio profile (see --list-rigs)")
@@ -2031,6 +2192,11 @@ def main():
     p.add_argument("--civ-addr", type=lambda s: int(s, 16),
                    help="CI-V address in hex (default: the rig profile's)")
     p.add_argument("--max-watts", type=int, help="override the rig's maximum power for the UI")
+    p.add_argument("--amp", metavar="NAME", help="an amplifier this radio drives (e.g. XPA125B): "
+                   "names it on the page; needs --max-drive-watts")
+    p.add_argument("--max-drive-watts", type=float,
+                   help="the most power the radio may put out into the amplifier (every power set stops "
+                        "here; keying refuses above it; a keyed radio measured over it is unkeyed)")
     p.add_argument("--hamlib-model", type=int, help="Hamlib model number (rigctl -l) for --rig hamlib")
     p.add_argument("--rigctld", metavar="HOST:PORT", help="use an already-running rigctld")
     p.add_argument("--audio-device", default=DEFAULT_DEVICE,
@@ -2165,6 +2331,14 @@ def main():
     caps = rigs.get(args.rig)
     if args.max_watts:
         caps["max_watts"] = args.max_watts
+    if args.amp and not args.max_drive_watts:
+        p.error("--amp needs --max-drive-watts: the most the amplifier may be driven with")
+    if args.max_drive_watts is not None:
+        if not 0 < args.max_drive_watts < caps["max_watts"]:
+            p.error(f"--max-drive-watts {args.max_drive_watts}: must be over 0 and under "
+                    f"the rig's {caps['max_watts']} W")
+        caps["amp"] = args.amp or "amplifier"
+        caps["max_drive_watts"] = args.max_drive_watts
     if args.sim:
         from sim import SimRadio
         radio = SimRadio(caps)

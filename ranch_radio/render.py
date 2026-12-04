@@ -314,6 +314,18 @@ def check_values(h):
     for where, v in _at(h, ("radios", "*", "tx_timeout")):
         if not (isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0):
             raise HostError(f"{host}: {_where(where)} = {v!r}: must be a number of seconds")
+    # An amplifier the radio drives (server.py --amp/--max-drive-watts): every
+    # power set stops at max_drive_watts, keying refuses above it, a keyed radio
+    # measured over it is unkeyed. A typo here must fail the render, never
+    # leave the amp unguarded, so the block is checked whole.
+    for where, v in _at(h, ("radios", "*", "amp")):
+        if not isinstance(v, dict) or set(v) - {"name", "max_drive_watts"}:
+            raise HostError(f"{host}: {_where(where)} = {v!r}: an object with name and max_drive_watts")
+        name, w = v.get("name"), v.get("max_drive_watts")
+        if not isinstance(name, str) or not LABEL.fullmatch(name):
+            raise HostError(f"{host}: {_where(where)}.name = {name!r}: the amplifier's name, one word (e.g. XPA125B)")
+        if isinstance(w, bool) or not isinstance(w, (int, float)) or not 0 < w <= 100:
+            raise HostError(f"{host}: {_where(where)}.max_drive_watts = {w!r}: watts over 0 (e.g. 2.5)")
     # The control operator's class, for typed CW (cw_tx.py: where it may be
     # sent). Absent: General, as for Winlink's data sub-bands.
     for where, v in _at(h, ("radios", "*", "license_class")):
@@ -1062,6 +1074,8 @@ def server_args(h, r, pth):
         a += ["--tx-timeout", str(r["tx_timeout"])]
     if r.get("license_class"):
         a += ["--license-class", r["license_class"]]
+    if r.get("amp"):
+        a += ["--amp", r["amp"]["name"], "--max-drive-watts", f"{r['amp']['max_drive_watts']:g}"]
     a += ["--stop-state", pth(f"{STOP_STATE}/{r['id']}.json")]   # STOP TX survives a restart
     if r.get("tx") is False:                    # receive only (init, until there's a callsign)
         a += ["--no-tx"]

@@ -35,8 +35,12 @@ TX_SILENCE_S = 0.5
 
 
 class FakeTci:
-    def __init__(self, refuse=False, limits=(1_800_000, 54_000_000)):
+    def __init__(self, refuse=False, limits=(1_800_000, 54_000_000), fixed_drive=False, tx_watts=None):
         self.refuse = refuse
+        # fixed_drive: the radio ignores drive sets (as if held at the knob).
+        # tx_watts: what tx_sensors reports keyed; None: the drive's share of
+        # the X6200's 8 W (50 % = 4.0 W, what it always said before).
+        self.fixed_drive, self.tx_watts = fixed_drive, tx_watts
         self.limits = limits
         self.freq, self.mode, self.agc, self.drive = 14_074_000, "usb", "auto", 50
         self.log = []
@@ -87,6 +91,13 @@ class FakeTci:
             for ws in list(self.clients):
                 await ws.close()
         asyncio.run_coroutine_threadsafe(go(), self._loop).result(3)
+
+    def drive_knob(self, drive):
+        """The drive turned up at the radio itself: the radio says so."""
+        def go():
+            self.drive = drive
+            self._broadcast(f"drive:0,{drive};")
+        self.call(go)
 
     def knob(self, freq):
         """The operator turns the knob: broadcast as the radio does."""
@@ -162,7 +173,8 @@ class FakeTci:
             self.agc = a[1]
             self._broadcast(f"agc_mode:0,{self.agc};")
         elif name == "drive" and len(a) >= 2:
-            self.drive = int(a[1])
+            if not self.fixed_drive:
+                self.drive = int(a[1])
             self._broadcast(f"drive:0,{self.drive};")
         elif name in ("tune", "split_enable"):
             await ws.send_str(f"{name}:0,false;")
@@ -233,7 +245,8 @@ class FakeTci:
                 last_sens = now
                 for ws, fmt in list(self.clients.items()):
                     if fmt["tx"] and not ws.closed:
-                        await ws.send_str("tx_sensors:0,-20.0,4.0,4.0,1.50,0.0;")
+                        w = self.tx_watts if self.tx_watts is not None else self.drive * 8 / 100
+                        await ws.send_str(f"tx_sensors:0,-20.0,{w:.1f},{w:.1f},1.50,0.0;")
 
     def _rx_frame(self, fmt, frames):
         """frames of a 1 kHz tone, half scale, in the client's format (int16 or float32)."""

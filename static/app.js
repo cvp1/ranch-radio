@@ -829,10 +829,10 @@ function renderMeters() {
   const su = sUnits(raw);
   $("#s-units").textContent = S.tx ? "TX" : su.text;
   const watts = (poPct(S.po || 0) / 100) * CAPS.max_watts;
-  $("#s-dbm").textContent = S.tx ? (CAPS.meters.includes("po") ? `${Math.round(watts)} W out` : "") : `${su.dbm} dBm`;
+  $("#s-dbm").textContent = S.tx ? (CAPS.meters.includes("po") ? (CFG.amp ? `${watts.toFixed(1)} W drive` : `${Math.round(watts)} W out`) : "") : `${su.dbm} dBm`;
   const po = poPct(S.po || 0), swr = swrVal(S.swr || 0), alc = clamp((S.alc || 0) / 120 * 100, 0, 100);
   $("#m-po").style.width = `${po}%`;
-  $("#v-po").textContent = `${Math.round(watts)} W`;
+  $("#v-po").textContent = CFG.amp ? `${watts.toFixed(1)} W` : `${Math.round(watts)} W`;
   $("#m-swr").style.width = `${clamp((S.swr || 0) / 120 * 100, 0, 100)}%`;
   $("#m-swr").classList.toggle("bad", swr > 2);
   $("#v-swr").textContent = swr >= 9.9 ? "∞" : swr.toFixed(1);
@@ -1712,6 +1712,15 @@ function applyConfig(cfg) {
   applyCaps();
   $("#sim-badge").hidden = !CFG.sim;
   $("#rx-only-badge").hidden = CFG.tx_allowed;
+  // An amplifier behind the radio: the radio's meters measure ITS output, the
+  // amp's drive, and the match into the amp's input, not the antenna's.
+  const amp = CFG.amp;
+  $("#amp-badge").hidden = !amp;
+  $("#amp-badge").textContent = amp ? `${amp.name} · ${amp.max_drive_watts} W drive cap` : "";
+  $("#amp-badge").title = amp ? "PO and SWR here are the radio's: the amp's drive and its input match. "
+    + "The antenna's SWR is on the amp's own panel." : "";
+  $("#m-po").closest(".tm").querySelector(".label").textContent = amp ? "Drive" : "PO";
+  $("#m-swr").closest(".tm").querySelector(".label").textContent = amp ? "SWR in" : "SWR";
   $("#btn-listen").disabled = !CFG.audio;
   $("#btn-mic").disabled = !CFG.audio || !CFG.tx_allowed;
   txLevel.config(CFG.codec);

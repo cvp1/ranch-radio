@@ -850,6 +850,8 @@ still there.
   survives a restart, a crash or a reboot.
 - **A handheld is retuned for Winlink only with APRS held,** and put back
   after.
+- **An amplifier gets no more drive than its cap** (host file
+  `radios[].amp`).
 - **LAN only.** Pages from other sites can't reach the radio. There is no
   login: run it on a network you trust, or start the server with `--token`.
 
@@ -884,6 +886,19 @@ You are responsible for operating within your license.
   asked to hold APRS, and the retune is refused if it can't; the hold is
   released only after the radio is verified back on its channel, survives a
   hub restart, and can be released from the packet page.
+- **Amplifier drive cap.** A radio that drives an amplifier says so in the
+  host file: `"amp": {"name": "XPA125B", "max_drive_watts": 2.5}`. Every
+  power set, from the page, the CW tab or a restore, stops at the cap. Where
+  the radio's power can be read over CAT (an X6200 on OpenX6X00, Icoms), a
+  power over it, turned up at the radio or not yet reported, is lowered (at
+  most every 2 s, three times, then said) and keying is refused until it
+  has read at or under the cap for a second. Keyed, a radio that measures
+  more than 1.4 times the cap for half a second is unkeyed. The page names
+  the amp, and its meters read **Drive** and **SWR in**: they are the
+  radio's own, the amp's input, not the antenna's. On a radio whose power
+  can't be read or set over CAT (a G90), set the drive by hand; only the
+  measured trip guards it. Check the cap against the amp's manual (an
+  XPA125B takes 5 W in at most).
 - **LAN only.** The servers refuse requests from web pages on other sites
   (Host and Origin checks), so a page from the internet, open in a browser on
   your LAN, can't reach the radio. There is no login: run it on a network you
