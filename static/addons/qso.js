@@ -6,9 +6,13 @@
 // (esc, toast).
 //
 // What the page fills in itself: the frequency and mode from the chosen radio
-// (the snapshot's "rigs", then {"event": "rigs"} as the dial moves; untick
-// "Follow the radio" to type them), and the time on, set when the call is
-// first typed. A call that looks like one is looked up once typing stops:
+// (the station page's own radio list, api.rigs() through the rigs() hook, so
+// a radio on another station on the LAN is in it and on its real dial; the
+// snapshot's "rigs" and {"event": "rigs"} where the page keeps no list, as a
+// radio's own page does), and the time on, set when the call is first typed.
+// Which radio: the one the operator picked, else the page's focus radio, so
+// the entry beside the radio in Operate is about that radio (2026-12-05).
+// A call that looks like one is looked up once typing stops:
 //   page -> {do: "lookup", id, call, khz, band, mode}
 //   server -> {event: "lookup", id, call, dxcc, qsos, pota, pota_ref, qrz_state, qrz, need, qrz_login}
 // A field the operator has typed in is never overwritten by a lookup.
@@ -23,6 +27,9 @@
 
 (() => {
   let body = null, snap = {}, api = null, seq = 0, want = null, typed = new Set(), showLogin = false;
+  // The page's radio list (api.rigs()), when the page has one, and whether the
+  // operator picked a radio here: until then the entry follows the page's focus.
+  let page = null, picked = false;
   const logged = [];                   // this page's QSOs, newest first
   const BANDS = [["160m", 1.8, 2], ["80m", 3.5, 4], ["60m", 5.06, 5.45], ["40m", 7, 7.3], ["30m", 10.1, 10.15],
     ["20m", 14, 14.35], ["17m", 18.068, 18.168], ["15m", 21, 21.45], ["12m", 24.89, 24.99], ["10m", 28, 29.7],
@@ -44,10 +51,16 @@
   const bandOf = (mhz) => (BANDS.find(([, lo, hi]) => mhz >= lo && mhz <= hi) || [""])[0];
   const utcNow = () => new Date().toISOString().slice(11, 19);
 
+  // Every radio the entry can be for: the page's list where there is one (it
+  // has the LAN radios and their live dials), else what the station said.
+  const rigs = () => (page && page.length ? page : (snap.rigs || []));
+
   function rig() {
-    const rigs = snap.rigs || [];
-    const id = val(".qso-radio") || snap.radio;
-    return rigs.find((r) => r.id === id) || rigs.find((r) => r.present) || rigs[0] || null;
+    const list = rigs();
+    // The operator's pick wins; then the page's focus radio (Operate's QSO
+    // pane is beside that radio); then the add-on's configured radio.
+    const id = (picked && val(".qso-radio")) || list.find((r) => r.focus)?.id || snap.radio;
+    return list.find((r) => r.id === id) || list.find((r) => r.present) || list[0] || null;
   }
 
   function rigMode(r) {
@@ -71,6 +84,22 @@
     paintDial();
   }
 
+  // The radio picker, rebuilt in place. The list changes while a QSO is half
+  // typed (a LAN radio appearing, its station going away, the focus moving),
+  // and a whole render() would clear the form (2026-12-05). A radio on another
+  // station says so in its name already ("X6200 (mac-shack)", station_peers.py).
+  function paintRadios() {
+    const sel = $(".qso-radio");
+    if (!sel) return;
+    const list = rigs(), cur = (rig() || {}).id || "";
+    const sig = `${list.map((r) => `${r.id}|${r.name}|${r.present ? 1 : 0}`).join(",")}>${cur}`;
+    if (sel.dataset.sig === sig) return;
+    sel.dataset.sig = sig;
+    sel.innerHTML = list.map((r) =>
+      `<option value="${esc(r.id)}"${r.id === cur ? " selected" : ""}>${esc(r.name || r.id)}${r.present ? "" : " (absent)"}</option>`).join("");
+    sel.value = cur;
+  }
+
   function paintDial() {
     const mhz = parseFloat(val(".qso-mhz")), side = $(".qso-mode").dataset.side || "";
     $(".qso-dial").textContent = Number.isFinite(mhz)
@@ -86,14 +115,11 @@
     if (!body) return;
     if (!snap.rigs) { body.innerHTML = `<div class="qso st-empty">Switched off.</div>`; return; }
     const my = snap.my || {};
-    const cur = (rig() || {}).id;
-    const radios = (snap.rigs || []).map((r) =>
-      `<option value="${esc(r.id)}"${r.id === cur ? " selected" : ""}>${esc(r.name || r.id)}${r.present ? "" : " (absent)"}</option>`).join("");
     const mine = [my.my_pota, my.my_sota].filter(Boolean).join(" · ");
     body.innerHTML = `<div class="qso">
       ${snap.logsync ? "" : `<div class="qso-warn">The logbook sync isn't running on this station: a QSO can't be logged here.</div>`}
       <div class="qso-row">
-        <label>Radio <select class="qso-radio">${radios}</select></label>
+        <label>Radio <select class="qso-radio"></select></label>
         <label class="qso-chk"><input type="checkbox" class="qso-follow" checked> Follow the radio</label>
         <span class="qso-dial stat"></span>
       </div>
@@ -140,6 +166,7 @@
       <div class="qso-done"></div>
     </div>`;
     wire();
+    paintRadios();
     follow();
     paintDial();
     paintLogin();
@@ -147,7 +174,8 @@
   }
 
   function wire() {
-    $(".qso-radio").onchange = follow;
+    // Picked by hand: the entry stays on that radio, however the focus moves.
+    $(".qso-radio").onchange = () => { picked = true; follow(); };
     $(".qso-follow").onchange = () => {
       const on = $(".qso-follow").checked;
       $(".qso-mhz").disabled = on; $(".qso-mode").disabled = on;
@@ -318,10 +346,18 @@
   }
 
   addons.register("qso", {
-    mount(b, a) { body = b; api = a; render(); },
+    mount(b, a) { body = b; api = a; page = a.rigs?.() || null; picked = false; render(); },
     hello(s) { snap = s || {}; render(); },
+    // The page's radios moved (station.js api.rigs()): the picker and the dial
+    // follow, without a render() over a half-typed QSO.
+    rigs(list) {
+      page = Array.isArray(list) ? list : null;
+      if (!body || !snap.rigs) return;
+      paintRadios();
+      follow();
+    },
     event(m) {
-      if (m.event === "rigs") { snap.rigs = m.rigs; follow(); }
+      if (m.event === "rigs") { snap.rigs = m.rigs; paintRadios(); follow(); }
       else if (m.event === "lookup") answer(m);
       else if (m.event === "logged") onLogged(m);
       else if (m.event === "login") {
@@ -331,7 +367,7 @@
         if (!m.error) toast(snap.qrz.state === "ok" ? "QRZ: logged in" : `QRZ: ${QRZ_SAYS[snap.qrz.state] || snap.qrz.state}`);
       } else if (m.event === "my") snap.my = m.my;
     },
-    off() { snap = {}; render(); },
+    off() { snap = {}; picked = false; render(); },
     tab() {
       const q = snap.qrz || {};
       const title = !snap.logsync ? "Log a contact: no logbook sync on this station"
