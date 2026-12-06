@@ -235,6 +235,7 @@ body.tx .tx-meters { opacity: 1; }
 /* audio-derived spectrum: the radio's span/mode controls don't apply */
 .audio-scope #spans, .audio-scope .scope-head .seg:has(#btn-center) { display: none; }
 .fixed-scope #spans, .fixed-scope .scope-head .seg:has(#btn-center) { display: none; }
+.audio-scope .scope-head .seg:has(#btn-3d) { display: none; }
 .audio-scope #spectrum { height: 170px; }
 .audio-scope #waterfall { height: 200px; }
 .scope-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 13px; pointer-events: none; }

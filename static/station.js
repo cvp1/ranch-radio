@@ -740,12 +740,14 @@ const station = (() => {
             l.helloWs = w;
             Object.assign(l.S, m.state);
             l.cfg = m.config || {};
+            mission.scopeOf(r.id).setCaps(l.cfg.caps);   // the radio's level window, if it has one
             l.armed = !!m.winlink?.armed;
             stopHeard(r.id, w, l.cfg.tx_stopped || null, true);
             if (laid?.radio === r.id) operateStrip();    // its bands (caps.freq) are in now
           } else if (m.t === "state") { /* taken above */ }
           else if (m.t === "config") {
             l.cfg = m.config || l.cfg;
+            mission.scopeOf(r.id).setCaps(l.cfg.caps);
             if (latch[r.id]?.ws === w) stopHeard(r.id, w, l.cfg.tx_stopped || null, false);
             renderBar();
             return;

@@ -461,6 +461,35 @@ function spotColours() {
   return c;
 }
 
+// A CSS colour variable (#rrggbb) as [r, g, b].
+function cssRgb(name, fallback) {
+  const m = /^#([0-9a-f]{6})$/i.exec(getComputedStyle(document.documentElement).getPropertyValue(name).trim());
+  return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : fallback;
+}
+
+// 2D or 3D waterfall (2026-12-06): the radio's own default (caps.scope_3d) until
+// this browser picks, per radio ("rr.wf3d.<id>").
+const wf3d = {
+  key() { return `rr.wf3d.${CAPS.id || CAPS.name}`; },
+  on() {
+    if (!CAPS.scope) return false;
+    let v = null;
+    try { v = localStorage.getItem(this.key()); } catch { /* storage blocked: the default */ }
+    return v === null ? !!CAPS.scope_3d : v === "1";
+  },
+  set(on) {
+    try { localStorage.setItem(this.key(), on ? "1" : "0"); } catch { /* this page only */ }
+    this.show();
+    if (typeof scope !== "undefined") scope.dirty = true;
+  },
+  show() {
+    const b = $("#btn-3d");
+    if (!b) return;
+    b.classList.toggle("on", this.on());
+    b.setAttribute("aria-pressed", String(this.on()));
+  },
+};
+
 class Scope {
   constructor() {
     this.spec = $("#spectrum"); this.wf = $("#waterfall"); this.body = $("#scope-body");
@@ -474,6 +503,9 @@ class Scope {
     // The waterfall's colours are the theme's (theme.wfLut): new rows take a new theme at once.
     window.addEventListener("rr-theme", () => { this.spotRgb = spotColours(); this.lut = theme.wfLut(); this.dirty = true; });
     this.lut = theme.wfLut();
+    // The 3D waterfall (scope3d.js): a radio whose screen shows one (caps.scope_3d,
+    // the X6200) starts in it; the 3D button switches, kept per radio in this browser.
+    this.d3 = new scope3d.Waterfall3D();
     new ResizeObserver(() => this.resize()).observe(this.body);
     this.resize();
     this.bindPointer();
@@ -505,8 +537,8 @@ class Scope {
 
     if (n !== this.n || Math.abs((end - start) - (this.end - this.start)) > 1) {
       // New geometry: restart averages and waterfall history.
-      this.n = n; this.avg = Float32Array.from(data); this.peak = Float32Array.from(data);
-      this.floor = Array.from(data).sort((a, b) => a - b)[(n * 0.25) | 0];   // no warm-up glare
+      this.n = n; this.avg = Float32Array.from(data); this.peak = Float32Array.from(data); this.d3.clear();
+      this.floor = scopeFloor(data, scopeLevels(CAPS).group);   // no warm-up glare
       this.off.width = n; this.off.height = 180;
       this.octx.fillStyle = this.blank(); this.octx.fillRect(0, 0, n, 180);
       this.row = this.octx.createImageData(n, 1);
@@ -523,9 +555,9 @@ class Scope {
     }
     this.start = start; this.end = end;
 
-    // Noise floor estimate (25th percentile), smoothed.
-    const sorted = Array.from(data).sort((a, b) => a - b);
-    this.floor += (sorted[(n * 0.25) | 0] - this.floor) * 0.08;
+    // Noise floor estimate (scopeFloor), smoothed.
+    const L = scopeLevels(CAPS);
+    this.floor += (scopeFloor(data, L.group) - this.floor) * 0.08;
 
     for (let i = 0; i < n; i++) {
       this.avg[i] += (data[i] - this.avg[i]) * 0.55;
@@ -534,12 +566,13 @@ class Scope {
 
     // Waterfall row.
     this.octx.drawImage(this.off, 0, 1);
-    const px = this.row.data, lut = this.lut, lo = this.floor - 3, range = 72;
+    const px = this.row.data, lut = this.lut, lo = this.floor - L.below, range = L.range;
     for (let i = 0; i < n; i++) {
       const v = (clamp((data[i] - lo) / range, 0, 1) * 255) | 0;
       px[i * 4] = lut[v * 3]; px[i * 4 + 1] = lut[v * 3 + 1]; px[i * 4 + 2] = lut[v * 3 + 2]; px[i * 4 + 3] = 255;
     }
     this.octx.putImageData(this.row, 0, 0);
+    this.d3.push(start, end, data, lo, range);
     $("#scope-range").textContent = `${fmtFreq(start)} – ${fmtFreq(end)}`;
     this.dirty = true;
   }
@@ -641,7 +674,10 @@ class Scope {
     c.fillStyle = bg; c.fillRect(0, 0, W, H);
     if (!this.n) { this.spotBoxes = []; return; }
 
-    const top = this.floor + 105, bottom = this.floor - 18;
+    // The radio's window fills the height, as on its screen; else the page's own.
+    const L = scopeLevels(CAPS);
+    const bottom = L.radio ? this.floor - L.below : this.floor - 18;
+    const top = L.radio ? bottom + L.range : this.floor + 105;
     const yv = (v) => H - ((v - bottom) / (top - bottom)) * (H - 22 * dpr) - 18 * dpr;
 
     // grid
@@ -706,10 +742,22 @@ class Scope {
     c.fillStyle = c.strokeStyle;
     c.beginPath(); c.moveTo(xv - 5 * dpr, 0); c.lineTo(xv + 5 * dpr, 0); c.lineTo(xv, 6 * dpr); c.closePath(); c.fill();
 
-    // waterfall (scaled from the offscreen history)
+    // waterfall (scaled from the offscreen history), or the 3D one (scope3d.js)
     const w = this.wctx;
-    w.imageSmoothingEnabled = true;
-    w.drawImage(this.off, 0, 0, n, this.off.height, 0, 0, this.wf.width, this.wf.height);
+    if (wf3d.on()) {
+      w.clearRect(0, 0, this.wf.width, this.wf.height);
+      this.d3.draw(w, this.wf.width, this.wf.height, dpr, {
+        start: this.start, end: this.end, cx: xv, range: scopeLevels(CAPS).range,
+        refs: Array.from({ length: Math.floor(this.end / gstep) - Math.ceil(this.start / gstep) + 1 },
+          (_, i) => (Math.ceil(this.start / gstep) + i) * gstep).filter((f) => f >= this.start && f <= this.end),
+        label: (f) => (f / 1e6).toFixed(gstep < 1000 ? 4 : 3),
+        mono: getComputedStyle(document.body).getPropertyValue("--mono"),
+        panel: cssRgb("--deep", [8, 9, 12]),
+      });
+    } else {
+      w.imageSmoothingEnabled = true;
+      w.drawImage(this.off, 0, 0, n, this.off.height, 0, 0, this.wf.width, this.wf.height);
+    }
     w.fillStyle = S.tx ? rgba(TXRED, 0.7) : "rgba(255,181,71,0.55)";
     w.fillRect(xv - dpr / 2, 0, dpr, this.wf.height);
   }
@@ -1677,6 +1725,7 @@ function applyCaps() {
   $(".scope").classList.toggle("audio-scope", audioScope);
   // A scope whose span the radio keeps (the X6200's): no span or centre/fixed here.
   $(".scope").classList.toggle("fixed-scope", !!CAPS.scope && !!CAPS.scope_fixed);
+  wf3d.show();
   $(".scope-head .label").textContent = audioScope ? "Audio spectrum · passband" : "Spectrum";
   $("#scope-empty").textContent = audioScope ? "Listening for receive audio…" : "Waiting for scope data…";
   audio.wantSpectrum = audioScope;
@@ -1727,6 +1776,7 @@ function buildControls() {
 
   $("#btn-center").onclick = () => setRadio("scope_mode", "center");
   $("#btn-fixed").onclick = () => setRadio("scope_mode", "fixed");
+  $("#btn-3d").onclick = () => wf3d.set(!wf3d.on());
   $("#btn-split").onclick = () => setRadio("split", !S.split);
   $("#btn-ab").onclick = () => setRadio("vfo", S.vfo === "A" ? "B" : "A");
   $("#btn-swap").onclick = () => send({ t: "swap" });
