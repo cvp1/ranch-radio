@@ -142,6 +142,14 @@ PROFILES = {
         # stop, and the page draws its audio spectrum meanwhile. Its span and
         # centre/fixed are the radio's own, not ours to set (scope_fixed).
         "scope": False, "scope_fixed": True, "smeter_cal": None,
+        # Its screen's level window (OpenX6X00 dsp.cpp auto_levels, defaults:
+        # auto level offset 0, waterfall ref 0): black 5 dB under the floor, 48 dB
+        # of colour, the floor the 25th percentile of 8-bin groups. tci.py's scope
+        # units are 1 dB, so these are dB. The page's own 72 made a signal 10 dB
+        # over the noise a flat line where the radio shows it (2026-12-06).
+        "scope_levels": {"below": 5, "range": 48, "group": 8},
+        # Its screen's waterfall is 3D by default (OpenX6X00 wf_3d): the page starts so (scope3d.js).
+        "scope_3d": True,
         # Run on an X6200 (OpenX6X00 0.3.13, base 1.0.7), 2026-11-30: receive,
         # rigctl keying, and the page's microphone at 8 W.
         "tested": True,
@@ -200,4 +208,5 @@ def caps_for_client(p):
     keys = ["id", "name", "max_watts", "freq", "modes", "data_modes", "filters", "agc",
             "preamp", "att_label", "levels", "meters", "features", "scope", "tested",
             "tx_audio_needs_data"]
-    return {**{k: p[k] for k in keys}, "scope_fixed": bool(p.get("scope_fixed"))}
+    return {**{k: p[k] for k in keys}, "scope_fixed": bool(p.get("scope_fixed")),
+            "scope_levels": p.get("scope_levels"), "scope_3d": bool(p.get("scope_3d"))}

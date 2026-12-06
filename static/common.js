@@ -89,6 +89,33 @@ const poPct = (r) => (r <= 143 ? (r / 143) * 50 : 50 + ((r - 143) / 70) * 50);
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// A scope's level window (2026-12-06): where the waterfall's colours and the
+// spectrum's height start under the noise floor and how far they reach, in the
+// radio's scope units. A radio's caps may set it (scope_levels: {below, range,
+// group}); the X6200 uses its own screen's (OpenX6X00 dsp.cpp: black 5 dB under
+// the floor, 48 dB of colour, the floor the 25th percentile of 8-bin groups),
+// because the page's 72-unit window turned a signal 10 dB up into a flat line.
+// Without it, the page's own window since the start.
+function scopeLevels(caps) {
+  const L = caps && caps.scope_levels;
+  const ok = L && [L.below, L.range].every(Number.isFinite) && L.range > 0;
+  return ok ? { below: L.below, range: L.range, group: Math.max(1, L.group | 0), radio: true }
+    : { below: 3, range: 72, group: 1, radio: false };
+}
+
+// The noise floor of one line: the 25th percentile, of `group`-bin power means.
+function scopeFloor(data, group) {
+  const n = data.length;
+  if (group <= 1) return Array.from(data).sort((a, b) => a - b)[(n * 0.25) | 0];
+  const m = [];
+  for (let i = 0; i + group <= n; i += group) {
+    let p = 0;
+    for (let j = i; j < i + group; j++) p += 10 ** (data[j] / 10);
+    m.push(10 * Math.log10(p / group));
+  }
+  return m.sort((a, b) => a - b)[(m.length * 0.25) | 0];
+}
 const store = {
   get(k, d) { try { const v = localStorage.getItem("ic7300." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { localStorage.setItem("ic7300." + k, JSON.stringify(v)); },

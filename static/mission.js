@@ -26,9 +26,12 @@ const mission = (() => {
       this.octx = this.off.getContext("2d");
       this.n = 0; this.start = 0; this.end = 0; this.avg = null; this.floor = 30;
       this.at = 0; this.freq = 0; this.tx = false; this.dirty = false;
+      this.levels = scopeLevels(null);       // the station sets the radio's (setCaps)
     }
 
     get live() { return Date.now() - this.at < 5000; }
+
+    setCaps(caps) { this.levels = scopeLevels(caps); }
 
     push(buf) {
       const dv = new DataView(buf);
@@ -39,16 +42,16 @@ const mission = (() => {
         this.n = n; this.avg = Float32Array.from(data);
         this.off.width = n; this.off.height = ROWS;
         this.octx.fillStyle = `rgb(${LUT[0]},${LUT[1]},${LUT[2]})`; this.octx.fillRect(0, 0, n, ROWS);
+        this.floor = scopeFloor(data, this.levels.group);
         this.row = this.octx.createImageData(n, 1);
       }
       this.start = start; this.end = end;
-      const sorted = Array.from(data).sort((a, b) => a - b);
-      this.floor += (sorted[(n * 0.25) | 0] - this.floor) * 0.1;
+      this.floor += (scopeFloor(data, this.levels.group) - this.floor) * 0.1;
       for (let i = 0; i < n; i++) this.avg[i] += (data[i] - this.avg[i]) * 0.5;
       this.octx.drawImage(this.off, 0, 1);
-      const px = this.row.data, lo = this.floor - 3;
+      const L = this.levels, px = this.row.data, lo = this.floor - L.below;
       for (let i = 0; i < n; i++) {
-        const v = (clamp((data[i] - lo) / 72, 0, 1) * 255) | 0;
+        const v = (clamp((data[i] - lo) / L.range, 0, 1) * 255) | 0;
         px[i * 4] = LUT[v * 3]; px[i * 4 + 1] = LUT[v * 3 + 1]; px[i * 4 + 2] = LUT[v * 3 + 2]; px[i * 4 + 3] = 255;
       }
       this.octx.putImageData(this.row, 0, 0);
@@ -70,7 +73,8 @@ const mission = (() => {
       c.drawImage(this.off, 0, 0, this.n, ROWS, 0, sh, W, H - sh);
       // The spectrum: a filled line over the waterfall.
       const tx = this.tx, col = tx ? "255,77,94" : theme.rgb("--accent-rgb", [57, 225, 198]).join(",");
-      const y = (v) => sh - clamp((v - this.floor + 6) / 80, 0, 1) * (sh - 2);
+      const L = this.levels, below = L.radio ? L.below : 6, span = L.radio ? L.range : 80;
+      const y = (v) => sh - clamp((v - this.floor + below) / span, 0, 1) * (sh - 2);
       const g = c.createLinearGradient(0, 0, 0, sh);
       g.addColorStop(0, `rgba(${col},.45)`); g.addColorStop(1, `rgba(${col},0)`);
       c.beginPath(); c.moveTo(0, sh);
