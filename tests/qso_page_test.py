@@ -4,6 +4,11 @@ api.send recorded and the station's answers handed in as it would send them.
 
   dial      the frequency, band and mode follow the radio (SSB with its
             sideband); a dial push moves them; CW makes the reports 599
+  LAN       the page's own radio list (api.rigs()) is what the picker shows:
+            another station's radio is in it, on its own dial, and is what a
+            logged QSO carries; the entry follows the page's focus radio until
+            the operator picks one by hand, and a list that moves under a
+            half-typed QSO leaves the form alone
   lookup    typing a call asks once typing stops, with the dial's kHz, band
             and mode; a late answer (for an older call) is ignored
   fill      the answer fills name, QTH, grid and the POTA park; a field the
@@ -110,10 +115,24 @@ def event(m):
     b.js(f"__impl.qso.event({json.dumps(m)})")
 
 
-def mount(snap):
+def mount(snap, rigs=None):
+    """The panel, as the registry mounts it. rigs: the page's own radio list
+    (station.js api.rigs()); None is a page that keeps none (a radio's page)."""
+    setup(f"window.__rigs = {json.dumps(rigs)};")
     setup("document.getElementById('qb').innerHTML = ''; window.__sent = [];"
-          "__impl.qso.mount(document.getElementById('qb'), {send: (verb, extra) => window.__sent.push({do: verb, ...(extra || {})})});"
+          "__impl.qso.mount(document.getElementById('qb'), {send: (verb, extra) => window.__sent.push({do: verb, ...(extra || {})}),"
+          " rigs: () => window.__rigs});"
           f"__impl.qso.hello({json.dumps(snap)})")
+
+
+def rigs(list_):
+    """The page's radio list moved (addons.js rigsMoved -> the rigs() hook)."""
+    setup(f"window.__rigs = {json.dumps(list_)}; __impl.qso.rigs(window.__rigs)")
+
+
+def options(sel):
+    return json.loads(b.js("JSON.stringify([...document.querySelectorAll(%s)].map((o) => [o.value, o.textContent]))"
+                           % json.dumps(f"{sel} option")))
 
 
 try:
@@ -139,6 +158,46 @@ try:
     b.js("(() => { const s = document.querySelector('.qso-radio'); s.value = 'g90'; s.dispatchEvent(new Event('change')); })()")
     check("dial: back to phone, reports 59", (v(".qso-mode"), v(".qso-rsts")), ("SSB", "59"))
     event({"event": "rigs", "rigs": SNAP["rigs"]})
+
+    # The page's own radio list: a radio on another station on the LAN
+    # (station_peers.py, <radio>@<peer>) with the dial this page watches it on.
+    # Without it the picker had this host's radios only and the entry followed
+    # a local radio's dial (the G90's 14.074 logged while the network radio on
+    # the other station was on 14.237; found on the LAN 2026-12-05).
+    LAN = [{"id": "g90", "name": "G90", "present": True, "remote": None, "focus": False,
+            "connected": True, "freq": 14_285_000, "mode": "USB", "data": False},
+           {"id": "x6200@mac-shack", "name": "X6200 (mac-shack)", "present": True, "remote": "mac-shack", "focus": True,
+            "connected": True, "freq": 14_237_000, "mode": "USB", "data": False},
+           {"id": "qmx", "name": "QMX", "present": False, "remote": None, "focus": False,
+            "connected": False, "freq": None, "mode": None, "data": False}]
+    mount(SNAP, LAN)
+    check("LAN: the picker is the page's list, the other station's radio in it",
+          options(".qso-radio"),
+          [["g90", "G90"], ["x6200@mac-shack", "X6200 (mac-shack)"], ["qmx", "QMX (absent)"]])
+    check("LAN: the entry is for the focus radio, on its own dial",
+          (v(".qso-radio"), text(".qso-dial")), ("x6200@mac-shack", "14.23700 MHz · 20m · SSB (USB)"))
+    rigs([{**LAN[0], "focus": True}, {**LAN[1], "focus": False}, LAN[2]])
+    check("LAN: the focus moves and the entry follows", (v(".qso-radio"), v(".qso-mhz")), ("g90", "14.28500"))
+    b.js("(() => { const s = document.querySelector('.qso-radio'); s.value = 'x6200@mac-shack';"
+         " s.dispatchEvent(new Event('change')); })()")
+    rigs([{**LAN[0], "focus": True}, {**LAN[1], "focus": False, "freq": 14_240_000}, LAN[2]])
+    check("LAN: picked by hand, a focus move leaves it alone (its new dial still follows)",
+          (v(".qso-radio"), v(".qso-mhz")), ("x6200@mac-shack", "14.24000"))
+    typein(".qso-call", "N9ABC")
+    typein('.qso-f[data-k="name"]', "Patricia")
+    rigs([{**LAN[0], "focus": True}, {**LAN[1], "focus": False, "freq": 14_240_000},
+          {**LAN[2], "present": True, "connected": True, "freq": 7_030_000, "mode": "CW"}])
+    check("LAN: a radio coming back mid-QSO leaves the form alone",
+          (v(".qso-call"), v('.qso-f[data-k="name"]'), options(".qso-radio")[2]),
+          ("N9ABC", "Patricia", ["qmx", "QMX"]))
+    b.js("document.querySelector('.qso-log').click()")
+    lan_log = [m for m in sent() if m["do"] == "log"]
+    check("LAN: the QSO carries the LAN radio's dial",
+          (len(lan_log), lan_log[-1]["qso"]["mhz"], lan_log[-1]["qso"]["mode"]), (1, "14.24000", "SSB"))
+    b.wait("window.__sent.some((m) => m.do === 'lookup')", 5)   # drain the typed call's lookup timer
+    mount(SNAP)
+    check("no page list: the station's own rigs are the picker, as on a radio's page",
+          (options(".qso-radio"), v(".qso-mhz")), ([["g90", "G90"], ["qmx", "QMX"]], "14.28500"))
 
     check("login: no QRZ password, the form shows", b.js("document.querySelector('.qso-login').hidden"), False)
     check("login: and the link that would toggle nothing is not shown",

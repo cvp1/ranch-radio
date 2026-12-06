@@ -31,6 +31,11 @@
 //   data()             its current merged state, for other views (UX plan
 //                      5.3, PR 3a, 2026-11-19: this file keeps only the hello
 //                      snapshot); read through addons.data(name)
+//   rigs(list)         the page's radios moved: each one with the dial it is on
+//                      and which has focus (api.rigs()'s shape, below). Called
+//                      at most once a frame, and only on a page that keeps a
+//                      radio list (the station's). An add-on keeps nothing of
+//                      it: it reads what it needs and redraws
 //   layout({pane, wall}) pane: true, it is shown in a narrow pane (the station's
 //                      Operate view, UX plan 5.3, PR 2b, 2026-11-19); false,
 //                      back at full width. wall: the pane is the station's
@@ -46,6 +51,10 @@
 // that band: the station's focus radio only, and only if it is `radio`.
 // An add-on never sends a radio a set itself. api.canTune(): the page has a
 // way to tune (a radio page inside the station's frame has none).
+// api.rigs() is the page's own radio list (the station's: each radio with its
+// live dial, and another station's on the LAN among them, station_peers.py);
+// null where the page has none. host.rigs() gives it, and the page calls
+// addons.rigsMoved() when it changes.
 // Uses common.js ($, esc, toast) and the page's send().
 
 const addons = (() => {
@@ -62,6 +71,15 @@ const addons = (() => {
     send: (verb, extra = {}) => send({ t: "addon", addon: name, do: verb, ...extra }),
     changed: () => host.changed(),
     canTune: () => typeof host.tune === "function",
+    // The page's radios, each with the dial it is on (the QSO log follows the
+    // radio it is logging, 2026-12-05): [{id, name, present, remote, focus,
+    // connected, freq, mode, data}], the state first-hand from the page's own
+    // socket to each radio; an absent one has no dial, as the bar shows it.
+    // An add-on's server side sees this host's radios only
+    // (station.rigs_view), so this is the only place a radio on another
+    // station on the LAN (<radio>@<peer>) has a dial. null: this page keeps
+    // no radio list.
+    rigs: () => (typeof host.rigs === "function" ? host.rigs() : null),
     tune({ band, freq, mode, data, radio } = {}) {
       const s = String(band ?? "");
       const b = BANDS.find((x) => x.n === s || (x.label || `${x.n}m`) === s);
@@ -174,6 +192,11 @@ const addons = (() => {
     delete early[name];
     if (desc[name]?.on) for (const m of q) i.event?.(m);
     if (lays[name]?.pane) callLayout(name);   // registered while shown in a pane
+    // Registered after the page's radio list was built: it would otherwise
+    // wait for the next dial move to hear about it (an idle radio, none).
+    if (i.rigs && desc[name]?.on && typeof host.rigs === "function") {
+      try { i.rigs(host.rigs()); } catch (e) { console.warn(`${name}: rigs() failed`, e); }
+    }
     renderHead(name);
     host.changed();
   }
@@ -225,6 +248,17 @@ const addons = (() => {
       const d = desc[name];
       if (!d || d.error || !d.on) return null;
       return impl[name]?.data?.() ?? null;
+    },
+    // The page's radio list moved (station.js: a dial, the focus, a radio
+    // come or gone): to every add-on that follows it. A broken rigs() must
+    // not stop the others, as a broken layout() must not.
+    rigsMoved() {
+      if (typeof host.rigs !== "function") return;
+      for (const [name, i] of Object.entries(impl)) {
+        const d = desc[name];
+        if (!i.rigs || !d || d.error || !d.on) continue;
+        try { i.rigs(host.rigs()); } catch (e) { console.warn(`${name}: rigs() failed`, e); }
+      }
     },
     // {pane: bool} for an add-on's view in a layout (the station's Operate,
     // PR 2b). Only a change reaches the add-on.

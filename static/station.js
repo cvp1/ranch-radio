@@ -703,6 +703,17 @@ const station = (() => {
   // said "Not known" for that second and then "Nothing on the air", which is
   // what #195 set out to stop. A radio never seen on this page isn't here.
   const dropped = new Set();
+
+  // An add-on that follows the page's radios (api.rigs()) hears a move at
+  // most once a frame: a radio's state message comes several times a second
+  // (its meters), and a dial sweep sends one per step.
+  let rigsQueued = false;
+  function rigsMoved() {
+    if (rigsQueued) return;
+    rigsQueued = true;
+    requestAnimationFrame(() => { rigsQueued = false; addons.rigsMoved(); });
+  }
+
   function syncLive() {
     for (const r of present()) {
       dropped.delete(r.id);
@@ -772,6 +783,9 @@ const station = (() => {
           spotsRadio(r.id);
           // Its mode, not its meters: a state message comes several times a second.
           if (r.id === focusId() && (m.t === "hello" || "mode" in m.d || "data" in m.d || "freq" in m.d)) opFollow();
+          // Any radio's dial, not only the focus one: an add-on may log or
+          // show another (the QSO log's radio picker, 2026-12-05).
+          if (m.t === "hello" || "mode" in m.d || "data" in m.d || "freq" in m.d || "connected" in m.d) rigsMoved();
           homeChanged();
           renderBar();
         };
@@ -797,6 +811,7 @@ const station = (() => {
       }
     }
     renderBar();
+    rigsMoved();                    // a radio came or went: the followers' lists change
   }
 
   // The wall's ticker (PR 5a, 2026-11-19): what changed, in this page's
@@ -832,6 +847,7 @@ const station = (() => {
     homeChanged();                // the band strip follows the focus radio's bands (PR 3a)
     opNow = "";                   // another radio, maybe another mode
     opFollow();
+    rigsMoved();                  // the QSO log follows the focus radio (2026-12-05)
     relayout();                   // Operate's radio pane is the focus radio's frame (PR 2b)
   }
 
@@ -2159,6 +2175,24 @@ const station = (() => {
           else if (route() === "wall") relayout();                // the Map on or off (PR 5a)
         });
       },
+      // The page's radios for an add-on (api.rigs(), 2026-12-05): every radio
+      // this page lists, with the dial its own socket last reported, and which
+      // one has focus. An absent radio is in here (present: false) as it is in
+      // the bar: an add-on may still name it (the QSO log's picker). Another
+      // station's radio on the LAN (station_peers.py, <radio>@<peer>) is in
+      // here like any other: this page watches it
+      // through the proxy, while an add-on's server side sees this host's
+      // radios only (station.rigs_view). Without this the QSO log could not
+      // list a LAN radio at all, and its entry followed a local radio's dial
+      // instead (the local G90's 14.074 logged while the network radio on the
+      // other station sat on 14.237, found on the LAN 2026-12-05). Read-only:
+      // an add-on cannot tune from it.
+      rigs: () => radios.map((r) => {
+        const S = (r.present && live[r.id]?.S) || {};
+        return { id: r.id, name: r.name, present: !!r.present, remote: r.remote || null,
+          focus: r.id === focusId(), connected: !!S.connected,
+          freq: S.freq ?? null, mode: S.mode ?? null, data: !!S.data };
+      }),
       // An add-on's api.tune({band}) (UX plan PR 4c, 2026-11-19): the focus
       // radio, through tuneFocus.
       // An exact dial (the JS8 tab, 2026-11-21) is for the radio it names:
