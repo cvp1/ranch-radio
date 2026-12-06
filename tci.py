@@ -34,6 +34,18 @@ Ranch Radio asks for 48 kHz int16 mono, so both directions are an integer
 ratio of the page's 16 kHz: receive keeps one sample in three after a 3-tap
 average (the radio's audio is already band-limited by its filter), transmit
 interpolates linearly.
+
+The spectrum is not on TCI (OpenX6X00 sends no IQ or spectrum there). It comes
+from the radio's browser-remote server on the same host, port 50002 (its
+src/remote_server.c, main at e96d159, 2026-12-05; run on a real X6200,
+2026-12-06): a client that sends `panel 1` gets the radio's own waterfall FFT
+as binary frames, a 16-byte header {u16 0xFFFF, u16 bins, u32 centre Hz,
+u32 width Hz, u32 sequence} then one int8 dB per bin (1024 bins over 100 kHz,
+up to 15 a second). `screen 0` first, so the radio never JPEG-encodes its screen
+for us. Those two lines are all this client ever sends there: never `set`,
+`key` or `knob`, which would work the radio around the TCI client. Until a
+frame arrives, and again after PANEL_LOST_S with none, the radio claims no
+scope and the page draws its audio passband instead.
 """
 
 import array
@@ -49,6 +61,15 @@ from radio import Radio
 log = logging.getLogger("tci")
 
 DEFAULT_PORT = 50001
+PANEL_PORT = 50002          # OpenX6X00's browser remote: the spectrum (see above)
+PANEL_HDR = struct.Struct("<HHIII")
+PANEL_MARK = 0xFFFF
+PANEL_HELLO = ("screen 0", "panel 1")
+PANEL_LOST_S = 5            # no spectrum this long: back to the page's audio spectrum
+PANEL_RETRY_S = 10
+# int8 dB -> the page's 0..160 scope values, 1 dB a step: -150 dB is 0. The
+# radio's floor reads about -110 (40), S9 signals -73 (77) on 20 m, 2026-12-06.
+PANEL_DB_ZERO = -150
 HDR = struct.Struct("<16I")
 AT_RX, AT_TX, AT_CHRONO = 1, 2, 3
 FMT_INT16, FMT_INT24, FMT_INT32, FMT_FLOAT32 = 0, 1, 2, 3
@@ -84,6 +105,25 @@ def url_of(port):
     if not sep or not p.isdigit():
         host, p = port, str(DEFAULT_PORT)
     return f"ws://{host}:{p}"
+
+
+def panel_url_of(port):
+    """--port as given -> the radio's browser-remote WebSocket (same host, PANEL_PORT)."""
+    host = url_of(port).split("://", 1)[1].rsplit(":", 1)[0]
+    return f"ws://{host}:{PANEL_PORT}/"
+
+
+def panel_line(data):
+    """A remote-server binary frame -> (start Hz, end Hz, scope bytes 0..160), or None
+    for anything that is not a whole spectrum frame (its screen and app frames)."""
+    if len(data) < PANEL_HDR.size:
+        return None
+    mark, n, centre, width, _seq = PANEL_HDR.unpack_from(data)
+    if mark != PANEL_MARK or not n or not width or len(data) < PANEL_HDR.size + n:
+        return None
+    db = struct.unpack_from(f"<{n}b", data, PANEL_HDR.size)
+    line = bytes(max(0, min(160, v - PANEL_DB_ZERO)) for v in db)
+    return centre - width / 2, centre + width / 2, line
 
 
 def parse(text):
@@ -225,12 +265,15 @@ class TciAudio:
 
 
 class TciRadio(Radio):
-    def __init__(self, caps, port):
+    def __init__(self, caps, port, panel_url=None):
         super().__init__(dict(caps))
         self.url = url_of(port)
+        self.panel_url = panel_url or panel_url_of(port)
         self.audio = TciAudio(self)
         self._ws = None
         self._task = None
+        self._panel_task = None
+        self._panel_said = False    # a failing panel server is logged once, not every retry
         self._caps_cbs = []
         self._audio_on = False
         self._tci_tx = False        # keyed by us with our audio (trx:0,true,tci)
@@ -242,10 +285,13 @@ class TciRadio(Radio):
 
     async def start(self):
         self._task = asyncio.create_task(self._run(), name="tci")
+        self._panel_task = asyncio.create_task(self._panel_run(), name="tci-panel")
 
     async def stop(self):
         if self._task:
             self._task.cancel()
+        if self._panel_task:
+            self._panel_task.cancel()
         if self.state["tx"] and self._ws is not None and not self._ws.closed:
             try:
                 await asyncio.wait_for(self._ws.send_str("trx:0,false;"), 1)
@@ -284,6 +330,50 @@ class TciRadio(Radio):
             self.audio.tx_clear()
             self._update(connected=False, tx=False, po=0, swr=0, alc=0)
             await asyncio.sleep(3)
+
+    # -- the spectrum, from the radio's browser-remote server (see the module doc) --
+
+    async def _panel_run(self):
+        while True:
+            try:
+                async with aiohttp.ClientSession() as session:
+                    async with session.ws_connect(self.panel_url, heartbeat=10, max_msg_size=1 << 20,
+                                                  timeout=aiohttp.ClientWSTimeout(ws_close=3)) as ws:
+                        for line in PANEL_HELLO:
+                            await ws.send_str(line)
+                        while True:
+                            try:
+                                msg = await ws.receive(timeout=PANEL_LOST_S)
+                            except asyncio.TimeoutError:
+                                self._set_scope(False)      # connected, but no spectrum: say so
+                                continue
+                            if msg.type == aiohttp.WSMsgType.BINARY:
+                                got = panel_line(msg.data)
+                                if got:
+                                    if not self.caps["scope"]:
+                                        log.info("spectrum from %s", self.panel_url)
+                                    self._panel_said = False
+                                    self._set_scope(True)
+                                    self._emit_scope(*got)
+                            elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED,
+                                              aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.ERROR):
+                                break
+                            # Text (its state, meters, spots) is ignored: TCI is this radio's truth.
+            except asyncio.CancelledError:
+                raise
+            except (OSError, aiohttp.ClientError, asyncio.TimeoutError) as e:
+                # A radio with its remote server off, or an older firmware: the
+                # page keeps its audio spectrum. Said once, then quietly retried.
+                if not self._panel_said:
+                    log.warning("no spectrum from %s: %s (the page draws its audio; retrying)", self.panel_url, e)
+                    self._panel_said = True
+            self._set_scope(False)
+            await asyncio.sleep(PANEL_RETRY_S)
+
+    def _set_scope(self, on):
+        if self.caps["scope"] != on:
+            self.caps["scope"] = on
+            self._caps_changed()
 
     async def _send(self, line):
         ws = self._ws
@@ -383,6 +473,10 @@ class TciRadio(Radio):
     def _caps_changed(self):
         from radio import settable
         self._settable = settable(self.caps)
+        if self.caps.get("scope_fixed"):
+            # The radio keeps its own span and centre/fixed: ours to show, not to set.
+            self._settable.pop("scope_mode", None)
+            self._settable.pop("scope_span", None)
         for cb in self._caps_cbs:
             cb(self.caps)
 

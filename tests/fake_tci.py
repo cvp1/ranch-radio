@@ -261,3 +261,98 @@ class FakeTci:
         else:
             body = struct.pack(f"<{len(vals)}f", *vals)
         return HDR.pack(0, fmt["rate"], fmt["type"], 0, 0, len(vals), AT_RX, fmt["ch"], *([0] * 8)) + body
+
+
+PANEL_HDR = struct.Struct("<HHIII")
+
+
+class FakePanel:
+    """A fake of OpenX6X00's browser-remote server (port 50002), the part tci.py
+    reads: src/remote_server.c (main at e96d159, 2026-12-05). A client that sent
+    `panel 1` gets a state line and spectrum frames, {u16 0xFFFF, u16 bins,
+    u32 centre, u32 width, u32 seq} + int8 dB a bin, every `every` s while
+    `sending`; every client also gets a screen frame ({u16 w, u16 h, u32 seq} +
+    JPEG bytes) until it says `screen 0`. A carrier sits at bin 512.
+
+    `.log` (every text line received), `.screens_sent`, `.sending`, `.kick()`."""
+
+    BINS, CENTRE, WIDTH = 1024, 14_237_000, 100_000
+
+    def __init__(self, every=0.05):
+        self.every = every
+        self.log = []
+        self.sending = True
+        self.screens_sent = 0
+        self.clients = {}       # ws -> {"panel": bool, "screen": bool}
+        self.port = None
+        self._loop = None
+        self._seq = 0
+        self._ready = threading.Event()
+
+    def start(self):
+        threading.Thread(target=self._thread, daemon=True).start()
+        self._ready.wait(5)
+        return self
+
+    def _thread(self):
+        self._loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self._loop)
+        self._loop.run_until_complete(self._serve())
+        self._loop.run_forever()
+
+    async def _serve(self):
+        app = web.Application()
+        app.router.add_get("/", self._ws)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        self.port = site._server.sockets[0].getsockname()[1]
+        self._loop.create_task(self._ticker())
+        self._ready.set()
+
+    def kick(self):
+        async def go():
+            for ws in list(self.clients):
+                await ws.close()
+        asyncio.run_coroutine_threadsafe(go(), self._loop).result(3)
+
+    def frame(self):
+        self._seq += 1
+        db = [-110] * self.BINS
+        db[512] = -60
+        return PANEL_HDR.pack(0xFFFF, self.BINS, self.CENTRE, self.WIDTH, self._seq) + struct.pack(f"<{self.BINS}b", *db)
+
+    async def _ticker(self):
+        while True:
+            await asyncio.sleep(self.every)
+            for ws, c in list(self.clients.items()):
+                if ws.closed:
+                    continue
+                if c["screen"]:
+                    self.screens_sent += 1
+                    await ws.send_bytes(struct.pack("<HHI", 800, 480, self._seq) + b"\xff\xd8 not really a jpeg")
+                if c["panel"] and self.sending:
+                    await ws.send_bytes(self.frame())
+
+    async def _ws(self, request):
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        c = {"panel": False, "screen": True}
+        self.clients[ws] = c
+        try:
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    continue
+                line = msg.data.strip()
+                self.log.append(line)
+                if line == "screen 0":
+                    c["screen"] = False
+                elif line == "panel 1":
+                    c["panel"] = True
+                    await ws.send_str('state {"freq":14237000,"mode":2}')
+                elif line == "panel 0":
+                    c["panel"] = False
+        finally:
+            self.clients.pop(ws, None)
+        return ws

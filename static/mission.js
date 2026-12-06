@@ -9,20 +9,9 @@
 // history survives. Uses common.js (clamp).
 
 const mission = (() => {
-  // The radio page's waterfall colours (app.js Scope.makeLut).
-  const LUT = (() => {
-    const stops = [[0, [4, 6, 10]], [0.22, [10, 30, 72]], [0.42, [14, 96, 140]], [0.58, [32, 200, 180]],
-      [0.74, [245, 215, 80]], [0.88, [255, 120, 60]], [1, [255, 250, 240]]];
-    const lut = new Uint8ClampedArray(256 * 3);
-    for (let i = 0; i < 256; i++) {
-      const t = i / 255;
-      let k = 1; while (k < stops.length - 1 && stops[k][0] < t) k++;
-      const [t0, c0] = stops[k - 1], [t1, c1] = stops[k];
-      const u = (t - t0) / (t1 - t0);
-      for (let j = 0; j < 3; j++) lut[i * 3 + j] = c0[j] + (c1[j] - c0[j]) * u;
-    }
-    return lut;
-  })();
+  // The radio page's waterfall colours: the theme's (theme.wfLut), again on a new theme.
+  let LUT = theme.wfLut();
+  window.addEventListener("rr-theme", () => { LUT = theme.wfLut(); });
   const ROWS = 48;                       // waterfall history kept, one row per frame
   const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -49,7 +38,7 @@ const mission = (() => {
       if (n !== this.n) {
         this.n = n; this.avg = Float32Array.from(data);
         this.off.width = n; this.off.height = ROWS;
-        this.octx.fillStyle = "#04060a"; this.octx.fillRect(0, 0, n, ROWS);
+        this.octx.fillStyle = `rgb(${LUT[0]},${LUT[1]},${LUT[2]})`; this.octx.fillRect(0, 0, n, ROWS);
         this.row = this.octx.createImageData(n, 1);
       }
       this.start = start; this.end = end;

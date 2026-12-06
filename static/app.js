@@ -471,27 +471,17 @@ class Scope {
     this.avg = null; this.peak = null; this.floor = 30;
     this.dirty = false; this.hoverX = null;
     this.spots = []; this.spotBoxes = []; this.spotHidden = 0; this.spotRgb = spotColours();
-    window.addEventListener("rr-theme", () => { this.spotRgb = spotColours(); this.dirty = true; });
-    this.lut = this.makeLut();
+    // The waterfall's colours are the theme's (theme.wfLut): new rows take a new theme at once.
+    window.addEventListener("rr-theme", () => { this.spotRgb = spotColours(); this.lut = theme.wfLut(); this.dirty = true; });
+    this.lut = theme.wfLut();
     new ResizeObserver(() => this.resize()).observe(this.body);
     this.resize();
     this.bindPointer();
     rafLoop(() => { if (this.dirty) this.draw(); });
   }
 
-  makeLut() {
-    const stops = [[0, [4, 6, 10]], [0.22, [10, 30, 72]], [0.42, [14, 96, 140]], [0.58, [32, 200, 180]],
-      [0.74, [245, 215, 80]], [0.88, [255, 120, 60]], [1, [255, 250, 240]]];
-    const lut = new Uint8ClampedArray(256 * 3);
-    for (let i = 0; i < 256; i++) {
-      const t = i / 255;
-      let k = 1; while (k < stops.length - 1 && stops[k][0] < t) k++;
-      const [t0, c0] = stops[k - 1], [t1, c1] = stops[k];
-      const u = (t - t0) / (t1 - t0);
-      for (let j = 0; j < 3; j++) lut[i * 3 + j] = c0[j] + (c1[j] - c0[j]) * u;
-    }
-    return lut;
-  }
+  // The waterfall's empty colour: the bottom of its palette.
+  blank() { return `rgb(${this.lut[0]},${this.lut[1]},${this.lut[2]})`; }
 
   resize() {
     const dpr = window.devicePixelRatio || 1;
@@ -518,14 +508,14 @@ class Scope {
       this.n = n; this.avg = Float32Array.from(data); this.peak = Float32Array.from(data);
       this.floor = Array.from(data).sort((a, b) => a - b)[(n * 0.25) | 0];   // no warm-up glare
       this.off.width = n; this.off.height = 180;
-      this.octx.fillStyle = "#04060a"; this.octx.fillRect(0, 0, n, 180);
+      this.octx.fillStyle = this.blank(); this.octx.fillRect(0, 0, n, 180);
       this.row = this.octx.createImageData(n, 1);
     } else if (start !== this.start) {
       // Tuned in centre mode: slide history sideways so signals stay aligned.
       const dx = Math.round(((this.start - start) / (end - start)) * n);
       if (dx) {
         this.octx.drawImage(this.off, dx, 0);
-        this.octx.fillStyle = "#04060a";
+        this.octx.fillStyle = this.blank();
         this.octx.fillRect(dx > 0 ? 0 : n + dx, 0, Math.abs(dx), this.off.height);
         const shift = (arr) => { const c = arr.slice(); arr.fill(this.floor); for (let i = 0; i < n; i++) { const j = i + dx; if (j >= 0 && j < n) arr[j] = c[i]; } };
         shift(this.avg); shift(this.peak);
@@ -1685,6 +1675,8 @@ function applyCaps() {
   const audioScope = !CAPS.scope && !!CFG.audio;
   $(".scope").hidden = !CAPS.scope && !audioScope;
   $(".scope").classList.toggle("audio-scope", audioScope);
+  // A scope whose span the radio keeps (the X6200's): no span or centre/fixed here.
+  $(".scope").classList.toggle("fixed-scope", !!CAPS.scope && !!CAPS.scope_fixed);
   $(".scope-head .label").textContent = audioScope ? "Audio spectrum · passband" : "Spectrum";
   $("#scope-empty").textContent = audioScope ? "Listening for receive audio…" : "Waiting for scope data…";
   audio.wantSpectrum = audioScope;

@@ -5,7 +5,9 @@
    for the accent while a radio is on the air: that red is a safety cue, not
    a look. Keep --ok green-ish in every theme: it means "working".
    The need colours (below the themes) are the exception: new in PR 4a, all
-   six themes set them here, classic included. */
+   the themes set them here, classic included.
+   --wf-stops (optional): the waterfall's colours, read by theme.wfLut();
+   a theme without it gets the page's own. */
 
 :root[data-theme="midnight"] {
   --bg: #060a18;
@@ -114,6 +116,38 @@
   --on-accent: #000;
 }
 
+/* X6200 (2026-12-06): the Xiegu X6200's own screen under OpenX6X00's default
+   theme, RF.Guru (src/theme.h, its first column): near-black, slate text,
+   gold for what is on. Its waterfall is the radio's own "gauss" table
+   (src/wf_palettes.c, the RF.Guru default), so the page's waterfall reads
+   like the radio's screen beside it. */
+:root[data-theme="x6200"] {
+  --bg: #08090c;
+  --panel: rgba(148, 163, 184, 0.04);
+  --panel-hi: rgba(148, 163, 184, 0.075);
+  --line: rgba(148, 163, 184, 0.11);
+  --line-hi: rgba(148, 163, 184, 0.22);
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --dim: #64748b;
+  --ghost: rgba(148, 163, 184, 0.055);
+  --accent: #e5a823;
+  --accent-rgb: 229, 168, 35;
+  --accent-hi: #f2d886;
+  --warm: #f87171;
+  --warm-rgb: 248, 113, 113;
+  --ok: #34d399;
+  --ok-rgb: 52, 211, 153;
+  --deep: #050608;
+  --well: #13161d;
+  --on-accent: #08090c;
+  /* 0..1 position, r g b: the radio's gauss table sampled every 16 of its 256 levels. */
+  --wf-stops: 0 0 0 33, 0.0627 0 4 81, 0.125 0 16 120, 0.188 0 41 135, 0.251 3 78 124,
+    0.314 10 125 94, 0.376 26 161 63, 0.439 53 177 41, 0.502 95 169 29, 0.565 145 146 29,
+    0.627 195 119 38, 0.69 228 104 54, 0.753 242 104 77, 0.816 241 120 108, 0.878 235 153 148,
+    0.941 237 197 196, 1 255 255 255;
+}
+
 /* ---------- need colours: the scope's spot labels (UX plan PR 4a, 2026-11-19)
    "r, g, b" triples, because the scope is a canvas (theme.rgb). One per need
    tier the roster ranks (logsync_roster.NEED_RANK), plus POTA and no need.
@@ -168,6 +202,17 @@
   --need-call-rgb: 100, 230, 255;
   --need-none-rgb: 157, 149, 189;
   --spot-pota-rgb: 74, 222, 128;
+}
+/* X6200: bright enough over the gauss waterfall's blues and greens. */
+:root[data-theme="x6200"] {
+  --need-dxcc-rgb: 248, 113, 113;
+  --need-band-rgb: 251, 146, 60;
+  --need-mode-rgb: 242, 216, 134;
+  --need-grid-rgb: 125, 165, 250;
+  --need-unconf-rgb: 200, 150, 250;
+  --need-call-rgb: 103, 232, 249;
+  --need-none-rgb: 148, 163, 184;
+  --spot-pota-rgb: 52, 211, 153;
 }
 /* Contrast: the brightest of each, for the bright room. */
 :root[data-theme="contrast"] {
