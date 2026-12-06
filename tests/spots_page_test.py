@@ -27,7 +27,7 @@ the radio page's frame. Nothing transmits. Checks:
   band     the radio changing band changes its spots
   off      the Roster switched off takes its labels away
   cap      more than 200 spots keep the 200 most needed
-  themes   all six themes give the need colours (no fallback)
+  themes   every theme gives the need colours (no fallback)
 
     python3 tests/spots_page_test.py [screenshot-dir]
 """
@@ -313,15 +313,15 @@ try:
 
     # ---- every theme sets the need colours (no fallback)
     VARS = ["dxcc", "band", "mode", "grid", "unconf", "call", "none"]
-    th = json.loads(F("""JSON.stringify(['classic', 'midnight', 'amber', 'sandstone', 'aurora', 'contrast'].map((t) => {
+    th = json.loads(F("""JSON.stringify(['classic', 'midnight', 'amber', 'sandstone', 'aurora', 'contrast', 'x6200'].map((t) => {
         document.documentElement.dataset.theme = t;
         const cs = getComputedStyle(document.documentElement);
         return [t, [...%s.map((v) => '--need-' + v + '-rgb'), '--spot-pota-rgb']
           .every((v) => cs.getPropertyValue(v).split(',').map(Number).filter(Number.isFinite).length === 3),
           cs.getPropertyValue('--need-dxcc-rgb').trim()];
       }))""" % json.dumps(VARS)))
-    check("themes: all six set all eight spot colours", [t[:2] for t in th], [[t[0], True] for t in th])
-    check("  and they differ by theme", len({t[2] for t in th}), 6)
+    check("themes: every theme sets all eight spot colours", [t[:2] for t in th], [[t[0], True] for t in th])
+    check("  and they differ by theme", len({t[2] for t in th}), 7)
 finally:
     if b:
         b.close()

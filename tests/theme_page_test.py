@@ -8,6 +8,11 @@ on a simulated radio page (tools/readme_screenshots.py):
   - the choice outlives a reload (localStorage "rr.theme")
   - an unknown stored value falls back to the default, not to no theme
   - Mint (classic) is app.css's own palette (no override)
+  - X6200 (OpenX6X00) is the radio's RF.Guru look: its gold accent, and the
+    waterfall in the radio's gauss palette (theme.wfLut, sampled from
+    OpenX6X00's wf_palettes.c: index 0 0x000021, 128 0x52ad1f, 255 white),
+    which the page's scope takes at once; other themes keep the page's own
+  - a broken --wf-stops falls back to the page's own palette, never no palette
 
     python3 tests/theme_page_test.py
 """
@@ -56,7 +61,7 @@ try:
     b.js("document.querySelector('.theme-pick > button').click()")
     menu = b.js("[...document.querySelectorAll('.theme-menu [data-theme-id]')].map((e) => [e.dataset.themeId, e.classList.contains('on')])")
     check("the menu lists every theme", [m[0] for m in menu],
-          ["midnight", "classic", "amber", "sandstone", "aurora", "contrast"])
+          ["midnight", "classic", "amber", "sandstone", "aurora", "contrast", "x6200"])
     check("  the current one ticked", [m[0] for m in menu if m[1]], ["midnight"])
 
     b.js("document.querySelector('.theme-menu [data-theme-id=\"amber\"]').click()")
@@ -76,6 +81,21 @@ try:
 
     b.js("theme.set('classic')")
     check("Mint (classic) is app.css's own accent", b.js(STATE)["accent"], "#39e1c6")
+    LUT = "((l) => [0, 128, 255].map((i) => [l[i * 3], l[i * 3 + 1], l[i * 3 + 2]]))(%s)"
+    page_own = [[4, 6, 10], [23, 149, 160], [255, 250, 240]]
+    check("  the waterfall: the page's own palette", b.js(LUT % "theme.wfLut()"), page_own)
+
+    b.js("theme.set('x6200')")
+    s = b.js(STATE)
+    check("X6200: the radio's gold accent", (s["theme"], s["accent"], s["meta"]), ("x6200", "#e5a823", "#08090c"))
+    # The radio's gauss table: 0x000021 at 0, 0x5fa91d at 128, white at 255.
+    check("  the waterfall: the radio's gauss palette", b.js(LUT % "theme.wfLut()"),
+          [[0, 0, 33], [95, 169, 29], [255, 255, 255]])
+    check("  the page's scope took it at once", b.js(LUT % "scope.lut"), [[0, 0, 33], [95, 169, 29], [255, 255, 255]])
+
+    b.js("document.documentElement.style.setProperty('--wf-stops', '0 1 2, nonsense')")
+    check("a broken --wf-stops: the page's own palette", b.js(LUT % "theme.wfLut()"), page_own)
+    b.js("document.documentElement.style.removeProperty('--wf-stops')")
 finally:
     b.close()
     p.terminate()

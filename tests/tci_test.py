@@ -14,7 +14,14 @@ Covers:
   - the connection dropped while keyed: the radio unkeys (client left), the
     server reconnects and does not key again;
   - receive audio to the page: a 1 kHz tone from the radio arrives as 20 ms
-    chunks of 16 kHz audio; audio_stop once the page leaves.
+    chunks of 16 kHz audio; audio_stop once the page leaves;
+  - the spectrum from the radio's remote server (tests/fake_tci.FakePanel):
+    the frame helper (dB -> 0..160, centre +- width/2, screen frames refused),
+    then TciRadio on both fakes: it sends `screen 0` and `panel 1` and never
+    anything else there, claims a scope only once a frame has come, emits
+    the radio's span with the carrier where the radio put it, drops the claim
+    when frames stop (connected) or the server goes, takes it back on the
+    next frame, and offers no span or centre/fixed setting (scope_fixed).
 
 No transmitting: the fake is all there is.
 
@@ -39,7 +46,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 
 import tci  # noqa: E402
-from fake_tci import FakeTci  # noqa: E402
+from fake_tci import FakePanel, FakeTci  # noqa: E402
 from testkit import free_port, wait_for  # noqa: E402
 
 TX_TIMEOUT = 4
@@ -322,7 +329,75 @@ def test_render_network_radio():
             check_true(f"{ex}: a USB radio still binds its device", "BindsTo=dev-" in others)
 
 
-TESTS = [test_helpers, test_render_network_radio, test_connect_and_control, test_key_answers_every_chrono_and_unkeys,
+def test_panel_frame():
+    fp = FakePanel()
+    got = tci.panel_line(fp.frame())
+    check("panel frame: the radio's span, centre +- width/2", got[:2], (14_187_000.0, 14_287_000.0))
+    check("  1024 values, -110 dB floor at 40, -60 dB carrier at 90", (len(got[2]), got[2][0], got[2][512]),
+          (1024, 40, 90))
+    check("  -128 dB at 22, +127 dB clipped to 160",
+          tci.panel_line(tci.PANEL_HDR.pack(0xFFFF, 2, 100, 10, 1) + bytes([0x80, 0x7F]))[2], bytes([22, 160]))
+    check("a screen frame is not a spectrum", tci.panel_line(b"\x20\x03\xe0\x01\x01\x00\x00\x00" + bytes(64)), None)
+    check("a short frame is not a spectrum", tci.panel_line(tci.PANEL_HDR.pack(0xFFFF, 1024, 1, 1, 1) + bytes(10)), None)
+    check("panel url: the TCI host, port 50002", tci.panel_url_of("x6200.local:50001"), "ws://x6200.local:50002/")
+    check("  from a bare host too", tci.panel_url_of("192.168.1.50"), "ws://192.168.1.50:50002/")
+
+
+def test_spectrum_from_panel():
+    import rigs
+    fake, fp = FakeTci().start(), FakePanel().start()
+    saved = tci.PANEL_LOST_S, tci.PANEL_RETRY_S
+    tci.PANEL_LOST_S, tci.PANEL_RETRY_S = 0.6, 0.3
+    caps_seen, lines = [False], []          # the scope's turns, from off
+
+    async def scenario():
+        r = tci.TciRadio(rigs.get("openx6200"), f"127.0.0.1:{fake.port}",
+                         panel_url=f"ws://127.0.0.1:{fp.port}/")
+        # on_caps fires for any change (vfo_limits at connect too): keep the scope's turns.
+        r.on_caps(lambda c: caps_seen.append(c["scope"]) if not caps_seen or caps_seen[-1] != c["scope"] else None)
+        r.on_scope(lambda a, b, d: lines.append((a, b, d)))
+
+        async def until(cond, t=5.0):
+            end = time.monotonic() + t
+            while not cond() and time.monotonic() < end:
+                await asyncio.sleep(0.02)
+            return cond()
+        check("no scope claimed before a frame", r.caps["scope"], False)
+        await r.start()
+        try:
+            check_true("a frame: scope claimed", await until(lambda: r.caps["scope"]))
+            check_true("  and spectrum lines emitted", await until(lambda: len(lines) >= 3))
+            a, b, d = lines[-1]
+            check("  the radio's span", (a, b), (14_187_000.0, 14_287_000.0))
+            check("  the carrier at its bin", (d.index(max(d)), max(d)), (512, 90))
+            check("  span and centre/fixed not offered", sorted(k for k in r._settable if k.startswith("scope")), [])
+            check("  the client caps say scope_fixed", rigs.caps_for_client(r.caps)["scope_fixed"], True)
+            check_true("  no screen frames after screen 0", fp.screens_sent <= 2, f"{fp.screens_sent}")
+
+            fp.sending = False
+            check_true("frames stop: the claim goes (still connected)", await until(lambda: not r.caps["scope"]))
+            fp.sending = True
+            check_true("  frames again: back", await until(lambda: r.caps["scope"]))
+
+            fp.kick()
+            check_true("the server drops us: the claim goes", await until(lambda: not r.caps["scope"]))
+            check_true("  reconnected: back", await until(lambda: r.caps["scope"]))
+            check_true("the control connection is untouched", "audio_samplerate:48000" in ";".join(fake.log))
+        finally:
+            await r.stop()
+
+    try:
+        asyncio.run(scenario())
+        check("every line sent to the panel server is screen 0 / panel 1",
+              sorted(set(fp.log)), ["panel 1", "screen 0"])
+        check("  and in that order on each connection", fp.log[:2], ["screen 0", "panel 1"])
+        check("the claim followed the frames: off, on, off, on, off, on", caps_seen[:6],
+              [False, True, False, True, False, True])
+    finally:
+        tci.PANEL_LOST_S, tci.PANEL_RETRY_S = saved
+
+
+TESTS = [test_helpers, test_panel_frame, test_spectrum_from_panel, test_render_network_radio, test_connect_and_control, test_key_answers_every_chrono_and_unkeys,
          test_tx_timeout_unkeys, test_refused_start_reads_unkeyed, test_drop_while_keyed_does_not_rekey,
          test_rx_audio_to_page]
 

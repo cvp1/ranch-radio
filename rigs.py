@@ -137,7 +137,11 @@ PROFILES = {
         "preamp": ["OFF"], "att_on": None, "att_label": "ON",
         "levels": ["power"], "meters": ["smeter", "po", "swr"],
         "features": [],
-        "scope": False, "smeter_cal": None,
+        # The spectrum comes from the radio's remote server (port 50002), not
+        # TCI: tci.py turns "scope" on while its frames arrive and off when they
+        # stop, and the page draws its audio spectrum meanwhile. Its span and
+        # centre/fixed are the radio's own, not ours to set (scope_fixed).
+        "scope": False, "scope_fixed": True, "smeter_cal": None,
         # Run on an X6200 (OpenX6X00 0.3.13, base 1.0.7), 2026-11-30: receive,
         # rigctl keying, and the page's microphone at 8 W.
         "tested": True,
@@ -196,4 +200,4 @@ def caps_for_client(p):
     keys = ["id", "name", "max_watts", "freq", "modes", "data_modes", "filters", "agc",
             "preamp", "att_label", "levels", "meters", "features", "scope", "tested",
             "tx_audio_needs_data"]
-    return {k: p[k] for k in keys}
+    return {**{k: p[k] for k in keys}, "scope_fixed": bool(p.get("scope_fixed"))}

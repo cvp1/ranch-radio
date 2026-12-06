@@ -17,6 +17,7 @@ const theme = (() => {
     ["sandstone", "Sandstone", "#120b09", "#e8875b"],
     ["aurora", "Aurora", "#0b0816", "#b18cff"],
     ["contrast", "High contrast", "#000000", "#ffd60a"],
+    ["x6200", "X6200 (OpenX6X00)", "#08090c", "#e5a823"],
   ];
   const known = (id) => THEMES.some((t) => t[0] === id);
 
@@ -49,7 +50,35 @@ const theme = (() => {
     return p.length === 3 && p.every((n) => Number.isFinite(n)) ? p : fallback;
   }
 
-  const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-3.9-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7.2" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg>';
+  // The waterfall's colours, 256 levels of r, g, b (2026-12-06): the theme's
+  // --wf-stops ("pos r g b, ..."), or these, the page's own since the start.
+  // The radio page's scope and the Shack's mini scopes both draw with it.
+  const WF_DEFAULT = [[0, [4, 6, 10]], [0.22, [10, 30, 72]], [0.42, [14, 96, 140]], [0.58, [32, 200, 180]],
+    [0.74, [245, 215, 80]], [0.88, [255, 120, 60]], [1, [255, 250, 240]]];
+
+  function wfStops() {
+    const v = getComputedStyle(document.documentElement).getPropertyValue("--wf-stops").trim();
+    if (!v) return WF_DEFAULT;
+    const stops = v.split(",").map((s) => s.trim().split(/\s+/).map(Number));
+    const ok = stops.length >= 2 && stops.every((s) => s.length === 4 && s.every(Number.isFinite)) &&
+      stops[0][0] === 0 && stops[stops.length - 1][0] === 1 && stops.every((s, i) => !i || s[0] > stops[i - 1][0]);
+    return ok ? stops.map(([p, r, g, b]) => [p, [r, g, b]]) : WF_DEFAULT;
+  }
+
+  function wfLut() {
+    const stops = wfStops();
+    const lut = new Uint8ClampedArray(256 * 3);
+    for (let i = 0; i < 256; i++) {
+      const t = i / 255;
+      let k = 1; while (k < stops.length - 1 && stops[k][0] < t) k++;
+      const [t0, c0] = stops[k - 1], [t1, c1] = stops[k];
+      const u = (t - t0) / (t1 - t0);
+      for (let j = 0; j < 3; j++) lut[i * 3 + j] = c0[j] + (c1[j] - c0[j]) * u;
+    }
+    return lut;
+  }
+
+  const ICON ='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-3.9-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7.2" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg>';
 
   function render(el) {
     const cur = get();
@@ -83,5 +112,5 @@ const theme = (() => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { apply(get()); mount(); });
   else { apply(get()); mount(); }
 
-  return { THEMES, DEFAULT, get, set, rgb };
+  return { THEMES, DEFAULT, get, set, rgb, wfLut };
 })();
