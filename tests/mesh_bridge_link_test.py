@@ -69,6 +69,18 @@ for mod, cls, kind in (("serial_interface", "SerialInterface", "serial"),
 
 import mesh_bridge  # noqa: E402  (after the stubs; it redirects stdout to stderr)
 
+# --- Bluetooth: the scan stops at the named node (ble_match), a Meshtastic one only
+SVC = "6BA1B218-15A8-461F-9FA8-5DCAE273EAFD"
+dev = lambda name, addr: types.SimpleNamespace(name=name, address=addr)   # noqa: E731
+adv = lambda *uuids: types.SimpleNamespace(service_uuids=list(uuids))    # noqa: E731
+m = mesh_bridge.ble_match("NODEA_fd78")
+check("ble scan: the named node, by its name", m(dev("NODEA_fd78", "80:F1:B2:A6:FD:79"), adv(SVC)), True)
+check("  or by its address", mesh_bridge.ble_match("80:F1:B2:A6:FD:79")(dev("NODEA_fd78", "80:F1:B2:A6:FD:79"), adv(SVC)), True)
+check("  another node: not it", m(dev("NODEB_2560", "80:F1:B2:A7:25:61"), adv(SVC)), False)
+check("  the same name without Meshtastic's service: not it", m(dev("NODEA_fd78", "x"), adv()), False)
+check("  a BLE interface is the library's, scan aside", issubclass(mesh_bridge.ble_class(),
+                                                                    sys.modules["meshtastic.ble_interface"].BLEInterface), True)
+
 # --- tcp_target
 for spec, want in (("tcp:192.168.1.60", ("192.168.1.60", 4403)),
                    ("tcp:192.168.1.60:4404", ("192.168.1.60", 4404)),

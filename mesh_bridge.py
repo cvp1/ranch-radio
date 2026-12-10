@@ -1093,12 +1093,46 @@ def earlier_cable(spec, using):
     return None
 
 
+def ble_match(name):
+    """The scan's test for the node named in ble:NAME: a Meshtastic advertisement
+    (its service) whose name or address is NAME, as the library matches it."""
+    def match(device, adv, service="6ba1b218-15a8-461f-9fa8-5dcae273eafd"):
+        return service in [str(u).lower() for u in (adv.service_uuids or [])] and name in (device.name, device.address)
+    return match
+
+
+def ble_class():
+    """The library's BLEInterface, with a scan that stops at the named node.
+
+    Its find_device scans for a fixed 10 s before every Bluetooth connect, though
+    a node in range is usually seen within a second. Measured on a node (2.7.26,
+    250 nodes) from a Mac, 2026-12-10: 35.8-36.1 s to connected with the
+    library's scan, 25.5-26.9 s with this one over six rounds, the full node list
+    each time. Up to the same 10 s, then the library's own not-found error. With
+    no name (ble: alone) it is the library's scan as before: that one also
+    refuses to pick between two nodes."""
+    from meshtastic.ble_interface import BLEInterface
+
+    class FastBLE(BLEInterface):
+        def find_device(self, address):
+            if not address:
+                return super().find_device(address)
+            from bleak import BleakScanner
+            from meshtastic.ble_interface import BLEClient
+            with BLEClient() as client:
+                dev = client.async_await(BleakScanner.find_device_by_filter(ble_match(address), timeout=10))
+            if dev is None:
+                raise BLEInterface.BLEError(f"No Meshtastic BLE peripheral with identifier or address '{address}' found.",
+                                            BLEInterface.BLEError.DEVICE_NOT_FOUND)
+            return dev
+    return FastBLE
+
+
 def connect(port):
     """Open one port ('ble:NAME', 'tcp:HOST[:PORT]' or a serial device) ->
     (interface, link)."""
     if port.startswith("ble:"):
-        from meshtastic.ble_interface import BLEInterface
-        return BLEInterface(port[4:] or None), "ble"
+        return ble_class()(port[4:] or None), "ble"
     if port.startswith("tcp:"):
         target = tcp_target(port)
         if target is None:
