@@ -106,6 +106,12 @@ LIST = "usb:1A2B3C4D5E6F7A8B,ble:NODEA_fd78"
 check("in a list, a board that is out is left out", mesh_bridge.candidates(LIST), ["ble:NODEA_fd78"])
 there[:] = plugged
 check("  and plugged in it is first, as its device", mesh_bridge.candidates(LIST), ["/dev/cu.usbmodem1101", "ble:NODEA_fd78"])
+# Windows: a COM port is no file; it is there when pyserial lists it.
+there[:] = [P(device="COM5", serial_number="1A2B3C4D5E6F7A8B")]
+check("Windows: a listed COM port is there", mesh_bridge.serial_present("com5", windows=True), True)
+check("  one not listed is not", mesh_bridge.serial_present("COM9", windows=True), False)
+check("  elsewhere a name that is no file is not", mesh_bridge.serial_present("COM5", windows=False), False)
+there[:] = plugged
 try:
     mesh_bridge.candidates("usb:,ble:NODEA_fd78")
     check("usb: with no number is refused", "accepted", "ValueError")

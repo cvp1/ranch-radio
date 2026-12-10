@@ -185,7 +185,24 @@ def candidates(spec):
     out = [parse_port(p) for p in spec.split(",") if p.strip()]
     if not out:
         raise ValueError("no port")
-    return [l for l in out if l[0] != "serial" or os.path.exists(l[1])]
+    return [l for l in out if l[0] != "serial" or serial_present(l[1])]
+
+
+def serial_present(dev, windows=os.name == "nt", ports=None):
+    """A serial device is there: a file on macOS and Linux. On Windows a COM
+    port is no file (os.path.exists("COM5") is False), so there it is one
+    pyserial lists (ports: the test's list, else pyserial's)."""
+    if os.path.exists(dev):
+        return True
+    if not windows:
+        return False
+    if ports is None:
+        try:
+            from serial.tools import list_ports
+        except ImportError:
+            return False
+        ports = list_ports.comports()
+    return any(str(getattr(x, "device", "")).upper() == dev.upper() for x in ports)
 
 
 def wifi_first(links, learned):
