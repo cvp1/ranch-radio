@@ -1066,9 +1066,18 @@ def candidates(spec):
             dev = usb_device(p[4:])
             if dev:
                 out.append(dev)
-        elif p and (p.startswith("ble:") or os.path.exists(p)):
+        elif p and (p.startswith("ble:") or serial_present(p)):
             out.append(p)
     return out
+
+
+def serial_present(dev, windows=os.name == "nt"):
+    """A serial device is there: a file on macOS and Linux. On Windows a COM
+    port is no file (os.path.exists("COM5") is False), so there it is one
+    pyserial lists (usb_ports)."""
+    if os.path.exists(dev):
+        return True
+    return windows and any(str(getattr(x, "device", "")).upper() == dev.upper() for x in usb_ports())
 
 
 def earlier_cable(spec, using):

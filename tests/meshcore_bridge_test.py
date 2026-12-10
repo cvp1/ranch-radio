@@ -59,6 +59,18 @@ check("every case answered", len(got), len(CASES))
 for (name, _, _, want), g in zip(CASES, got):
     check(name, g, want)
 
+# Windows: a COM port is no file; it is there when pyserial lists it (the list faked here).
+WIN = """import json, sys, types
+sys.path.insert(0, sys.argv[1])
+import meshcore_bridge as b
+ports = [types.SimpleNamespace(device="COM5")]
+b.emit(r=[b.serial_present("com5", windows=True, ports=ports), b.serial_present("COM9", windows=True, ports=ports),
+          b.serial_present("COM5", windows=False, ports=ports)])
+"""
+w = subprocess.run([sys.executable, "-c", WIN, ROOT], capture_output=True, text=True, timeout=30)
+check("Windows: a listed COM port is there; one not listed, or elsewhere, is not",
+      json.loads(w.stdout.strip().splitlines()[-1])["r"], [True, False, False])
+
 r = subprocess.run([sys.executable, BRIDGE, "tcp:192.168.1.50"], capture_output=True, text=True, timeout=30,
                    stdin=subprocess.DEVNULL)
 line = json.loads(r.stdout.strip().splitlines()[0]) if r.stdout.strip() else {}
