@@ -158,7 +158,10 @@ async def main():
     await asyncio.sleep(0.2)
     d = json.load(open(path))
     check("the file: the kept node and the radio's list, never our own node", sorted(d), [A, B])
-    check("  written for its owner only", oct(os.stat(path).st_mode & 0o777), "0o600")
+    if os.name != "nt":      # Windows has no Unix modes (every file reads 0o666); the profile ACL guards it there
+        check("  written for its owner only", oct(os.stat(path).st_mode & 0o777), "0o600")
+    else:
+        print(f"skip  {'  written for its owner only':58} no Unix file modes on Windows")
 
     await e.node_action(None, B, "remove")
     check("Remove on a listed node goes to the radio", [c["do"] for c in e.proc.stdin.cmds], ["remove"])

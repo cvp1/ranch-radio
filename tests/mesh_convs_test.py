@@ -61,7 +61,10 @@ with tempfile.TemporaryDirectory() as d:
     path = os.path.join(d, "mesh-convs.json")
     s = mc.ConvStore(path, now=100.0)
     check("a new file: read up to since", s.read_t("c0"), 100.0)
-    check("  written at once, mode 600", oct(stat.S_IMODE(os.stat(path).st_mode)), "0o600")
+    if os.name != "nt":      # Windows has no Unix modes (every file reads 0o666); the profile ACL guards it there
+        check("  written at once, mode 600", oct(stat.S_IMODE(os.stat(path).st_mode)), "0o600")
+    else:
+        print(f"skip  {'  written at once, mode 600':58} no Unix file modes on Windows")
     check("archive changes it", s.act("c0", "archive"), True)
     check("  archive again changes nothing", s.act("c0", "archive"), False)
     s.act(f"d{RDG}", "pin")
@@ -94,7 +97,10 @@ with tempfile.TemporaryDirectory() as d:
     tpath = os.path.join(d, "mesh-trash.jsonl")
     t = mc.Trash(tpath)
     ref = t.put([chan], "message", now=1.0)
-    check("trash: mode 600", oct(stat.S_IMODE(os.stat(tpath).st_mode)), "0o600")
+    if os.name != "nt":      # Windows has no Unix modes (every file reads 0o666); the profile ACL guards it there
+        check("trash: mode 600", oct(stat.S_IMODE(os.stat(tpath).st_mode)), "0o600")
+    else:
+        print(f"skip  {'trash: mode 600':58} no Unix file modes on Windows")
     check("  survives a reload", [m["t"] for m in mc.Trash(tpath).take(ref)], [10.0])
     t = mc.Trash(tpath)
     check("  take after it was taken: gone", t.take(ref), None)
