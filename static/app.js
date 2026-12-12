@@ -1551,6 +1551,17 @@ function setArmed(v) {
   render();
 }
 
+// The radio page's STOP TX names its own radio (2026-12-12, UX build PR 4):
+// beside the station's "STOP TX · All HF" it read the same, and it stops
+// only this radio. Text and accessible name change together.
+function stopLabel() {
+  const rig = (typeof CFG === "object" && CFG && CFG.name) || "this radio";
+  const t = `${txStopped ? "TX STOPPED" : "STOP TX"} · ${rig}`;
+  const b = $("#tx-stop");
+  b.textContent = t;
+  b.setAttribute("aria-label", txStopped ? `Transmit stopped on the ${rig}` : `Stop transmit on the ${rig}`);
+}
+
 // STOP TX: one press, no confirm, from any view. The server latches it (a
 // reload, or another page, sees it); Resume asks first, as it allows keying.
 const txStop = {
@@ -1558,7 +1569,7 @@ const txStop = {
     txStopped = stopped;
     document.body.classList.toggle("tx-stopped", !!stopped);
     $("#tx-stop-banner").hidden = !stopped;
-    $("#tx-stop").textContent = stopped ? "TX STOPPED" : "STOP TX";
+    stopLabel();
     if (stopped) {
       pttUp();
       const at = new Date(stopped.at * 1000);
@@ -1765,6 +1776,7 @@ function applyConfig(cfg) {
   $("#btn-listen").disabled = !CFG.audio;
   $("#btn-mic").disabled = !CFG.audio || !CFG.tx_allowed;
   audioWhy();
+  stopLabel();
   txLevel.config(CFG.codec);
   render(); renderMeters();
 }

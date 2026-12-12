@@ -57,7 +57,10 @@ try:
     b.goto(url)
     b.wait(f"({TEXT})('#conn b') === 'Connected'")
     check("STOP TX visible in the radio view", b.js(f"({VISIBLE})('#tx-stop')"), True)
-    check("its label", b.js(f"({TEXT})('#tx-stop')"), "STOP TX")
+    # Its scope in its name (2026-12-12, UX build PR 4): this radio, not every HF radio.
+    check("its label names this radio, its accessible name too",
+          (b.js(f"({TEXT})('#tx-stop')"), b.js("document.querySelector('#tx-stop').getAttribute('aria-label')")),
+          ("STOP TX · IC-7300 (simulator)", "Stop transmit on the IC-7300 (simulator)"))
     check("no banner before a press", b.js(f"({VISIBLE})('#tx-stop-banner')"), False)
     b.goto(url + "#/winlink")
     b.wait(f"({TEXT})('#conn b') === 'Connected'")
@@ -72,7 +75,9 @@ try:
     b.js("document.querySelector('#tx-stop').click()")
     b.wait(f"({VISIBLE})('#tx-stop-banner')", 5)
     check("pressed: the banner shows", b.js(f"({VISIBLE})('#tx-stop-banner')"), True)
-    check("pressed: the button says so", b.js(f"({TEXT})('#tx-stop')"), "TX STOPPED")
+    check("pressed: the button says so, and both names change together",
+          (b.js(f"({TEXT})('#tx-stop')"), b.js("document.querySelector('#tx-stop').getAttribute('aria-label')")),
+          ("TX STOPPED · IC-7300 (simulator)", "Transmit stopped on the IC-7300 (simulator)"))
     check("pressed: PTT disabled", b.js("document.querySelector('#ptt').disabled"), True)
     if SHOTS:
         b.screenshot(os.path.join(SHOTS, "tx-stopped.png"))
@@ -88,7 +93,7 @@ try:
     b.js("window.confirm = () => true; document.querySelector('#tx-resume').click()")
     b.wait(f"!({VISIBLE})('#tx-stop-banner')", 5)
     check("Resume: banner gone", b.js(f"({VISIBLE})('#tx-stop-banner')"), False)
-    check("Resume: label back", b.js(f"({TEXT})('#tx-stop')"), "STOP TX")
+    check("Resume: label back", b.js(f"({TEXT})('#tx-stop')"), "STOP TX · IC-7300 (simulator)")
 finally:
     b.close()
     p.terminate()

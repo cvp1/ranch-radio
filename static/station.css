@@ -260,8 +260,14 @@ a.st-card:hover { border-color: rgba(var(--accent-rgb), .45); color: var(--text)
 .rig-bar[hidden], .rig-bar [hidden] { display: none !important; }
 .rb-rig { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 10px;
   border-radius: 9px; border: 1px solid var(--line); white-space: nowrap; }
-.rb-rig:not(.focus):not(.rb-aux) { cursor: pointer; }
-.rb-rig:not(.focus):not(.rb-aux):hover, .rb-rig:not(.focus):focus-visible { border-color: rgba(var(--accent-rgb), .45); }
+/* Open (the name) and Use for Operate (its button) are separate (2026-12-12):
+   the entry itself is no longer a button. */
+.rb-head { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rb-focus { font: 600 10px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--accent);
+  padding: 1px 5px; border-radius: 5px; border: 1px solid rgba(var(--accent-rgb), .45); }
+.rb-use { font: 600 11px var(--mono); color: var(--accent); background: transparent; cursor: pointer;
+  padding: 1px 6px; border-radius: 6px; border: 1px solid rgba(var(--accent-rgb), .35); }
+.rb-use:hover, .rb-use:focus-visible { background: rgba(var(--accent-rgb), .14); }
 .rb-rig:not(.focus):not(.rb-aux) :is(.rb-mode, .rb-band, .rb-meter, .rb-lvl) { display: none; }
 /* A radio add-on (the UV-50PRO, 2026-11-28): shown in full, never the focus,
    so it takes no click but its name's.
@@ -290,7 +296,7 @@ a.st-card:hover { border-color: rgba(var(--accent-rgb), .45); color: var(--text)
 .rb-rig:not(.focus) { flex: 1000 1 0; min-width: min-content; max-width: max-content;
   flex-wrap: wrap; align-content: flex-start; height: 28px; row-gap: 28px; overflow: hidden; }
 .rb-rig:not(.focus)::before { content: ""; order: -3; height: 22px; margin-right: -8px; }
-.rb-rig:not(.focus) .rb-name { order: -2; }
+.rb-rig:not(.focus) :is(.rb-head, .rb-name) { order: -2; }
 .rb-rig:not(.focus):not(.rb-aux):is(.tx, :has(.rb-tag:not([hidden]))) { min-width: max-content; }
 .rb-rig.rb-aux { cursor: default; flex-grow: 1; }
 .rb-rig.rb-aux.tx { min-width: 13em; }

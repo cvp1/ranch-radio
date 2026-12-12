@@ -97,9 +97,11 @@ or larger.
 
 - **The rig bar** sits under the top bar on every view. Each HF radio shows
   its frequency, mode, band and S-meter (watts in red while it's on the
-  air); a click on another radio makes it the focus. On the focus radio
-  you can type a frequency, lock tuning, and start or stop **Listen** from
-  any tab.
+  air). A radio's name opens its page and changes nothing else; **Use**
+  beside another radio makes it the focus (the radio Operate, the bar's
+  frequency and spots act on), and the focus radio is marked **Focus**. A
+  focus chosen in another tab follows here. On the focus radio you can type
+  a frequency, lock tuning, and start or stop **Listen** from any tab.
   When the bar is full the other entries give way so STOP TX stays on the
   same row: a handheld's entry shortens to its name first, then the other
   HF radios give up their frequency. A radio that is on the air, latched by
@@ -107,7 +109,8 @@ or larger.
 - **STOP TX all HF** at the right of the bar sends every HF radio the same
   STOP TX its own page sends, then shows what each one confirmed. It reads
   TX STOPPED only when every radio reports the latch. Each radio page keeps
-  its own STOP TX, and Resume stays there.
+  its own STOP TX, named for that radio ("STOP TX · IC-7300"), and Resume
+  stays there.
 - **The bell** in the top bar is on every view. It counts what needs you
   (unread Winlink mail, a new Mesh message, a radio that went offline while
   you watched, a STOP TX still latched, the page losing its link to the

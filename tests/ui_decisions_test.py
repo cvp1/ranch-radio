@@ -22,8 +22,10 @@ ROOT = Path(__file__).resolve().parent.parent
 # Production files the unit tests load (edges for tests/affected.py).
 PRODUCTION = [
     "static/ui/roster-actions.js",
+    "static/ui/radio-context.js",
 ]
 TESTS = [
+    "tests/ui/radio-context.test.js",
     "tests/ui/roster-actions.test.js",
 ]
 

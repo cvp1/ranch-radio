@@ -153,6 +153,12 @@
     }
     const fix = !cwMode && Number.isFinite(d.freq) && d.freq > 0
       ? `<button type="button" class="chip chip-mini cw-tocw" title="Keep the frequency, switch the mode to CW">Switch to CW</button>` : "";
+    // Which radio this pane sends on, when it is not the focus radio
+    // (2026-12-12, UX build PR 4): the add-on keeps its own radio (its host
+    // block's radio_id), and the radio pane beside it in Operate is the focus.
+    const focus = (api?.rigs?.() || []).find((r) => r.focus);
+    const owner = focus && s.radio_id && focus.id !== s.radio_id
+      ? `<div class="cw-owner" role="note">Radio pane ${esc(focus.name)} · CW sends on ${esc(s.radio || s.radio_id)}</div>` : "";
     const semi = bk === 0 ? `<button type="button" class="chip chip-mini cw-semi" title="Set the radio's break-in to Semi">Set Semi</button>` : "";
     return `<div class="panel cw-headcard${onAir ? " onair" : ""}">
       <div class="cw-head-top">
@@ -164,6 +170,7 @@
         </div>
         <div class="cw-pills">${listen}${scope}</div>
       </div>
+      ${owner}
       <div class="cw-ready"><span class="label">CW setup</span>
         ${checks.map(([ok, txt, tip]) => `<span class="cw-check ${ok ? "ok" : "no"}" title="${esc(tip)}">${ok ? "✓" : "!"} ${txt}</span>`).join("")}
         ${fix}${semi}
@@ -713,6 +720,7 @@
     event,
     off() { snap = {}; render(); },
     data() { return snap; },
+    rigs() { renderHead(); },       // the focus radio moved: the owner line follows
     tab() {
       const n = (snap.channels || []).length, cq = (snap.channels || []).filter((c) => c.cq).length;
       return { dot: snap.error ? "off" : "ok", badge: cq ? "CQ" : n ? String(n) : "",

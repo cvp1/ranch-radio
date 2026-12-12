@@ -832,16 +832,30 @@ const station = (() => {
   // The focus radio (UX plan 5.1): localStorage["rr-focus"] holds its id; by
   // default the radio on the shared port, else the first present one. A focus
   // whose radio is gone falls back without forgetting it, so it comes back.
+  // static/ui/radio-context.js decides (2026-12-12, UX build PR 4): with no
+  // radio present there is no focus (it fell back to an offline one), so
+  // nothing acts on a radio that isn't there.
   const FOCUS_KEY = "rr-focus";
+  let focusMem = null;            // the choice when storage is off: kept for this tab
+  function focusPref() {
+    try { return localStorage.getItem(FOCUS_KEY) ?? focusMem; } catch { return focusMem; }
+  }
   function focusId() {
-    let want = null;
-    try { want = localStorage.getItem(FOCUS_KEY); } catch { /* storage off: the default */ }
-    const p = present();
+    const want = focusPref();
+    const ctx = globalThis.RRUI?.radioContext;
+    if (ctx) return ctx({ radios, preferredId: want, view: route() }).focusId;
+    const p = present();         // the decision script missing: the same rule, inline
     if (want && p.some((r) => r.id === want)) return want;
-    return (p.find((r) => r.shared) || p[0] || radios[0])?.id || null;
+    return (p.find((r) => r.shared) || p[0])?.id || null;
   }
   function setFocus(id) {
-    try { localStorage.setItem(FOCUS_KEY, id); } catch { /* storage off: this page only */ }
+    focusMem = id;
+    try { localStorage.setItem(FOCUS_KEY, id); } catch { /* storage off: this tab only (focusMem) */ }
+    focusChanged();
+  }
+  // Every focus change, here or from another tab (the storage event), takes
+  // this one path; it never writes storage and never sends a command.
+  function focusChanged() {
     barSig = "";
     entryFor = null;              // an open entry was for the old focus: the rebuild drops it
     prepareFocus();
@@ -1006,7 +1020,7 @@ const station = (() => {
   }
   window.addEventListener("storage", (e) => {
     if (e.key === null || e.key === "ic7300.locked") lockChanged();
-    if (e.key === null || e.key === FOCUS_KEY) { barSig = ""; entryFor = null; renderBar(); relayout(); }
+    if (e.key === null || e.key === FOCUS_KEY) focusChanged();      // the same refresh as a click here (2026-12-12)
   });
 
   // The bar's frequency entry. entryFor: the radio id it was opened for.
@@ -1139,8 +1153,15 @@ const station = (() => {
     d.dataset.id = r.id;
     const href = `#/${encodeURIComponent(r.id)}`;
     const name = `<i class="st-dot"></i><b>${esc(r.name)}</b>`;
-    d.innerHTML = (r.present ? `<a class="rb-name" href="${href}" title="Open the ${esc(r.name)}'s page">${name}</a>`
+    // Opening a radio and making it the focus are separate (2026-12-12, UX
+    // build PR 4): the name opens its page and changes nothing; "Use for
+    // Operate" makes it the focus; the focus radio says so in words.
+    // The name and its Use button are one piece, so a full bar never clips one from the other.
+    d.innerHTML = `<span class="rb-head">` + (r.present ? `<a class="rb-name" href="${href}" title="Open the ${esc(r.name)}'s page">${name}</a>`
         : `<span class="rb-name">${name}</span>`) +
+      (focus && r.present ? `<span class="rb-focus" title="Operate, the bar's frequency and spots act on the ${esc(r.name)}">Focus</span>` : "") +
+      (!focus && r.present ? `<button type="button" class="rb-use" aria-label="Use the ${esc(r.name)} for Operate" title="Make the ${esc(r.name)} the focus radio: Operate, the bar and spots act on it">Use</button>` : "") +
+      `</span>` +
       (focus && r.present ? `<button type="button" class="rb-listen" aria-pressed="false" hidden>` +
         `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z"/>` +
         `<path class="rb-waves" d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.5a6 6 0 0 1 0 9"/></svg></button>` : "") +
@@ -1161,20 +1182,8 @@ const station = (() => {
     const ls = d.querySelector(".rb-listen");
     if (ls) ls.onclick = () => toggleListen(r);
     if (focus && r.present) bindEntry(d, r);
-    if (!focus) {
-      // A compact radio: a click (not on its name, which opens its tab) focuses it.
-      d.tabIndex = 0;
-      d.setAttribute("role", "button");
-      d.title = `Show the ${r.name} in full here`;
-      const pick = (e) => {
-        if (e.target.closest("a, button")) return;
-        if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
-        e.preventDefault();
-        setFocus(r.id);
-      };
-      d.addEventListener("click", pick);
-      d.addEventListener("keydown", pick);
-    }
+    const use = d.querySelector(".rb-use");
+    if (use) use.onclick = () => setFocus(r.id);
     return d;
   }
 
