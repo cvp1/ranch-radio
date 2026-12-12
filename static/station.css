@@ -679,9 +679,11 @@ body.wall .topbar { display: none; }
 .wall-exit[hidden] { display: none; }
 
 /* A phone (UX plan PR 5b, 2026-11-19): at 700 px and under the top nav gives
-   way to a bottom tab bar (Home, Radio, Messages, Mesh, More), so the header
-   is one row and the rig bar the second. The bar clears the iPhone home
-   indicator (safe-area inset); More is a sheet above it with every tab. */
+   way to a bottom tab bar, so the header is one row and the rig bar the
+   second. The bar clears the iPhone home indicator (safe-area inset); More
+   is a sheet above it. What is on the bar: static/ui/bottom-nav.js (PR 6a,
+   2026-12-12), at most four destinations and More, none of them an empty
+   slot; a configured service that is offline is marked (.down). */
 .st-bottom, .st-more { display: none; }
 @media (max-width: 700px) {
   .st-nav { display: none; }
@@ -690,8 +692,11 @@ body.wall .topbar { display: none; }
     background: var(--bg, #0b0e14); border-top: 1px solid var(--line-hi, rgba(255,255,255,.2)); }
   .st-btab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px;
     border-radius: 9px; color: var(--muted); text-decoration: none; font: 600 12.5px var(--sans); }
-  .st-btab.on { color: var(--accent); background: rgba(var(--accent-rgb), .1); }
-  .st-btab.off { opacity: .4; }
+  button.st-btab { border: 0; background: none; cursor: pointer; }
+  .st-btab.on, .st-btab.open { color: var(--accent); background: rgba(var(--accent-rgb), .1); }
+  .st-btab.down { color: var(--dim); }
+  .st-btab.down::after { content: "off"; font: 600 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+  .st-btab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .st-more:not([hidden]) { position: fixed; right: 8px; left: 8px; z-index: 56; display: flex; flex-direction: column; gap: 2px;
     bottom: calc(60px + env(safe-area-inset-bottom, 0px)); max-height: 60vh; overflow-y: auto; padding: 6px;
     background: var(--bg, #0b0e14); border: 1px solid var(--line-hi, rgba(255,255,255,.2)); border-radius: 12px;
@@ -699,5 +704,9 @@ body.wall .topbar { display: none; }
   .st-more a { padding: 10px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; font: 600 14px var(--sans); }
   .st-more a.on { color: var(--accent); background: rgba(var(--accent-rgb), .12); }
   .st-more a.off { opacity: .55; }
+  .st-more-none { margin: 0; padding: 10px 12px; color: var(--dim); font: 500 13px var(--sans); }
   .st-main { padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
+  /* The read-only chip (auth.js, pinned bottom right by its own style) sat
+     on More (2026-12-12 UX review): lifted above the bar. */
+  #rr-auth { bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important; }
 }
