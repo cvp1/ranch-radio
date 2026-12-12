@@ -181,7 +181,7 @@ between the radio and the others. The pane you pick is remembered for each
 mode; the radio's page stays loaded, so Listen keeps playing and a held PTT is
 released when its pane goes out of sight.
 
-![Operate on a 1366 x 700 laptop screen, in CW: the rig bar on one row, the focus radio's page on the left and the CW panel at full height beside it, with CW and QSO tabs in the panel's head](docs/images/operate-laptop.png)
+![Operate on a 1366 x 700 laptop screen, in CW: the rig bar on one row, Radio, CW and QSO buttons over the panes, the focus radio's page on the left and the CW panel at full height beside it](docs/images/operate-laptop.png)
 
 </details>
 
