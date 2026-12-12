@@ -3,7 +3,8 @@ Chromium at 390x844 against a simulated radio with the fake Mesh node, and
 the station in front of it:
 
   station page, 700 px and under
-  - a bottom tab bar: Home, Radio, Messages, Mesh, More, inside the screen,
+  - a bottom tab bar: Shack, Radio, Mesh, More (no Messages: this station
+    has no Winlink or packet, PR 6a), inside the screen,
     clear of the iPhone home indicator (safe-area inset)
   - the header is one row; the rig bar is the second row, its STOP TX on screen
   - Radio opens the focus radio; More opens the rest
@@ -148,7 +149,9 @@ try:
     b.wait("document.querySelector('#conn b')?.textContent === 'Connected' && matchMedia('(width: 390px)').matches", 20)
     bar = b.wait("(() => { const n = document.querySelector('#st-bottom'); if (!n || getComputedStyle(n).display === 'none') return null; "
                  "return [...n.querySelectorAll('.st-btab')].map((a) => a.firstChild.textContent.trim()); })()", 10)
-    check("a bottom tab bar: Shack, Radio, Messages, Mesh, More", bar, ["Shack", "Radio", "Messages", "Mesh", "More"])
+    # No Winlink or packet here, so no Messages button (2026-12-12, UX build
+    # PR 6a: it was an empty, dimmed slot).
+    check("a bottom tab bar: Shack, Radio, Mesh, More", bar, ["Shack", "Radio", "Mesh", "More"])
     r = b.js(f"{ONSCREEN}('#st-bottom')") or {}
     check("  pinned to the bottom, inside the screen", (r.get("inside"), r.get("bottom")), (True, 844))
     check("  it leaves room for the home indicator (safe-area padding)",
@@ -170,10 +173,12 @@ try:
           bool(b.wait("!!document.querySelector('#st-bottom a[href=\"#/ic7300\"]')", 20)), True)
     b.js("document.querySelector('#st-bottom a[href=\"#/ic7300\"]').click()")
     check("Radio opens the focus radio", bool(b.wait("location.hash === '#/ic7300'", 10)), True)
-    b.js("[...document.querySelectorAll('#st-bottom a')].find((a) => a.textContent.trim() === 'More').click()")
+    b.js("document.querySelector('#st-bottom .st-btab-more').click()")
     more = b.wait("(() => { const m = document.querySelector('#st-more'); return m && !m.hidden && "
-                  "[...m.querySelectorAll('a')].map((a) => a.textContent.trim()); })()", 5)
-    check("More opens the rest of the station's tabs", bool(more) and "Shack" in more, True)
+                  "JSON.stringify([...m.querySelectorAll('a')].map((a) => a.textContent.trim())); })()", 5)
+    more = json.loads(more) if more else None
+    check("More opens the rest: Shack and the focus radio are on the bar, not in it",
+          more is not None and "Shack" not in more and "IC-7300" not in more, True)
     shot("station")
 finally:
     for p in (station, radio):

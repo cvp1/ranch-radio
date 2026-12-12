@@ -24,8 +24,10 @@ PRODUCTION = [
     "static/ui/roster-actions.js",
     "static/ui/radio-context.js",
     "static/ui/operate-layout.js",
+    "static/ui/bottom-nav.js",
 ]
 TESTS = [
+    "tests/ui/bottom-nav.test.js",
     "tests/ui/operate-layout.test.js",
     "tests/ui/radio-context.test.js",
     "tests/ui/roster-actions.test.js",

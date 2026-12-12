@@ -224,7 +224,9 @@ marks and links to the Propagation tab, which has every band in full.
 <summary><b>On a phone, and the wall view</b></summary>
 
 **On a phone** (700 px wide or less) the tabs move to a bar at the bottom,
-clear of the iPhone home indicator, and the rig bar stays at the top.
+clear of the iPhone home indicator, and the rig bar stays at the top. The
+bar has what this station has, of Shack, Radio, Operate, Messages and Mesh,
+at most four of them, then **More** with the rest and their unread count.
 **On a spare screen,** `#/wall` (or `?wall` in the address) shows a
 read-only wall view: a large map, a big UTC clock, the band strip, the
 focus radio's waterfall and recent events. Only STOP TX and Exit wall take

@@ -18,6 +18,7 @@ their list and snapshots, and keeps what they send). Checks:
      with Radio in it; the radio's frame is the same document throughout (a
      marker on its window), the QSO draft is the same text, the bar's Listen
      still runs, and nothing was sent to the radio (no set, no key)
+  4. (PR 6a) at 390 the phone's bar has Operate as a destination, marked on
   3. at 390 the switcher's Radio, by keyboard (Enter), shows the radio pane
      alone; Space on QSO brings the log entry back; the choice of an add-on
      is kept per mode (operate.tab.phone), Radio for this visit only
@@ -225,6 +226,11 @@ try:
           (b.js("location.hash"), b.js("!!document.querySelector('#st-nav [href^=\"#/operate\"]')")), ("#/operate/phone", True))
     resize(390, 800)
     check("  390 x 800: one, the log entry", state("one", ["qso"]), ["one", ["qso"], ["Radio", "QSO*", "Map"]])
+    # The phone's bar (2026-12-12, UX build PR 6a): Operate is a destination
+    # on it, marked as the one open; it was only in More.
+    check("  the phone's bar has Operate, on",
+          b.js("[...document.querySelectorAll('#st-bottom > *')].map((e) => e.firstChild.textContent.trim() + (e.classList.contains('on') ? '*' : ''))"),
+          ["Shack", "Radio", "Operate*", "More"])
 
     # 3. At 390: Radio, then back, by keyboard.
     b.js("document.querySelector('#op-switch [data-sw=\"radio\"]').focus()")

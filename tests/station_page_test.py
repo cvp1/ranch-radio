@@ -389,6 +389,43 @@ try:
     check("  the tabs are a bar at the bottom, the top nav hidden",
           (b.js("getComputedStyle(document.querySelector('#st-nav')).display"),
            (b.js(f"{RECT}('#st-bottom')") or [0])[0] >= max(r[1] for r in head)), ("none", True))
+    # The bar's destinations (2026-12-12, UX build PR 6a, static/ui/bottom-nav.js):
+    # the ones this station has, each a link (no empty slot), and More a
+    # disclosure with everything no button opens.
+    BAR = "[...document.querySelectorAll('#st-bottom > *')].map((e) => [e.tagName, e.firstChild?.textContent.trim(), e.getAttribute('href')])"
+    b.wait("document.querySelectorAll('#st-bottom > *').length === 5", 10)
+    check("  the bar: Shack, Radio, Messages, Mesh as links, then More, a button",
+          b.js(BAR), [["A", "Shack", "#/home"], ["A", "Radio", "#/g90"], ["A", "Messages", "#/winlink"], ["A", "Mesh", "#/mesh"],
+                      ["BUTTON", "More", None]])
+    check("  no empty slot", b.js("document.querySelectorAll('#st-bottom span.off, #st-bottom .st-btab:not([href]):not(button)').length"), 0)
+    MORE = "document.querySelector('#st-bottom .st-btab-more')"
+    check("  More: closed, aria-expanded false, controls the sheet",
+          b.js(f"[{MORE}.getAttribute('aria-expanded'), {MORE}.getAttribute('aria-controls'), document.querySelector('#st-more').hidden]"),
+          ["false", "st-more", True])
+    b.js(f"{MORE}.focus(); {MORE}.click()")
+    check("  opened: aria-expanded true, the sheet shown",
+          b.js(f"[{MORE}.getAttribute('aria-expanded'), document.querySelector('#st-more').hidden]"), ["true", False])
+    items = b.js("[...document.querySelectorAll('#st-more a')].map((a) => a.getAttribute('href'))")
+    check("  it holds what no button opens: the other radio and Packet, not Shack, the focus radio, Winlink or Mesh",
+          ("#/qmx" in items, "#/packet" in items, any(h in items for h in ("#/home", "#/g90", "#/winlink", "#/mesh"))), (True, True, False))
+    b.call("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape", windowsVirtualKeyCode=27)
+    b.call("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape", windowsVirtualKeyCode=27)
+    check("  Escape closes it and the focus is back on More",
+          b.js(f"[document.querySelector('#st-more').hidden, {MORE}.getAttribute('aria-expanded'), document.activeElement === {MORE}]"),
+          [True, "false", True])
+    for _ in range(2):                                   # open and close again: the state stays in step
+        b.js(f"{MORE}.click()")
+    check("  open and closed again by More itself: still in step",
+          b.js(f"[document.querySelector('#st-more').hidden, {MORE}.getAttribute('aria-expanded')]"), [True, "false"])
+    # The read-only chip (auth.js makes it with this exact inline style) sat
+    # on More: lifted above the bar at this width.
+    b.js("(() => { const c = document.createElement('button'); c.id = 'rr-auth'; c.className = 'chip'; c.textContent = 'Read-only'; "
+         "c.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:9999'; document.body.append(c); })()")
+    clear = b.js(f"(() => {{ const a = document.querySelector('#rr-auth').getBoundingClientRect(), m = {MORE}.getBoundingClientRect(), "
+                 "bar = document.querySelector('#st-bottom').getBoundingClientRect(); "
+                 "return [a.bottom <= bar.top, a.bottom > 0, !(a.right > m.left && a.left < m.right && a.bottom > m.top && a.top < m.bottom)]; })()")
+    check("  the read-only chip sits above the bar, clear of More", clear, [True, True, True])
+    b.js("document.querySelector('#rr-auth').remove()")
     check("  the pill is its dot, its words in the title",
           [b.js("document.querySelector('#conn').offsetWidth <= 30"), b.js("document.querySelector('#conn').title")],
           [True, "Connected"])

@@ -102,57 +102,97 @@ const station = (() => {
   }
 
   // A phone's bottom tab bar (UX plan PR 5b, 2026-11-19), shown at 700 px and
-  // under instead of the top nav (station.css): Home, Radio (the focus
-  // radio), Messages, Mesh, More. More opens every tab the top nav has, so
-  // nothing is out of reach. The same items as the top nav; nothing new sends.
+  // under instead of the top nav (station.css). What it holds is
+  // static/ui/bottom-nav.js (2026-12-12, UX build PR 6a): the destinations
+  // this station has, Shack, Radio (the focus radio), Operate, Messages, Mesh,
+  // at most four and More; no empty slot for one it lacks; one that is
+  // configured but offline keeps its button, marked so. More is a disclosure
+  // (aria-expanded) with everything no button opens and their unread, counted
+  // once. Escape closes it and gives the focus back to More. Drawn only when
+  // its shape changes: a badge is updated in place, so a count arriving never
+  // replaces the button under a thumb. The same items as the top nav; nothing
+  // new sends.
+  function setMore(open, refocus) {
+    const more = $("#st-more"), btn = $("#st-bottom .st-btab-more");
+    if (!more) return;
+    more.hidden = !open;
+    if (btn) {
+      btn.setAttribute("aria-expanded", String(open));
+      btn.classList.toggle("open", open);
+      if (!open && refocus) btn.focus({ preventScroll: true });
+    }
+  }
+  function badgeOn(el, n) {
+    let b = el.querySelector(":scope > .st-badge");
+    if (!n) { b?.remove(); return; }
+    if (!b) { b = document.createElement("b"); b.className = "st-badge"; el.append(b); }
+    if (b.textContent !== String(n)) b.textContent = String(n);
+  }
   function renderBottom(view, all) {
     const bar = $("#st-bottom"), more = $("#st-more");
     if (!bar || !more) return;
-    if (renderBottom.view !== view) { more.hidden = true; renderBottom.view = view; }   // a new route closes More
-    // Drawn only when something on it changed (as the top bar, nav.js): a
-    // redraw replaces the button under a thumb. The focus is in the key: the
-    // Radio button points at the focus radio.
-    const key = JSON.stringify([view, all, focusId(), present().map((r) => r.id)]);
-    if (renderBottom.key === key) return;
-    renderBottom.key = key;
-    const byGroup = (g) => all.filter((it) => it.group === g);
-    const msgs = byGroup("messaging"), mesh = byGroup("mesh");
-    const pick = (list) => list.find((it) => it.id === view) || list.find((it) => !it.off) || list[0];
+    if (renderBottom.view !== view) { setMore(false, false); renderBottom.view = view; }   // a new route closes More
     const radio = present().length ? (present().find((r) => r.id === focusId()) || present()[0]) : null;
-    const tabs = [
-      { label: "Shack", href: "#/home", on: view === "home" },
-      { label: "Radio", href: radio ? `#/${radio.id}` : "", focus: true, on: !!radios.find((r) => r.id === view) },
-      { label: "Messages", href: pick(msgs) ? `#/${pick(msgs).id}` : "", on: msgs.some((it) => it.id === view),
-        badge: msgs.reduce((n, m) => n + (parseInt(m.badge, 10) || 0), 0) },
-      { label: "Mesh", href: pick(mesh) ? `#/${pick(mesh).id}` : "", on: mesh.some((it) => it.id === view),
-        badge: mesh.reduce((n, m) => n + (parseInt(m.badge, 10) || 0), 0) },
-    ];
-    bar.innerHTML = "";
-    for (const t of tabs) {
-      const a = document.createElement(t.href ? "a" : "span");
-      a.className = "st-btab" + (t.on ? " on" : "") + (t.href ? "" : " off");
-      if (t.href) a.href = t.href;
-      a.textContent = t.label;
-      if (t.badge) { const b = document.createElement("b"); b.className = "st-badge"; b.textContent = t.badge; a.append(b); }
-      // The focus can change without a nav redraw: Radio reads it on the click.
-      if (t.focus) a.onclick = (e) => { const id = focusId(); if (id) { e.preventDefault(); location.hash = `#/${id}`; } };
-      bar.append(a);
+    const M = globalThis.RRUI?.bottomNav
+      ? RRUI.bottomNav({ view, items: all, radioId: radio?.id || null })
+      : { tabs: [{ key: "home", label: "Shack", href: "#/home", on: view === "home", off: false, badge: 0 }],
+          more: { items: all.filter((it) => it.id !== "home"), badge: 0, on: view !== "home" } };
+    // The shape (no badges): a change here redraws; a count alone does not.
+    const key = JSON.stringify([M.tabs.map(({ badge, ...t }) => t), M.more.on,
+      M.more.items.map((it) => [it.id, it.label, !!it.off, view === it.id])]);
+    if (renderBottom.key !== key) {
+      renderBottom.key = key;
+      const open = !more.hidden, had = bar.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+      bar.replaceChildren();
+      for (const t of M.tabs) {
+        const a = document.createElement("a");
+        a.className = "st-btab" + (t.on ? " on" : "") + (t.off ? " down" : "");
+        a.href = t.href;
+        a.dataset.key = t.key;
+        a.textContent = t.label;
+        if (t.on) a.setAttribute("aria-current", "page");
+        if (t.off) { a.title = `${t.label}: offline`; a.setAttribute("aria-label", `${t.label} (offline)`); }
+        // The focus can change without a nav redraw: Radio reads it on the click.
+        if (t.key === "radio") a.onclick = (e) => { const id = focusId(); if (id) { e.preventDefault(); location.hash = `#/${id}`; } };
+        bar.append(a);
+      }
+      const m = document.createElement("button");
+      m.type = "button";
+      m.className = "st-btab st-btab-more" + (M.more.on ? " on" : "");
+      m.dataset.key = "more";
+      m.textContent = "More";
+      m.setAttribute("aria-controls", "st-more");
+      m.setAttribute("aria-expanded", String(open));
+      m.onclick = () => setMore(more.hidden, false);
+      bar.append(m);
+      more.replaceChildren();
+      for (const it of M.more.items) {
+        const a = document.createElement("a");
+        a.className = "st-mi" + (view === it.id ? " on" : "") + (it.off ? " off" : "");
+        a.href = `#/${it.id}`;
+        a.textContent = it.label;
+        a.dataset.id = it.id;
+        if (view === it.id) a.setAttribute("aria-current", "page");
+        a.onclick = () => setMore(false, false);
+        more.append(a);
+      }
+      if (!M.more.items.length) {
+        const p = document.createElement("p");
+        p.className = "st-more-none";
+        p.textContent = "Everything is on the bar.";
+        more.append(p);
+      }
+      if (had) bar.querySelector(`[data-key="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
     }
-    const m = document.createElement("a");
-    m.className = "st-btab st-btab-more" + (more.hidden ? "" : " on");
-    m.href = "#";
-    m.textContent = "More";
-    m.setAttribute("aria-haspopup", "menu");
-    m.onclick = (e) => { e.preventDefault(); more.hidden = !more.hidden; m.classList.toggle("on", !more.hidden); };
-    bar.append(m);
-    more.innerHTML = "";
-    for (const it of all) {
-      const a = document.createElement("a");
-      a.className = "st-mi" + (view === it.id ? " on" : "") + (it.off ? " off" : "");
-      a.href = `#/${it.id}`;
-      a.textContent = it.label;
-      a.onclick = () => { more.hidden = true; };
-      more.append(a);
+    for (const t of M.tabs) { const a = bar.querySelector(`[data-key="${CSS.escape(t.key)}"]`); if (a) badgeOn(a, t.badge); }
+    const mb = bar.querySelector(".st-btab-more");
+    if (mb) {
+      badgeOn(mb, M.more.badge);
+      mb.setAttribute("aria-label", M.more.badge ? `More, ${M.more.badge} unread` : "More");
+    }
+    for (const it of M.more.items) {
+      const a = more.querySelector(`[data-id="${CSS.escape(it.id)}"]`);
+      if (a) badgeOn(a, parseInt(it.badge, 10) || 0);
     }
   }
 
@@ -2306,6 +2346,8 @@ const station = (() => {
       if (attn.open && !e.target.closest?.("#st-bell, #st-bell-pop")) bellOpen(false);
     });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && attn.open) bellOpen(false); });
+    // More (the phone's bar, PR 6a): Escape closes it and gives the focus back to More.
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#st-more").hidden) setMore(false, true); });
     window.addEventListener("resize", () => { if (attn.open) bellOpen(false); });
     clock();
     setInterval(clock, 1000);
