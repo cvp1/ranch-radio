@@ -84,8 +84,8 @@ const station = (() => {
     // and, when there is one, the Modules tab name them. The Shack was named
     // Mission Control until 2026-11-23; the route stays #/home.
     const first = [{ id: "home", label: "Shack", title: "Shack: what is on the air, what needs you, every radio and service (key 0)" }];
-    // Operate (PR 2b): only where it can be shown (a radio, a mode's add-ons
-    // on, a window 1100 px or wider). With one mode it is a plain tab, named
+    // Operate (PR 2b): only where it can be shown (a radio and a mode's
+    // add-ons on; any width since 2026-12-12, PR 5). With one mode it is a plain tab, named
     // for the mode unless it is the first one (FT8: the tab as it always was).
     if (modes.length === 1) {
       first.push({ id: "operate", label: modes[0].any ? LAYOUTS.operate.label : `${LAYOUTS.operate.label} · ${modes[0].label}`,
@@ -162,7 +162,7 @@ const station = (() => {
     let r = route();
     const radio = radios.find((x) => x.id === r);
     if (radio && !radio.present) { location.hash = "#/home"; return; }
-    // A layout that can't be shown now (too narrow, no radio, its add-ons
+    // A layout that can't be shown now (no radio, its add-ons
     // off) sends the route home, as a radio that is gone does.
     // The wall (PR 5a) is a layout with no radio pane: always showable.
     // A mode that can't be shown (its add-on went off) falls back to Operate
@@ -187,6 +187,7 @@ const station = (() => {
       frame(plan.radio);
       for (const [id, f] of Object.entries(frames)) f.hidden = id !== plan.radio.id;
       operateStrip();
+      if (plan.mode) applyOpLayout(plan);
       document.title = `${LAYOUTS.operate.label} · ${plan.label} · ${cfg.name || "Station"}`;
     } else if (radio) {
       $("#view-radio").hidden = false;
@@ -259,14 +260,15 @@ const station = (() => {
   // A member that is missing (an add-on off or broken) gives its track to
   // the others; the layout is resolved again on a resize, an add-on going on
   // or off, a radio lost and a focus change. Without a radio and one of its
-  // add-ons, or under minWidth, there is no layout and its route goes home.
+  // add-ons there is no layout and its route goes home; a narrow window has
+  // one (applyOpLayout, PR 5).
   //
   // One visible view is still assumed in two places whose views are not
   // members here: Mesh's unread count (show() clears it on route() ===
   // "mesh"; the mesh event counts while route() !== "mesh") and Modules'
   // visible() / shown(). Make both layout-aware before either view joins one.
   const LAYOUTS = {
-    operate: { label: "Operate", minWidth: 1100 },
+    operate: { label: "Operate" },
   };
   // Operate's modes (2026-11-29): every operating mode is the same three
   // things, a radio, that mode's own panel and what tells you who is there,
@@ -295,9 +297,11 @@ const station = (() => {
     && !!document.getElementById(`view-addon-${n}`);
 
   // The modes that can be shown now, each with the panes it would have: none
-  // under minWidth or without a present focus radio.
+  // without a present focus radio. Not the window's width (2026-12-12, UX
+  // build PR 5: under 1100 px Operate went home): every size has a layout
+  // (opLayout), so width alone never changes where you are.
   function opModes() {
-    if (window.innerWidth < LAYOUTS.operate.minWidth || !present().some((x) => x.id === focusId())) return [];
+    if (!present().some((x) => x.id === focusId())) return [];
     return MODES.map((M) => ({ ...M, panes: M.addons.filter(addonUp) }))
       .filter((M) => (M.any ? M.panes.length > 0 : M.panes[0] === M.addons[0]));
   }
@@ -362,7 +366,9 @@ const station = (() => {
   function applyLayout(plan) {
     const main = $(".st-main"), was = laid;
     for (const v of main.querySelectorAll(":scope > .st-view[data-pane]")) { delete v.dataset.pane; delete v.dataset.slot; }
-    delete main.dataset.tab;
+    delete main.dataset.opLayout;   // applyOpLayout sets it again for a mode (PR 5)
+    $("#op-switch").hidden = true;
+    opPlan = null;
     for (const c of [...main.classList]) if (c === "lay" || c === "has-strip" || /^(lay|no|op|panes)-/.test(c)) main.classList.remove(c);
     laid = plan ? { name: plan.name, sig: plan.sig, radio: plan.radio?.id || null, addons: plan.addons } : null;
     for (const n of was?.addons || []) if (!laid?.addons.includes(n)) addons.layout(n, { pane: false });
@@ -376,54 +382,89 @@ const station = (() => {
       if (plan.mode) { v.dataset.slot = String(i + 1); fullPageLink(v, n); }
       addons.layout(n, { pane: true, ...(plan.opts || {}) });
     });
-    if (plan.mode) paneTabs(plan);
   }
 
-  // One pane at a time on a short screen (2026-11-30). Under 1500 px wide a
-  // mode's two panes sat one over the other beside the radio, whatever the
-  // height: on a 1366 x 700 laptop that was 232 px each, three Roster rows.
-  // Under 900 px high station.css now shows one of them at full height, and
-  // each pane's head carries these tabs to pick which (its own name, then the
-  // other's). The choice is kept per mode in this browser ("operate.tab.<mode>",
-  // the add-on's name); the mode's own panel is first. Taller or wider windows
-  // show both panes as before, and the tabs stay hidden (station.css decides:
-  // nothing here reads the window's size). Layout only: a tab sends nothing.
-  const opTab = {};               // mode -> the pane picked on this visit (kept even with storage off)
-  function paneTabs(plan) {
-    const main = $(".st-main"), names = plan.addons;
-    const label = (n) => addons.list().find((d) => d.name === n)?.label || n;
-    const kept = opTab[plan.mode] || store.get(`operate.tab.${plan.mode}`, "");
-    const on = names.includes(kept) ? kept : names[0];
-    if (names.length < 2) delete main.dataset.tab; else main.dataset.tab = String(names.indexOf(on) + 1);
-    for (const n of names) {
-      const head = document.querySelector(`#view-addon-${CSS.escape(n)} .addon-head`);
-      if (!head) continue;
-      head.querySelector(".op-tabs")?.remove();
-      if (names.length < 2) continue;
-      const tabs = document.createElement("span");
-      tabs.className = "op-tabs";
-      tabs.setAttribute("role", "tablist");
-      tabs.setAttribute("aria-label", `${plan.label}: which pane is beside the radio`);
-      for (const m of names) {
+  // ---------- Operate at every width (2026-12-12, UX build PR 5)
+  //
+  // static/ui/operate-layout.js decides, from the window and the mode's
+  // panes, one data-op-layout on .st-main that station.css keys off: wide
+  // (1500 px+), stack (1100-1499 and 900 px tall), two (the radio and one
+  // pane) or one (a single pane). It replaces the media queries that did this
+  // and the per-pane tabs in each add-on's head: one switcher, the station's,
+  // above the panes, always with Radio. Applied on every queued resize, even
+  // when the layout's signature is the same. A hidden pane is hidden (out of
+  // the tab order and the accessibility tree), never moved: the radio's frame
+  // stays the same document. Before the radio pane hides, focus inside its
+  // frame moves to the switcher, which blurs the frame (its blur releases
+  // PTT). The choice is kept per mode: the add-on in "operate.tab.<mode>" as
+  // before, Radio for this visit. Layout only: nothing here sends anything.
+  let opPlan = null;              // the Operate plan on screen
+  const opSel = {}, opLast = {};  // mode -> the pane picked (may be "radio") / the add-on picked, this visit
+  function opLayout(plan) {
+    const main = $(".st-main"), panes = ["radio", ...plan.addons];
+    const kept = store.get(`operate.tab.${plan.mode}`, "") || null;
+    const args = { width: innerWidth, height: innerHeight, usableWidth: main.clientWidth - 34, panes,
+                   selected: opSel[plan.mode] || kept, lastAddon: opLast[plan.mode] || kept };
+    const fn = globalThis.RRUI?.operateLayout;
+    return fn ? fn(args) : { kind: "wide", visible: panes, selected: plan.addons[0] || "radio" };
+  }
+  function applyOpLayout(plan) {
+    const main = $(".st-main");
+    opPlan = plan;
+    const L = opLayout(plan), was = main.dataset.opLayout;
+    const sw = $("#op-switch"), strip = $("#op-bands"), viewOp = $("#view-operate");
+    renderSwitch(plan, L, L.kind === "two" || L.kind === "one");
+    viewOp.hidden = strip.hidden && sw.hidden;    // shown before anything in it takes the focus
+    main.classList.toggle("has-strip", !viewOp.hidden);
+    const radioV = $("#view-radio");
+    const hideRadio = !L.visible.includes("radio");
+    if (hideRadio && !radioV.hidden && radioV.contains(document.activeElement)) {
+      sw.querySelector('[data-sw="radio"]')?.focus({ preventScroll: true });
+    }
+    main.dataset.opLayout = L.kind;
+    radioV.hidden = hideRadio;
+    for (const n of plan.addons) {
+      const v = document.getElementById(`view-addon-${n}`);
+      if (!v) continue;
+      const vis = L.visible.includes(n), before = !v.hidden;
+      v.hidden = !vis;
+      if (vis && (!before || was !== L.kind)) addons.layout(n, { pane: true, ...(plan.opts || {}) });   // sized again
+    }
+    hostFrames();
+  }
+  function renderSwitch(plan, L, on) {
+    const sw = $("#op-switch");
+    sw.hidden = !on;
+    if (!on) return;
+    const label = (n) => (n === "radio" ? "Radio" : addons.list().find((d) => d.name === n)?.label || n);
+    const ids = ["radio", ...plan.addons], sig = `${plan.mode}|${ids.join(",")}|${plan.radio?.id}`;
+    if (sw.dataset.sig !== sig) {
+      sw.dataset.sig = sig;
+      sw.replaceChildren(...ids.map((id) => {
         const b = document.createElement("button");
         b.type = "button";
-        b.className = "op-tab";
-        b.setAttribute("role", "tab");
-        b.setAttribute("aria-selected", String(m === on));
-        b.dataset.tab = m;
-        b.textContent = label(m);
-        b.title = m === on ? `${label(m)} is beside the radio` : `Show ${label(m)} beside the radio instead`;
+        b.className = "op-sw";
+        b.dataset.sw = id;          // not data-pane: that marks a layout's member views
+        b.textContent = label(id);
+        if (id === "radio") b.setAttribute("aria-label", `Radio: the ${plan.radio?.name || "focus radio"}`);
         b.onclick = () => {
-          opTab[plan.mode] = m;
-          try { store.set(`operate.tab.${plan.mode}`, m); } catch { /* storage off: this visit only */ }
-          paneTabs(plan);
-          // The pane was not drawn while the other one showed: its add-on sizes itself again.
-          addons.layout(m, { pane: true, ...(plan.opts || {}) });
-          document.querySelector(`#view-addon-${CSS.escape(m)} .op-tab[aria-selected="true"]`)?.focus();
+          const p = opPlan;
+          if (!p) return;
+          opSel[p.mode] = id;
+          if (id !== "radio") {
+            opLast[p.mode] = id;
+            try { store.set(`operate.tab.${p.mode}`, id); } catch { /* storage off: this visit only */ }
+          }
+          applyOpLayout(p);
+          sw.querySelector(`[data-sw="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
         };
-        tabs.append(b);
-      }
-      head.prepend(tabs);
+        return b;
+      }));
+    }
+    for (const b of sw.querySelectorAll(".op-sw")) {
+      const vis = L.visible.includes(b.dataset.sw);
+      b.setAttribute("aria-pressed", String(vis));
+      b.title = vis ? `${label(b.dataset.sw)} is shown` : `Show ${label(b.dataset.sw)}`;
     }
   }
 
@@ -456,6 +497,7 @@ const station = (() => {
     if (!opRoute(r) && r !== "wall") return;
     const plan = r === "wall" ? wallPlan() : layoutPlan(r);
     if (!plan || plan.sig !== laid?.sig) show();
+    else if (plan.mode) applyOpLayout(plan);     // the same panes, maybe a new arrangement (a resize)
   }
 
   // Operate's band strip (PR 3a's): the focus radio's bands, beside FT8
@@ -473,8 +515,8 @@ const station = (() => {
         radio: radios.find((x) => x.id === r)?.name || "", autoTune: !!live[r]?.cfg?.auto_tune,
         tune: (band) => tuneFocus({ band }) });
     } else el.hidden = true;
-    $("#view-operate").hidden = el.hidden;
-    $(".st-main").classList.toggle("has-strip", !el.hidden);
+    $("#view-operate").hidden = el.hidden && $("#op-switch").hidden;
+    $(".st-main").classList.toggle("has-strip", !$("#view-operate").hidden);
   }
 
   // ---------- Listen in the rig bar (UX plan PR 1c, 2026-11-19)
@@ -521,7 +563,8 @@ const station = (() => {
         a.onchange = onFrame[id];
         listening[id] = a.listening();
       }
-      a.setHost({ shown: paneId ? id === paneId : shownView && view === id, pane: id === paneId });
+      // shown: the radio pane actually on screen (PR 5: a one-pane Operate may hide it).
+      a.setHost({ shown: paneId ? id === paneId && shownView : shownView && view === id, pane: id === paneId });
     }
     pushSpots();
   }
@@ -2236,7 +2279,7 @@ const station = (() => {
       resizeQueued = true;
       requestAnimationFrame(() => {
         resizeQueued = false;
-        renderNav();                // Operate's modes come and go at 1100 px (drawn only if it changed)
+        renderNav();                // drawn only if it changed
         relayout();
       });
     });

@@ -22,7 +22,9 @@ https URL (the map's tiles) is blocked. Nothing transmits. Checks:
      the bar swaps the frames (and the pane mode with them)
   5. with the Map switched off, two panes share the width; on again, three
   6. resized live from 1600 to 1200, the radio on the left and the Roster
-     over the Map; at 900 the tab is gone and the route lands on #/home
+     over the Map; at 900 Operate stays (2026-12-12, UX build PR 5): the
+     radio and the Roster, the Map behind the switcher; at 390 the Roster
+     alone; the frame is the same one throughout
   7. after leaving, the Roster view's box is .st-main's and the Map is its
      full-width height again, its station list as it was (map.list unwritten)
   S. the frame's STOP TX is clickable in the pane: a real click there latches
@@ -391,14 +393,23 @@ try:
           (True, [True] * 3))
     shot("1200")
     resize(900)
-    check("  at 900: the route lands on #/home and the tab is gone",
-          (b.wait("location.hash === '#/home' && location.hash", 5),
-           b.wait("!document.querySelector('#st-nav a[href=\"#/operate\"]')", 5)), ("#/home", True))
+    narrow = b.wait(f"(() => {{ const p = {PANES}; return document.querySelector('.st-main').dataset.opLayout === 'two' && "
+                    "!!p.roster && !p.map && p.radio[0] < p.roster[0]; })()", 5)
+    check("  at 900: Operate stays, the radio beside the Roster, the Map behind the switcher",
+          (bool(narrow), b.js("location.hash"), b.js("[...document.querySelectorAll('#op-switch button')].map((x) => x.textContent)")),
+          (True, "#/operate", ["Radio", "Roster", "Map"]))
+    resize(390, 800)
+    alone = b.wait(f"(() => {{ const p = {PANES}; return document.querySelector('.st-main').dataset.opLayout === 'one' && "
+                   f"!!p.roster && !p.map && !{SHOWN}(document.querySelector('#view-radio')); }})()", 5)
+    check("  at 390: the Roster alone; the tab is still there",
+          (bool(alone), b.js("!!document.querySelector('#st-nav a[href=\"#/operate\"]')")), (True, True))
     resize(1600)
-    check("  back at 1600 the tab is back", bool(b.wait("!!document.querySelector('#st-nav a[href=\"#/operate\"]')", 5)), True)
+    check("  back at 1600 the three panes", bool(operate_ready()), True)
+    b.js("location.hash = '#/home'")
+    b.wait("location.hash === '#/home'", 5)
 
-    # 2 and 7. Left Operate (at 900): the same frame, still listening; the
-    # add-ons' own views as they were.
+    # 2 and 7. Left Operate: the same frame, still listening; the add-ons'
+    # own views as they were.
     check("2. the frame was not reloaded: its marker survived entering and leaving",
           frame_js("ic7300", "window.__opMarker"), "kept")
     check("  its audio still runs and still arrives",

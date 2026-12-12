@@ -141,8 +141,8 @@ or larger.
 
 </details>
 
-**Operate** puts the focus radio beside what the mode you are working needs
-(1100 px wide or more). There is one view per mode, for the add-ons the
+**Operate** puts the focus radio beside what the mode you are working needs,
+at any window size. There is one view per mode, for the add-ons the
 station runs:
 
 | Mode | Beside the radio |
@@ -162,7 +162,7 @@ mode changes; picking a mode by name keeps that view. It changes what is on
 screen only: it never retunes or keys a radio. The radio pane is its own page,
 so Listen keeps playing as you switch tabs. **Controls** opens levels, TX
 settings, filter and AGC. CW, QSO and Imaging are reached here instead of from
-their own tabs while Operate can be shown; **Full page** in a pane's head opens
+their own tabs while there is a focus radio; **Full page** in a pane's head opens
 that add-on alone.
 
 </details>
@@ -172,11 +172,14 @@ that add-on alone.
 
 How the panes sit follows the window. At 1500 px wide or more the radio and
 the mode's two panes are side by side. Narrower, the two panes go one over the
-other beside the radio when the window is at least 900 px high. On a shorter
-screen (a 1366 x 768 laptop) there is no room for that, so the radio has one
-pane beside it at full height and the pane's head has a tab for each: **Roster**
-and **Map** in FT8, **CW** and **QSO** in CW, **QSO** and **Map** in Phone. The
-choice is remembered for each mode.
+other beside the radio when the window is at least 1100 px wide and 900 px
+high. On a shorter or narrower screen (a 1366 x 768 laptop, a tablet) the
+radio has one pane beside it at full height, and a row of buttons over the
+panes picks which: **Radio**, then the mode's own, as **Roster** and **Map** in
+FT8. On a phone, one pane fills the screen and the same buttons switch
+between the radio and the others. The pane you pick is remembered for each
+mode; the radio's page stays loaded, so Listen keeps playing and a held PTT is
+released when its pane goes out of sight.
 
 ![Operate on a 1366 x 700 laptop screen, in CW: the rig bar on one row, the focus radio's page on the left and the CW panel at full height beside it, with CW and QSO tabs in the panel's head](docs/images/operate-laptop.png)
 
