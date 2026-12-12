@@ -13,6 +13,10 @@ on a simulated radio page (tools/readme_screenshots.py):
     OpenX6X00's wf_palettes.c: index 0 0x000021, 128 0x52ad1f, 255 white),
     which the page's scope takes at once; other themes keep the page's own
   - a broken --wf-stops falls back to the page's own palette, never no palette
+  - touch (PR 6b, 2026-12-12): on a coarse pointer the lock, Listen, STOP TX
+    and PTT are each at least 44 x 44 px and none overlaps another; a button
+    reached by Tab shows a focus ring; with reduced motion the lock's flash
+    does not animate
 
     python3 tests/theme_page_test.py
 """
@@ -96,6 +100,35 @@ try:
     b.js("document.documentElement.style.setProperty('--wf-stops', '0 1 2, nonsense')")
     check("a broken --wf-stops: the page's own palette", b.js(LUT % "theme.wfLut()"), page_own)
     b.js("document.documentElement.style.removeProperty('--wf-stops')")
+
+    # Touch, focus and motion (2026-12-12, UX build PR 6b), on the radio page.
+    b.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+    check("touch: the page sees a coarse pointer", bool(b.wait("matchMedia('(pointer: coarse)').matches", 5)), True)
+    boxes = b.js("['#btn-lock', '#btn-listen', '#tx-stop', '#ptt'].map((s) => document.querySelector(s))"
+                 ".filter((e) => e && e.getClientRects().length)"
+                 ".map((e) => { const r = e.getBoundingClientRect(); return ['#' + e.id, r.left, r.top, r.right, r.bottom]; })")
+    check("  the lock, Listen, STOP TX and PTT are on the page", sorted(x[0] for x in boxes), ["#btn-listen", "#btn-lock", "#ptt", "#tx-stop"])
+    check("  each at least 44 x 44 px", [x[0] for x in boxes if x[3] - x[1] < 44 or x[4] - x[2] < 44], [])
+    check("  no two overlap", [(p[0], q[0]) for i, p in enumerate(boxes) for q in boxes[i + 1:]
+                               if min(p[3], q[3]) - max(p[1], q[1]) > 0.5 and min(p[4], q[4]) - max(p[2], q[2]) > 0.5], [])
+    b.call("Emulation.setTouchEmulationEnabled", enabled=False)
+    b.js("document.activeElement && document.activeElement.blur()")
+    for _ in range(40):                                   # Tab until a button has the focus
+        b.call("Input.dispatchKeyEvent", type="keyDown", key="Tab", code="Tab", windowsVirtualKeyCode=9)
+        b.call("Input.dispatchKeyEvent", type="keyUp", key="Tab", code="Tab", windowsVirtualKeyCode=9)
+        if b.js("document.activeElement?.tagName === 'BUTTON'"):
+            break
+    check("a button reached by Tab shows a focus ring",
+          b.js("(() => { const e = document.activeElement, c = getComputedStyle(e); "
+               "return e.tagName === 'BUTTON' && e.matches(':focus-visible') && c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) >= 2; })()"), True)
+    b.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "reduce"}])
+    check("reduced motion: the lock's flash does not animate",
+          b.js("(() => { const l = document.querySelector('#btn-lock'); l.classList.add('flash'); "
+               "const d = parseFloat(getComputedStyle(l).animationDuration); l.classList.remove('flash'); return d < 0.01; })()"), True)
+    b.call("Emulation.setEmulatedMedia", features=[])
+    check("  without it, the flash runs half a second",
+          b.js("(() => { const l = document.querySelector('#btn-lock'); l.classList.add('flash'); "
+               "const d = getComputedStyle(l).animationDuration; l.classList.remove('flash'); return d; })()"), "0.5s")
 finally:
     b.close()
     p.terminate()
