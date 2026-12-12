@@ -106,6 +106,15 @@ check("an add-on's own asset: only the page tests that load it",
       ([n for n in js8 if n.endswith("_page_test")], "js8call_addon_test" in js8), (["js8call_page_test"], True))
 check("  not the page tests of other tabs", [n for n in ("mesh_page_test", "station_page_test", "winlink_page_test") if n in js8], [])
 check("  the add-on registry is still every page's", [n for n in page if n not in affected.select(["static/addons.js"])], [])
+# 2026-12-12 (UX build, PR 280): demo_test clicks the Roster on a real page
+# but isn't named *_page_test, so a change to roster.js didn't pick it and CI
+# caught what the affected set missed. A test that drives Chromium
+# (tests/cdp_browser.py) is a page test, whatever its name.
+check("a test that drives a browser is a page test: a page asset picks it",
+      ("demo_test" in app, "auth_roles_test" in app), (True, True))
+check("  and an add-on's script picks it when it names the add-on",
+      ("demo_test" in affected.select(["static/addons/roster.js"]),
+       "demo_test" in affected.select(["static/addons/js8call.css"])), (True, False))
 
 # The radio server is the transmitting process: a Winlink feature (its listen
 # plans, the P2P directory, the Pat engine) is not on its import path. The

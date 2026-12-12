@@ -177,6 +177,7 @@ async def linux_station(port):
     check("  and the file is unchanged", digest("testlinux"), before)
 
     p = await plan(good)
+    seen = len(a.events)
     r = await a.ask({"t": "module_apply", "plan": p["id"]}, "module_applied")
     with open(hpath("testlinux")) as f:
         h = json.load(f)
@@ -185,9 +186,16 @@ async def linux_station(port):
           [x.split(" ")[1] for x in r.get("next", [])[:2]], ["install", "install"])
     check("  installs nothing (no unit in the scratch home)",
           os.path.exists(os.path.join(HOME, ".config/systemd/user/uvpro-hub.service")), False)
-    rep = next((e for e in reversed(a.events) if e.get("t") == "modules"), None)
-    packet = next((i for i in (rep or {}).get("items", []) if i["name"] == "packet"), {})
-    check("  every page gets the new inventory; packet reads install pending", packet.get("state"), "install_pending")
+    # The new inventory is a broadcast of its own, which can land after the
+    # apply's answer (2026-12-12: read at once, it failed on a loaded macOS
+    # runner): wait for one sent after the apply.
+    def packet_state():
+        rep = next((e for e in reversed(a.events[seen:]) if e.get("t") == "modules"), None)
+        return next((i for i in (rep or {}).get("items", []) if i["name"] == "packet"), {}).get("state")
+    end = time.monotonic() + 10
+    while packet_state() != "install_pending" and time.monotonic() < end:
+        await asyncio.sleep(0.05)
+    check("  every page gets the new inventory; packet reads install pending", packet_state(), "install_pending")
 
     # uvpro: a calls list fits callsign_list; with the hub on the host it borrows from it
     p = await a.ask({"t": "module_plan", "do": "add", "module": "uvpro",
