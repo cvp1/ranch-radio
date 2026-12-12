@@ -1843,9 +1843,15 @@ function buildControls() {
   ptt.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // Keyboard: ←/→ tune (shift ×10), [ ] step, space = PTT.
-  const typing = (e) => e.target.closest("input, textarea");
+  // A focused control keeps its own keys: Space on a focused STOP TX was PTT
+  // and, armed, keyed the radio instead of stopping it (2026-12-12 UX review).
+  // So Space, L, the arrows and [ ] are the page's only when no control has
+  // the keyboard; the control's native activation runs instead. The PTT
+  // button is the one control whose own key is PTT.
+  const ownKeys = (e) => e.target instanceof Element && !(e.code === "Space" && e.target.closest("#ptt"))
+    && e.target.closest("input, textarea, select, button, a[href], summary, [contenteditable], [role=switch], [role=tab]");
   window.addEventListener("keydown", (e) => {
-    if (typing(e)) return;
+    if (ownKeys(e)) return;
     if (e.code === "Space") { e.preventDefault(); if (!e.repeat) pttDown(); return; }
     if (e.key === "l" || e.key === "L") { setLocked(!locked); return; }
     const mult = e.shiftKey ? 10 : 1;
