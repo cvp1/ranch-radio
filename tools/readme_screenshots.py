@@ -12,7 +12,7 @@ Chromium into docs/images/:
     mission-control.png  a two-radio station's Mission Control (tests/mission_density_page_test.py)
     operate.png        the Operate tab: radio, Roster and Map (tests/operate_page_test.py)
     operate-laptop.png Operate on a laptop screen, 1366 x 700: the radio beside one pane,
-                       with a tab for the other (tests/operate_modes_page_test.py)
+                       with buttons over them that pick it (tests/operate_modes_page_test.py)
     callcard.png       the Roster with a call card open (tests/callcard_page_test.py)
     wall.png           the wall view, #/wall, with a full Map (tests/wall_page_test.py)
 
