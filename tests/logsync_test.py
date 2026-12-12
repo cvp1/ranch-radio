@@ -522,6 +522,10 @@ def gone(pid):
 
 check("  TQSL and its child are gone (the group was killed)",
       testkit.wait_for(lambda: gone(run["pid"]) and gone(run["child"]), 5), True)
+# The ledger says held before _hold raises the alert (logsync.py, the hung
+# TQSL path), on the engine's thread: wait for it, then count (2026-12-12,
+# read at once it failed on a CI shard).
+testkit.wait_for(lambda: any("TQSL hung" in a for a in h.alerts), 5)
 check("  alerted once", sum("TQSL hung" in a for a in h.alerts), 1)
 h.send(J.logged_adif(t1))
 check("  the next QSO: Wavelog and QRZ still send",

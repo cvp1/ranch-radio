@@ -18,7 +18,8 @@ A run is picked when a changed file is
     test's name starts with, so station_id_test is station_id.py's alone and
     a change to station.py or static/station.css does not pick it by name
     (station_page_test, with no station_page module, is still station's);
-  - under static/ (a page asset): every *_page_test, plus the above; but an
+  - under static/ (a page asset): every page test (*_page_test, or any test
+    that drives Chromium through tests/cdp_browser.py), plus the above; but an
     add-on's own asset (static/addons/NAME.js or .css) only the page tests
     whose source names NAME: a page loads it only where that add-on is
     configured (2026-11-24: js8call.css picked all ~40 page tests, and only
@@ -217,7 +218,11 @@ def select(changed):
     memo = {}
     picked = {SPLIT_ONLY[c]: c for c in changed if c in SPLIT_ONLY}
     picked.update({DOC_CHECKS[c]: c for c in changed if c in DOC_CHECKS})
-    page_tests = [name for name, _ in all_runs if name.endswith("_page_test")]
+    # A page test drives Chromium: named *_page_test, or importing the browser
+    # helper (2026-12-12: demo_test clicks the Roster, and a roster.js change
+    # didn't pick it).
+    page_tests = {name for name, test in all_runs
+                  if name.endswith("_page_test") or "tests/cdp_browser.py" in deps(test, idx, memo)}
     # A changed module that is gone (or new) still names its tests.
     stems = _module_stems() | {s for s in map(_stem, changed) if s}
     owner = {name: _owner(name, stems) for name, _ in all_runs}
