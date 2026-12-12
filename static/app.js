@@ -1848,8 +1848,25 @@ function buildControls() {
   // So Space, L, the arrows and [ ] are the page's only when no control has
   // the keyboard; the control's native activation runs instead. The PTT
   // button is the one control whose own key is PTT.
-  const ownKeys = (e) => e.target instanceof Element && !(e.code === "Space" && e.target.closest("#ptt"))
-    && e.target.closest("input, textarea, select, button, a[href], summary, [contenteditable], [role=switch], [role=tab]");
+  // A button, link, switch or tab has the keyboard only when the keyboard
+  // put it there. A mouse click leaves the button focused too, and Space
+  // after clicking TUNE would have tuned again (a carrier) and after ARM
+  // disarmed, where it was PTT; so the control a pointer pressed is
+  // remembered until it loses focus. Not :focus-visible: Chrome turns that
+  // on at the keydown itself. Text entry and selects always keep their keys.
+  const CTRL = "button, a[href], summary, [role=switch], [role=tab]";
+  let pointerCtrl = null;
+  document.addEventListener("pointerdown", (e) => {
+    pointerCtrl = e.target instanceof Element ? e.target.closest(CTRL) : null;
+  }, true);
+  document.addEventListener("focusout", (e) => { if (e.target === pointerCtrl) pointerCtrl = null; }, true);
+  const ownKeys = (e) => {
+    const t = e.target;
+    if (!(t instanceof Element) || (e.code === "Space" && t.closest("#ptt"))) return false;
+    if (t.closest("input, textarea, select, [contenteditable]")) return true;
+    const c = t.closest(CTRL);
+    return !!c && c !== pointerCtrl;
+  };
   window.addEventListener("keydown", (e) => {
     if (ownKeys(e)) return;
     if (e.code === "Space") { e.preventDefault(); if (!e.repeat) pttDown(); return; }

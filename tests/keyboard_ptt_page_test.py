@@ -13,6 +13,11 @@ review). This covers, against a simulated IC-7300 with the page armed:
      window handler.
   5. The PTT button is the one control whose own key is PTT: Space on it
      focused keys, and the key-up releases.
+  6. A real mouse click on the lock leaves it focused; Space then is PTT
+     (a key, then a release) and the lock is not toggled a second time. So
+     Space after clicking TUNE or ARM stays PTT, as before 2026-12-12,
+     instead of tuning or disarming again. Once focus leaves and the lock is
+     focused again without a pointer, Space is the lock's again.
   4. Space on the focused STOP TX: exactly one `tx_stop`, zero `set tx true`;
      the server latches it (the banner shows).
 
@@ -159,6 +164,37 @@ try:
     key("Space", "keyUp")
     b.wait("window.__sent.slice(%d).some((m) => m.t === 'set' && m.k === 'tx' && m.v === false)" % n, 5)
     check("5. Space on the focused PTT: a key, then a release", txs(sent(n))[:1] + txs(sent(n))[-1:], [True, False])
+
+    # 6. A mouse click leaves a button focused; Space after it is still PTT.
+    b.js("document.querySelector('#btn-lock').scrollIntoView({block: 'center'})")   # PTT's focus scrolled it away
+    x, y = b.js("(() => { const r = document.querySelector('#btn-lock').getBoundingClientRect(); "
+                "return [r.x + r.width / 2, r.y + r.height / 2]; })()")
+    before = b.js("document.querySelector('#btn-lock').getAttribute('aria-checked')")
+    for t in ("mousePressed", "mouseReleased"):
+        b.call("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left", clickCount=1)
+    b.wait(f"document.querySelector('#btn-lock').getAttribute('aria-checked') !== {before!r}", 3)
+    after_click = b.js("document.querySelector('#btn-lock').getAttribute('aria-checked')")
+    check("6. the click toggled the lock", after_click != before, True)
+    check("6. the clicked lock has focus", b.js("document.activeElement === document.querySelector('#btn-lock')"), True)
+    n = len(sent())
+    key("Space", "keyDown")
+    b.wait("window.__sent.slice(%d).some((m) => m.t === 'set' && m.k === 'tx' && m.v === true)" % n, 5)
+    key("Space", "keyUp")
+    b.wait("window.__sent.slice(%d).some((m) => m.t === 'set' && m.k === 'tx' && m.v === false)" % n, 5)
+    check("6. Space after a mouse click: a key, then a release", txs(sent(n))[:1] + txs(sent(n))[-1:], [True, False])
+    check("6. Space after a mouse click leaves the lock as the click set it",
+          b.js("document.querySelector('#btn-lock').getAttribute('aria-checked')"), after_click)
+
+    # 6b. Focus leaves the clicked lock and comes back without a pointer: Space is the lock's again.
+    check("6b. Listen takes focus from the lock", focus("#btn-listen"), True)
+    check("6b. the lock takes focus again", focus("#btn-lock"), True)
+    n = len(sent())
+    press("Space")
+    b.wait(f"document.querySelector('#btn-lock').getAttribute('aria-checked') !== {after_click!r}", 3)
+    check("6b. Space on the refocused lock toggles it",
+          b.js("document.querySelector('#btn-lock').getAttribute('aria-checked')") != after_click, True)
+    time.sleep(0.4)
+    check("6b. Space on the refocused lock: no set tx", txs(sent(n)), [])
 
     # 4. Space on the focused STOP TX is STOP TX.
     check("4. STOP TX takes focus", focus("#tx-stop"), True)
