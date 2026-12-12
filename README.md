@@ -453,7 +453,9 @@ is `~/Library/Logs/ranch-radio-update.log`; on Linux,
 ## Modules
 
 Switch one on with `ranch-radio add <module>` or from the page's **Modules**
-tab. Each row is the short version; the full table is under it.
+tab. An add-on that is running is switched off (its device freed for other
+apps) from **Settings** in its own head. Each row is the short version; the
+full table is under it.
 
 | Module | What it adds | Needs |
 |---|---|---|

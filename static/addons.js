@@ -119,13 +119,34 @@ const addons = (() => {
     const p = document.createElement("section");
     p.className = `panel addon addon-${d.name}`;
     p.dataset.addon = d.name;
+    // The head (2026-12-12, UX build PR 6c): links (the station's Full page,
+    // in a pane) and the add-on's settings each have their own place. Switch
+    // off sat beside the name, one tap from cutting a device's link in the
+    // middle of a QSO; it is in Settings now, a disclosure (opening it
+    // changes nothing). Off, or never started, Switch on is in the head
+    // itself, so getting an add-on back never takes a menu. The confirmation
+    // and what the server allows (operator only) are unchanged.
     p.innerHTML = `<div class="wl-head addon-head">
         <span class="label">${esc(d.label)}</span><span class="addon-state stat"></span>
         <span class="spacer"></span>
+        <span class="addon-links"></span>
+        <details class="addon-settings">
+          <summary class="chip chip-mini" aria-label="${esc(d.label)} settings">Settings</summary>
+          <div class="addon-settings-body">
+            <p class="addon-settings-why">Switching ${esc(d.label)} off closes its link to its device, so other apps can use it.</p>
+          </div>
+        </details>
         <button class="chip chip-mini addon-power"></button>
       </div>
       <div class="addon-msg st-empty" hidden></div>
       <div class="addon-body"></div>`;
+    const set = p.querySelector(".addon-settings");
+    set.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !set.open) return;
+      e.stopPropagation();
+      set.open = false;
+      set.querySelector("summary").focus();
+    });
     p.querySelector(".addon-power").onclick = () => {
       const want = !desc[d.name].on;
       if (!want && !confirm(`Switch ${d.label} off? Its link to the device is closed until you switch it on again.`)) return;
@@ -139,7 +160,16 @@ const addons = (() => {
   function renderHead(name) {
     const d = desc[name], p = panels[name];
     if (!d || !p) return;
-    const btn = p.querySelector(".addon-power");
+    const btn = p.querySelector(".addon-power"), set = p.querySelector(".addon-settings");
+    // On: Switch off in Settings. Off: Switch on in the head (see panel()).
+    const home = d.on ? set.querySelector(".addon-settings-body") : p.querySelector(".addon-head");
+    if (btn.parentElement !== home) {
+      const had = document.activeElement === btn;
+      home.append(btn);
+      if (had) btn.focus({ preventScroll: true });
+    }
+    set.hidden = !d.on;
+    if (!d.on) set.open = false;
     btn.textContent = d.on ? "Switch off" : "Switch on";
     btn.title = d.on ? `Close ${d.label}'s link and stop it` : `Start ${d.label}`;
     btn.disabled = !!d.error && !d.on && d.error.startsWith("not loaded");

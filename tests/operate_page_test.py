@@ -29,6 +29,9 @@ https URL (the map's tiles) is blocked. Nothing transmits. Checks:
      full-width height again, its station list as it was (map.list unwritten)
   S. the frame's STOP TX is clickable in the pane: a real click there latches
      the radio and its banner (with Resume) shows in the pane
+  M. a pane's head (PR 6c): Full page in its own place; Switch off only
+     behind Settings, which sends nothing when opened; the confirmation still
+     guards it; Escape closes Settings; off, Switch on is in the head itself
 
     python3 tests/operate_page_test.py [screenshot-dir]
 """
@@ -451,6 +454,49 @@ try:
           frame_js("ic7300", vis % "#tx-resume"), True)
     check("  the bar says so too", bool(b.wait("document.querySelector('#rig-bar .rb-rig[data-id=\"ic7300\"] .rb-tag')?.textContent === 'STOPPED'", 10)), True)
     shot("1600-stopped")
+
+    # M. An add-on's head (2026-12-12, UX build PR 6c): Full page and the
+    # add-on's settings each in their own place; Switch off behind Settings.
+    # Seen, as a person would: checkVisibility() counts a closed <details>
+    # as hiding its content (a box is still laid out for it).
+    VIS = "((e) => !!e && e.checkVisibility() && e.getBoundingClientRect().width > 0)"
+    H = "#view-addon-roster .addon-head"
+    HEAD = (f"(() => {{ const q = (s) => document.querySelector('{H} ' + s); return [!!q('.addon-links .addon-full'), "
+            f"{VIS}(q('.addon-full')), {VIS}(q('.addon-power')), q('.addon-settings').open, q('.addon-power').textContent]; }})()")
+    check("M. a pane's head: Full page shown in its links; Switch off not shown; Settings closed",
+          b.js(HEAD), [True, True, False, False, "Switch off"])
+    n = len(b.js("window.__addonSent"))
+    click(f"{H} .addon-settings > summary")
+    check("  opening Settings shows Switch off and why, and sends nothing",
+          (b.js(f"{VIS}(document.querySelector('{H} .addon-power'))"),
+           b.js(f"document.querySelector('{H} .addon-settings-why').textContent"), len(b.js("window.__addonSent")) - n),
+          (True, "Switching Roster off closes its link to its device, so other apps can use it.", 0))
+    b.js("window.confirm = () => false")
+    click(f"{H} .addon-power")
+    check("  Switch off still asks; answered no, nothing is sent", len(b.js("window.__addonSent")) - n, 0)
+    b.js(f"document.querySelector('{H} .addon-settings > summary').focus()")
+    for t in ("keyDown", "keyUp"):
+        b.call("Input.dispatchKeyEvent", type=t, key="Escape", code="Escape", windowsVirtualKeyCode=27)
+    check("  Escape closes Settings, the focus on its summary",
+          b.js(f"[document.querySelector('{H} .addon-settings').open, document.activeElement === document.querySelector('{H} .addon-settings > summary')]"),
+          [False, True])
+    b.js("window.confirm = () => true")
+    click(f"{H} .addon-settings > summary")
+    click(f"{H} .addon-power")
+    check("  answered yes: one power off for the Roster",
+          [{k: m.get(k) for k in ("addon", "do", "on")} for m in b.js("window.__addonSent")[n:]],
+          [{"addon": "roster", "do": "power", "on": False}])
+    b.js("location.hash = '#/roster'")
+    b.wait(f"{VIS}(document.querySelector('#view-addon-roster'))", 5)
+    b.js("addons.event({t: 'addon', addon: 'roster', on: false})")
+    R = "#view-addon-roster .addon-head"
+    check("  switched off: Switch on is in the head itself, Settings gone",
+          b.js(f"[{VIS}(document.querySelector('{R} > .addon-power')), document.querySelector('{R} .addon-power').textContent, "
+               f"{VIS}(document.querySelector('{R} .addon-settings'))]"), [True, "Switch on", False])
+    b.js("addons.event({t: 'addon', addon: 'roster', on: true, snapshot: %s})" % json.dumps({"roster": ROSTER}))
+    check("  on again: Switch off back behind Settings",
+          b.js(f"[{VIS}(document.querySelector('{R} .addon-power')), !!document.querySelector('{R} .addon-settings-body .addon-power')]"),
+          [False, True])
 finally:
     b.close()
     stop(front)

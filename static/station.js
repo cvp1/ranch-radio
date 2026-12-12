@@ -518,7 +518,8 @@ const station = (() => {
     a.href = `#/${encodeURIComponent(name)}`;
     a.textContent = "Full page";
     a.title = "Open this on its own page, at full width";
-    head.insertBefore(a, head.querySelector(".addon-power"));
+    // Its own place in the head (PR 6c): Switch off moved into Settings.
+    (head.querySelector(".addon-links") || head).append(a);
   }
 
   // The wall (UX plan PR 5a, 2026-11-19): the Map, when it is on, beside the
