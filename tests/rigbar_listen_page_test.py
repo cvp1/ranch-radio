@@ -306,14 +306,14 @@ try:
           frame_wait("g90", "audio.ws === null && audio.ctx === null && loops.paused === true"), True)
     time.sleep(2.5)                      # a quiet window: past the socket's 1.5 s reconnect
     check("  and it stays closed", frame_js("g90", "audio.ws === null"), True)
-    b.js(f"{RIG.format('g90')}.click()")    # focus the G90: its speaker in the bar
+    b.js(f"{RIG.format('g90')}.querySelector('.rb-use').click()")    # focus the G90: its speaker in the bar
     b.wait(f"{RIG.format('g90')}?.classList.contains('focus') && {SHOWN}(document.querySelector('{BTN}'))", 10)
     click(BTN)
     check("  hidden and listening: the socket is open",
           (settled("g90", True), frame_wait("g90", "audio.ws?.readyState === 1")), (True, True))
     click(BTN)
     check("  stopped while hidden: closed again", (settled("g90", False), frame_wait("g90", "audio.ws === null")), (True, True))
-    b.js(f"{RIG.format('ic7300')}.click()")
+    b.js(f"{RIG.format('ic7300')}.querySelector('.rb-use').click()")
     b.wait(f"{RIG.format('ic7300')}?.classList.contains('focus')", 10)
 
     # L7. Another client holds the IC-7300's PTT, then a Winlink session.

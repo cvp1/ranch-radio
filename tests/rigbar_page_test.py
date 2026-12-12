@@ -7,8 +7,12 @@ Checks:
   1. the bar shows every radio on the Shack, a radio's tab, Winlink,
      Mesh, an add-on tab and Modules, at 1500 px and at 390 px (inside the
      screen); one focus radio in full (frequency, mode, band, meter), the
-     other compact; a click on the compact one focuses it, and it sticks
-     (localStorage "rr-focus") across a reload
+     other compact; its "Use for Operate" button focuses it, and it sticks
+     (localStorage "rr-focus") across a reload. Opening a radio (its name)
+     and focusing one are separate (2026-12-12, UX build PR 4): opening B
+     while A has focus leaves A the focus and sends nothing; the entry itself
+     is not a button; a focus change in another tab (a storage event) takes
+     the same refresh and sends nothing; the focus radio says "Focus"
   2. it follows a change made at the radio (the simulator's front panel):
      frequency, mode with -D, band
   3. a keyed radio shows ON AIR, watts and Release TX; Release unkeys it
@@ -218,15 +222,40 @@ try:
           b.js("[...document.querySelectorAll('#rig-bar .rb-rig .rb-name b')].map((e) => e.textContent)"), ["G90", "QMX"])
     check("  one focus radio", b.js("document.querySelectorAll('#rig-bar .rb-rig.focus').length"), 1)
     b.js("localStorage.removeItem('rr-focus')")
-    # Whichever is compact now, click it, then make the G90 the focus for what follows.
+    # Every message the station page sends from here (its sockets to the radios and to itself).
+    b.js("window.__sent = []; const s0 = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { "
+         "try { const m = JSON.parse(d); if (m.t !== 'ping') window.__sent.push(m); } catch {} return s0.call(this, d); }")
     other = "qmx" if b.js(f"{G}.classList.contains('focus')") else "g90"
+    first = "g90" if other == "qmx" else "qmx"
+    check("  the focus radio says so in words, the other offers Use for Operate",
+          (b.js(f"{RIG.format(first)}.querySelector('.rb-focus')?.textContent"),
+           b.js(f"{RIG.format(other)}.querySelector('.rb-use')?.getAttribute('aria-label')"),
+           b.js(f"{RIG.format(first)}.querySelector('.rb-use')")),
+          ("Focus", f"Use the {other.upper()} for Operate", None))
+    check("  the entry itself is not a button (no role, not in the tab order)",
+          b.js(f"[{RIG.format(other)}.getAttribute('role'), {RIG.format(other)}.tabIndex]"), [None, -1])
     b.js(f"{RIG.format(other)}.click()")
-    check("  a click on the compact radio focuses it",
+    b.js(f"{RIG.format(other)}.querySelector('a.rb-name').click()")
+    check("  opening the other radio (its name) shows it and leaves the focus",
+          bool(b.wait(f"location.hash === '#/{other}' && !document.querySelector('#view-radio').hidden && "
+                      f"{RIG.format(first)}?.classList.contains('focus')", 10)), True)
+    check("  and sends nothing", b.js("window.__sent"), [])
+    b.js("location.hash = '#/home'")
+    b.js(f"{RIG.format(other)}.querySelector('.rb-use').click()")
+    check("  its Use for Operate button focuses it",
           bool(b.wait(f"{RIG.format(other)}?.classList.contains('focus')", 5)), True)
     if other == "qmx":
-        b.js(f"{G}.click()")
+        b.js(f"{G}.querySelector('.rb-use').click()")
     b.wait(f"{G}?.classList.contains('focus') && !{Q}.classList.contains('focus')", 5)
     check("  and it is remembered", b.js("localStorage.getItem('rr-focus')"), "g90")
+    check("  a focus change sends nothing", b.js("window.__sent"), [])
+    # Another tab chose the QMX: the storage event takes the same refresh, and writes nothing back.
+    b.js("localStorage.setItem('rr-focus', 'qmx'); window.dispatchEvent(new StorageEvent('storage', {key: 'rr-focus'}))")
+    check("  another tab's choice (a storage event) moves the focus here",
+          bool(b.wait(f"{Q}?.classList.contains('focus') && !{G}.classList.contains('focus')", 5)), True)
+    check("  and sends nothing", b.js("window.__sent"), [])
+    b.js(f"{G}.querySelector('.rb-use').click()")
+    b.wait(f"{G}?.classList.contains('focus') && !{Q}.classList.contains('focus')", 5)
     check("  the compact radio: name and frequency, no meter",
           (b.js(f"{SHOWN}({Q}.querySelector('.rb-f'))"), b.js(f"{SHOWN}({Q}.querySelector('.rb-meter'))")), (True, False))
     check("  a radio's name opens its tab", b.js(f"{G}.querySelector('a.rb-name').getAttribute('href')"), "#/g90")
@@ -387,7 +416,7 @@ try:
     FRAME = "document.querySelector('#view-radio iframe[src*=\"r/g90/\"]')?.contentDocument"
     check("  the G90's frame: PTT disabled, its own STOP TX still there",
           b.wait(f"{FRAME}?.querySelector('#ptt')?.disabled && {FRAME}.querySelector('#tx-stop')?.offsetParent !== null "
-                 f"&& {FRAME}.querySelector('#tx-stop').textContent", 20), "TX STOPPED")
+                 f"&& {FRAME}.querySelector('#tx-stop').textContent", 20), "TX STOPPED · Xiegu G90 (simulator)")
     shot("stop-radio-tab-1500")
     reload_home()
     check("  a reload: TX STOPPED", b.wait(f"{ST_TEXT} === 'TX STOPPED'", 10), True)

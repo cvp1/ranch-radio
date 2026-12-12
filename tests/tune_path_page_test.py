@@ -355,7 +355,7 @@ try:
     b.wait(f"!!{FOC}?.querySelector('button.rb-f') && {FREQ_RE}.test({FOC}.querySelector('.rb-f').textContent)", 20)
     b.js(SENDS)
     open_entry()
-    b.js(f"{RIG.format('g90')}.click()")
+    b.js(f"{RIG.format('g90')}.querySelector('.rb-use').click()")
     check("  a click on the other radio drops the input",
           bool(b.wait(f"{RIG.format('g90')}.classList.contains('focus') && !document.querySelector('#rig-bar .rb-in')?.offsetParent", 5)), True)
     check("  nothing sent", b.js(SETS), [])

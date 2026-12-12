@@ -243,10 +243,10 @@ try:
     want = {"g90": HF_G90, "qmx": HF_QMX}
     check(f"the focus radio ({focus}): its bands at or below 54 MHz",
           b.wait(f"{CELLS}.length === {len(want[focus])} && {CELLS}.map((c) => c.dataset.band)"), want[focus])
-    b.js(f"document.querySelector('#rig-bar .rb-rig[data-id=\"{other}\"]').click()")
+    b.js(f"document.querySelector('#rig-bar .rb-rig[data-id=\"{other}\"] .rb-use').click()")
     check(f"focus on the {other}: its bands",
           b.wait(f"{CELLS}.length === {len(want[other])} && {CELLS}.map((c) => c.dataset.band)"), want[other])
-    b.js("document.querySelector('#rig-bar .rb-rig[data-id=\"qmx\"]')?.click()")    # end on the QMX: 6 m too
+    b.js("document.querySelector('#rig-bar .rb-rig[data-id=\"qmx\"] .rb-use')?.click()")    # end on the QMX: 6 m too
     b.wait(f"{CELLS}.length === 11")
 
     print("\n# unknown: not set up (the server's own snapshot: no skywatch, no callsign)")

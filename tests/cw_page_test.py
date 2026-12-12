@@ -123,7 +123,8 @@ try:
     setup("window.__toasts = []; window.toast = (m) => __toasts.push(m);")
     setup("window.__sent = []; window.__tunes = [];"
           " __impl.cw.mount(document.getElementById('j'), {send: (v, x) => __sent.push([v, x || null]),"
-          " canTune: () => true, tune: (o) => { __tunes.push(o); return Promise.resolve({ok: true}); }});"
+          " canTune: () => true, tune: (o) => { __tunes.push(o); return Promise.resolve({ok: true}); },"
+          " rigs: () => window.__rigs || []});"
           " __impl.cw.hello(" + json.dumps(HELLO) + ")")
 
     ch = b.js(f"({TEXT})('.cw-ch')")
@@ -248,6 +249,15 @@ try:
                                              "dial": {"freq": 7_030_000, "mode": "CW", "tx": True}}) + ")")
     check("on the air: the card says so", (b.js(f"({TEXT})('.cw-headcard')").count("ON THE AIR"),
           b.js(f"({Q})('.cw-headcard').classList.contains('onair')")), (1, True))
+
+    # --- which radio CW sends on, beside the focus radio's pane (2026-12-12, UX build PR 4)
+    check("owner: the focus radio is CW's own: no owner line", b.js(f"!!({Q})('.cw-owner')"), False)
+    setup("window.__rigs = [{id: 'g90', name: 'G90', focus: true}, {id: 'ic7300', name: 'IC-7300', focus: false}];"
+          " __impl.cw.rigs(window.__rigs)")
+    check("  another radio has focus: the card says which radio the pane shows and which CW sends on",
+          b.js(f"({TEXT})('.cw-owner')"), "Radio pane G90 · CW sends on IC-7300")
+    setup("window.__rigs = [{id: 'ic7300', name: 'IC-7300', focus: true}]; __impl.cw.rigs(window.__rigs)")
+    check("  the same radio again: gone", b.js(f"!!({Q})('.cw-owner')"), False)
 
     # --- a radio server older than CW sending
     setup("__impl.cw.event(" + json.dumps({"event": "radio_cw", "radio_cw": {}}) + ")")

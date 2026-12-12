@@ -26,6 +26,8 @@
 .cw .cw-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .cw .cw-ready { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cw .cw-ready .label { margin-right: 4px; }
+/* The radio CW sends on, when it is not the focus radio beside it (2026-12-12). */
+.cw .cw-owner { margin: 4px 0 6px; font-size: 12px; color: var(--warm, #ffb020); }
 .cw .cw-check { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 8px;
   font: 600 12px var(--mono); border: 1px solid var(--line); }
 .cw .cw-check.ok { color: var(--ok); border-color: rgba(var(--ok-rgb), .35); background: rgba(var(--ok-rgb), .07); }

@@ -205,7 +205,7 @@ try:
     msgs = sent(n)
     check("4. Space on STOP TX: exactly one tx_stop", sum(m.get("t") == "tx_stop" for m in msgs), 1)
     check("4. Space on STOP TX: no set tx true", [v for v in txs(msgs) if v], [])
-    check("4. latched by the server", b.js(f"({TEXT})('#tx-stop')"), "TX STOPPED")
+    check("4. latched by the server", b.js(f"({TEXT})('#tx-stop')"), "TX STOPPED · IC-7300 (simulator)")
 finally:
     b.close()
     p.terminate()

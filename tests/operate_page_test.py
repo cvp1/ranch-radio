@@ -349,14 +349,14 @@ try:
           b.wait("window.__addonSent.find((m) => m.addon === 'roster' && m.do === 'reply')?.call", 5), "VK2ABC")
 
     # 4. The other radio takes focus: the frames swap.
-    click("#rig-bar .rb-rig[data-id='g90'] .rb-f")
+    click("#rig-bar .rb-rig[data-id='g90'] .rb-use")
     swapped = b.wait(f"{SHOWN}({FRAME.format('g90')}) && !{SHOWN}({FRAME.format('ic7300')})", 10)
     check("4. focusing the G90 in the bar puts its frame in the pane", bool(swapped), True)
     check("  its box is the pane's; it is in pane mode, the IC-7300's frame not",
           (b.js(f"{BOX}({FRAME.format('g90')})") == b.js(PANES)["radio"],
            frame_wait("g90", "document.documentElement.classList.contains('pane')", 15),
            frame_wait("ic7300", "!document.documentElement.classList.contains('pane')", 5)), (True, True, True))
-    click("#rig-bar .rb-rig[data-id='ic7300'] .rb-f")
+    click("#rig-bar .rb-rig[data-id='ic7300'] .rb-use")
     back = bool(b.wait(f"{SHOWN}({FRAME.format('ic7300')}) && !{SHOWN}({FRAME.format('g90')})", 10))
     if not back:
         # This failed twice under load on 2026-11-19 and never alone; say what
