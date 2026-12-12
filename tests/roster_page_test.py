@@ -200,6 +200,10 @@ try:
     if SHOTS:
         b.screenshot(os.path.join(SHOTS, "roster-narrow.png"))
     b.call("Emulation.clearDeviceMetricsOverride")
+    # The desk width back before any click by position: under load the clicks
+    # below landed on the next row, or on the page, while it was still 390 px.
+    if not b.wait("matchMedia('(width: 1500px)').matches && document.querySelector('#rs .rs-t').getBoundingClientRect().width > 1000", 10):
+        raise SystemExit("setup failed: the page did not go back to 1500 px")
 
     key = next(r["key"] for r in view["rows"] if r["call"] == "VK2ABC")
     ROW = "#rs .rs-row[data-call=\"VK2ABC\"]"
