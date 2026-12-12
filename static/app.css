@@ -45,6 +45,22 @@ body.tx { --accent: #ff4d5e; --accent-rgb: 255, 77, 94; }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 :focus-visible { outline: 2px solid rgba(var(--accent-rgb), 0.7); outline-offset: 2px; }
+/* Touch and motion (2026-12-12, UX build PR 6b). On a touch screen the
+   controls a thumb must hit first (the tuning lock, Listen, STOP TX, PTT,
+   the rig bar's own, the Roster's callsign and Reply, the Now chips, the
+   call card's action, Operate's switcher, the phone's bar) are at least
+   44 x 44 CSS px, WCAG 2.5.5's size; they were 24 px. Their boxes must not
+   overlap (roster_page_test, theme_page_test measure it). With reduced
+   motion asked for, nothing animates or slides; a state still shows by
+   colour and words (TX's red stays red, it only stops pulsing). */
+@media (pointer: coarse) {
+  :is(#btn-lock, #btn-listen, #tx-stop, #ptt, .rb-lock, .rb-listen, .rb-stop-btn, .rb-use,
+      .rs-callbtn, .rs-reply, .mc-now-item, .cc-act-btn, .op-sw, .st-btab) { min-width: 44px; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
 [hidden] { display: none !important; }
 svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 

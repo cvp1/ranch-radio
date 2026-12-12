@@ -17,6 +17,8 @@ own CSS and script, a stub add-on registry, and send() recorded.
   reply     each row's own Reply button ("Reply to <CALL> in JTDX") sends
             exactly one Reply with that row's key and call; a pushed update
             keeps a focused filter checkbox focused (it was replaced)
+  touch     on a coarse pointer each callsign and Reply button is at least
+            44 x 44 px, and none overlaps another (PR 6b)
   refuse    read-only: Reply disabled with the reason, nothing sent; the
             station's socket closed before the next snapshot: nothing sent;
             a page without static/ui/roster-actions.js: Reply unavailable
@@ -262,6 +264,20 @@ try:
     check("  even a forced click sends nothing (decided again at the click)", sent()[n:], [])
     b.js("__impl.roster.hello(" + json.dumps({"roster": view}) + ")")
     check("  the next snapshot: enabled again", b.js(f"document.querySelector('{ROW} .rs-reply').disabled"), False)
+
+    # Touch (2026-12-12, UX build PR 6b): on a coarse pointer every callsign
+    # and Reply button is at least 44 x 44 px, and no two of them overlap.
+    b.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+    check("touch: the page sees a coarse pointer", bool(b.wait("matchMedia('(pointer: coarse)').matches", 5)), True)
+    boxes = b.js("[...document.querySelectorAll('#rs .rs-callbtn, #rs .rs-reply')].filter((e) => e.getClientRects().length)"
+                 ".map((e) => { const r = e.getBoundingClientRect(); return [e.className, r.left, r.top, r.right, r.bottom]; })")
+    small = [x[0] for x in boxes if x[3] - x[1] < 44 or x[4] - x[2] < 44]
+    over = [(p[0], q[0]) for i, p in enumerate(boxes) for q in boxes[i + 1:]
+            if min(p[3], q[3]) - max(p[1], q[1]) > 0.5 and min(p[4], q[4]) - max(p[2], q[2]) > 0.5]
+    check("  every callsign and Reply button at least 44 x 44 px", (len(boxes) >= 6, small), (True, []))
+    check("  no two of them overlap", over, [])
+    b.call("Emulation.setTouchEmulationEnabled", enabled=False)
+    b.wait("!matchMedia('(pointer: coarse)').matches", 5)
 
     # A page whose decision script failed to load: Reply unavailable, never a row reply.
     b.goto(f"http://127.0.0.1:{web.server_address[1]}/")
