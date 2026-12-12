@@ -329,7 +329,13 @@ try:
          " for (let k = 0; k < 5; k++) mission.scopeOf('g90').push(buf.slice(0)); })()")
     check("  its mini spectrum, once scope frames come",
           bool(b.wait(f"{CARD.format('G90')}?.querySelector('.mc-scope-slot canvas.mc-scope')?.width > 0")), True)
-    check("  nothing on the air", b.js(f"({TEXT})('#mc-air')"), "Nothing on the air")
+    # Scoped to what it knows (2026-12-12, UX build PR 3): "Nothing on the air"
+    # read as a claim about the whole band, and the station knows only its own radios.
+    check("  no HF radios transmitting", b.js(f"({TEXT})('#mc-air')"), "No HF radios transmitting")
+    check("nav: a group's dot is tx > warn > opp > ok > off",
+          b.js("[['ok', 'opp'], ['opp', 'warn'], ['tx', 'opp', 'warn'], ['off', 'ok'], ['off', 'opp'], ['off'], []]"
+               ".map((ds) => navGroups.dotOf(ds.map((dot) => ({dot}))))"),
+          ["opp", "warn", "tx", "ok", "opp", "off", ""])
     needs = b.wait("document.querySelectorAll('#mc-needs .mc-need').length >= 2 && "
                    "[...document.querySelectorAll('#mc-needs .mc-need')].map((a) => [a.textContent, a.getAttribute('href')])")
     check("  needs you: unread Winlink mail, opening Winlink",

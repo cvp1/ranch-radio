@@ -116,6 +116,11 @@ def click(sel):
 
 
 try:
+    b.goto(f"http://127.0.0.1:{WEB}/#/home")
+    # No radios here (2026-12-12, UX build PR 3): say so, never "nothing transmitting".
+    check("Shack with no radios: the on-air row says none are connected",
+          b.wait("/No HF radios/.test(document.querySelector('#mc-air')?.textContent || '') && "
+                 "document.querySelector('#mc-air').textContent"), "No HF radios connected")
     b.goto(f"http://127.0.0.1:{WEB}/#/modules")
     check("station page: a Modules tab in the bar",
           b.wait("[...document.querySelectorAll('#st-nav a')].some(a => a.textContent === 'Modules')"), True)

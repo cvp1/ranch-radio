@@ -28,6 +28,8 @@ body.station { overflow: hidden; height: 100vh; display: flex; flex-direction: c
 .st-dot.ok { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
 .st-dot.tx { background: #ff4d5e; box-shadow: 0 0 8px #ff4d5e; }
 .st-dot.off { background: #5b6170; }
+/* An opportunity (the Roster's new DXCC), never the on-air red (2026-12-12). */
+.st-dot.opp { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
 .st-badge { min-width: 16px; padding: 0 5px; border-radius: 8px; font: 700 10px var(--mono); text-align: center;
   align-self: center; background: rgba(var(--warm-rgb), .25); color: var(--warm); }
 /* The bell (station.js attention, 2026-11-29): what needs you, on every view.

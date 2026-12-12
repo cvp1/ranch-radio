@@ -30,7 +30,7 @@ station's socket delivers it (no logbook sync runs here). No network. Checks:
             off); a module that failed to load keeps its card and its reason
             (2026-11-23, bug bash)
   unknown   a radio whose server goes away reads "Not known" on the on-air
-            line, never "Nothing on the air" (2026-11-23, bug bash)
+            line, never "No HF radios transmitting" (2026-11-23, bug bash)
 
     python3 tests/mission_density_page_test.py [screenshot-dir]
 """
@@ -320,11 +320,11 @@ try:
     check("  and is not folded into the chip", b.js(f"{CHIP}.textContent.includes('Map')"), False)
 
     print("\n# a radio whose server goes away")
-    check("both radios known: nothing on the air", b.wait("/^Nothing on the air/.test(document.querySelector('#mc-air').textContent) || null"), True)
+    check("both radios known: no HF radios transmitting", b.wait("/^No HF radios transmitting/.test(document.querySelector('#mc-air').textContent) || null"), True)
     stop(qmx)
-    check("the QMX gone: Not known for it, never 'Nothing on the air'",
+    check("the QMX gone: Not known for it, never 'No HF radios transmitting'",
           b.wait("(() => { const t = document.querySelector('#mc-air').textContent; "
-                 "return /Not known for QMX/.test(t) && [/Nothing on the air/.test(t), /Not known for QMX/.test(t)]; })()", 20),
+                 "return /Not known for QMX/.test(t) && [/No HF radios transmitting/.test(t), /Not known for QMX/.test(t)]; })()", 20),
           [False, True])
     # It must stay so: the station drops a gone radio from its list within a
     # second, and the line used to fall back to "Nothing on the air" then
@@ -332,7 +332,7 @@ try:
     time.sleep(3)
     check("  still Not known after the station has dropped it",
           b.js("(() => { const t = document.querySelector('#mc-air').textContent; "
-               "return [/Nothing on the air/.test(t), /Not known for QMX/.test(t)]; })()"), [False, True])
+               "return [/No HF radios transmitting/.test(t), /Not known for QMX/.test(t)]; })()"), [False, True])
 finally:
     b.close()
     stop(front)

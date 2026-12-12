@@ -11,7 +11,7 @@ Two simulated radios behind station.py; "not answering" is set at the
 simulator's front panel (its connected flag), never by the page. Nothing
 transmits: tx here is the simulator's state flag. Checks:
   1. answering: its card has the frequency, a meter and no tag; the on-air
-     row says nothing is on the air
+     row says no HF radio is transmitting
   2. not answering: the card says "no answer", names the last dial as that,
      and draws no frequency, meter or scope; the on-air row says its state
      is not known, and why
@@ -143,7 +143,7 @@ try:
     check("1. answering: the card has its frequency, a meter, a scope slot and no tag",
           (bool(c["f"]), c["meter"], c["scope"], c["tag"], c["cls"]), (True, True, True, "", ["ok"]))
     last = c["f"]
-    check("  the on-air row: nothing on the air", b.js(AIR), ["Nothing on the air"])
+    check("  the on-air row: no HF radios transmitting", b.js(AIR), ["No HF radios transmitting"])
 
     # 2. Not answering.
     panel(G90["web"], {"connected": False})
@@ -175,8 +175,8 @@ try:
     panel(G90["web"], {"connected": True})
     c = card("G90", "c.tag === '' && !!c.f")
     check("4. answering again: the card is as it was", (bool(c["f"]), c["meter"], c["tag"], c["cls"]), (True, True, "", ["ok"]))
-    b.wait(f"{AIR}.length === 1 && {AIR}[0] === 'Nothing on the air'", 5)
-    check("  and the on-air row", b.js(AIR), ["Nothing on the air"])
+    b.wait(f"{AIR}.length === 1 && {AIR}[0] === 'No HF radios transmitting'", 5)
+    check("  and the on-air row", b.js(AIR), ["No HF radios transmitting"])
 finally:
     b.close()
     stop(front)

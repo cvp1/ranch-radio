@@ -318,8 +318,11 @@
     },
     tab() {
       const rows = snap.roster?.rows || [];
+      // A new DXCC is an opportunity, not a transmission (2026-12-12, UX
+      // build PR 3: it lit the on-air dot): its own dot, said in the title.
       const top = rows.find((r) => r.need === "dxcc");
-      return { dot: !snap.roster ? "off" : top ? "tx" : "ok", title: top ? `${top.call}: new DXCC` : `${rows.length} heard` };
+      return { dot: !snap.roster ? "off" : top ? "opp" : "ok",
+               title: top ? `${top.call}: new DXCC` : `${rows.length} heard` };
     },
     card() {
       // The band strip's filter (PR 3a). It was a count of every row with

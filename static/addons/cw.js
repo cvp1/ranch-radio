@@ -26,7 +26,7 @@
 //                 done, stopped, "the radio didn't key") is shown as is.
 //                 Power (W) beside the speed: set on the radio for each
 //                 message and put back after (the radio server does it).
-//                 Ready to send also shows the radio's break-in: off, the
+//                 CW setup also shows the radio's break-in: off, the
 //                 IC-7300 takes a message and never keys, so Set Semi.
 //   Received      every CW signal heard, one card per frequency (the add-on's
 //                 cw_received threads): frequency, speed, SNR, CQ, the
@@ -130,7 +130,8 @@
     const scope = !s.scope ? "" : s.scope_error ? `<span class="pill pill-ghost">Scope: ${esc(s.scope_error)}</span>`
       : `<span class="pill pill-ghost">Scope: watching</span>`;
     const sw = serverWhy();
-    const cls = String(rc.license_class || "general").replace(/^./, (c) => c.toUpperCase());
+    // No class from the radio's server: it applies General, and says so here (2026-12-12).
+    const cls = rc.license_class ? String(rc.license_class).replace(/^./, (c) => c.toUpperCase()) : "General (assumed)";
     const checks = [
       [!sw, sw ? ("wired" in rc ? "This radio can't send CW" : "Radio server needs an update") : `Keyer ready · ${esc(cls)} privileges`,
         sw || "The radio checks your privileges at the band edges before it keys."],
@@ -163,7 +164,7 @@
         </div>
         <div class="cw-pills">${listen}${scope}</div>
       </div>
-      <div class="cw-ready"><span class="label">Ready to send</span>
+      <div class="cw-ready"><span class="label">CW setup</span>
         ${checks.map(([ok, txt, tip]) => `<span class="cw-check ${ok ? "ok" : "no"}" title="${esc(tip)}">${ok ? "✓" : "!"} ${txt}</span>`).join("")}
         ${fix}${semi}
       </div>

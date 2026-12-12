@@ -77,10 +77,12 @@ const navGroups = (() => {
   }
 
   // The collapsed group's dot: on the air beats part-down (Mesh with one
-  // node of several not connected) beats connected beats off.
+  // node of several not connected) beats an opportunity (the Roster's new
+  // DXCC, 2026-12-12: it borrowed the on-air dot) beats connected beats off.
+  const PRECEDENCE = ["tx", "warn", "opp", "ok", "off"];
   function dotOf(members) {
     const dots = members.map((m) => m.dot || "");
-    return dots.includes("tx") ? "tx" : dots.includes("warn") ? "warn" : dots.includes("ok") ? "ok" : dots.includes("off") ? "off" : "";
+    return PRECEDENCE.find((d) => dots.includes(d)) || "";
   }
 
   // The group whose menu is open, if any. Kept here, not in the DOM: the pages
@@ -201,5 +203,5 @@ const navGroups = (() => {
   // Order anything (overview cards) by group: radios first, tools last.
   const rank = (group) => GROUPS.findIndex((g) => g.id === (KNOWN.has(group) ? group : "tools"));
 
-  return { render, rank, GROUPS };
+  return { render, rank, dotOf, GROUPS };
 })();

@@ -71,7 +71,7 @@ const station = (() => {
         const t = M.any ? {} : (addons.tab(M.addons[0]) || {});
         // Its add-on's badge, and the small count beside its name (sub), as that add-on's tab had them.
         items.push({ id: `operate/${M.id}`, group: "operate", label: M.label, badge: t.badge || "", sub: t.sub || "",
-          dot: t.dot === "tx" ? "tx" : M.id === nowMode.id ? "ok" : "",
+          dot: t.dot === "tx" || t.dot === "opp" ? t.dot : M.id === nowMode.id ? "ok" : "",
           title: `${M.title}${M.id === nowMode.id ? " (the focus radio is in this mode now)" : ""}` });
       }
     }
@@ -1605,7 +1605,11 @@ const station = (() => {
     if (!on.length && unk) { el.innerHTML = unk; return; }
     if (!on.length) {
       const w = wlOn ? winlink.summary() : null;
-      el.innerHTML = `<div class="mc-air-row"><i class="st-dot ok"></i><span><b>Nothing on the air</b>` +
+      // What the station knows is its own radios (2026-12-12, UX build PR 3):
+      // "Nothing on the air" read as a claim about the band. With no radio
+      // here at all, say that, not that none is transmitting.
+      const none = !present().length;
+      el.innerHTML = `<div class="mc-air-row"><i class="st-dot ${none ? "off" : "ok"}"></i><span><b>${none ? "No HF radios connected" : "No HF radios transmitting"}</b>` +
         (w && (w.listening || w.inbound) ? `<span class="mc-dim"> · Winlink: ${esc(w.text)}</span>` : "") + `</span></div>`;
       return;
     }
