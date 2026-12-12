@@ -3,17 +3,42 @@
 // The Roster tab: who JTDX is hearing now (the logbook sync's intake), each
 // coloured by what the station still needs (logsync_needs: new DXCC, new on
 // this band or in this mode, new grid, not yet confirmed, new call), with a
-// LoTW marker, distance and bearing. Click a row to ask JTDX to answer that
-// station: a Reply, exactly as a double-click in JTDX would be. Ranch Radio
+// LoTW marker, distance and bearing.
+//
+// Inspect first, Reply deliberately (2026-12-12, UX build PR 2): a click on
+// a callsign, or on a row's empty space, opens its call card and sends no
+// Reply. Each row has its own Reply button, which asks JTDX to answer that
+// decode, exactly as a double-click in JTDX would; it is enabled only while
+// static/ui/roster-actions.js (decideRoster) says the decode is current and
+// this page may operate, and it is decided again at the click. Ranch Radio
 // never enables transmit; JTDX's own double-click setting decides that.
+//
+// The bar (filters, counts, alert), the status line and the table header are
+// made once at mount; a snapshot or push patches the counts and the rows by
+// decode key, so a focused filter or button keeps the keyboard (the whole
+// table was rebuilt on every push, 2026-12-12 review: a focused checkbox was
+// lost to BODY).
 //
 // Server: addons/roster.py ({"roster": {band, mode, dial, rows, needs}} in
 // the snapshot and in pushes). Uses common.js (esc, toast) and send().
 
 (() => {
-  let body = null, snap = {}, alerted = new Set();
-  const opt = Object.assign({ cq: false, needs: false, alert: "off" },
-    JSON.parse(localStorage.getItem("roster.opts") || "{}"));
+  let body = null, snap = {}, alerted = new Set(), on = false;
+  let gen = 0, snapConn = null;          // the station socket's generation; the snapshot's (null: its socket closed)
+  let els = null;                        // the mounted skeleton
+  const rowsByKey = new Map();           // key -> the latest snapshot's row
+  const trs = new Map();                 // key -> <tr>
+  const DEFAULTS = { cq: false, needs: false, alert: "off" };
+  const opt = { ...DEFAULTS };
+  // Bad or blocked storage: the defaults, and this visit's choices kept in memory.
+  try {
+    const o = JSON.parse(localStorage.getItem("roster.opts") || "{}");
+    if (o && typeof o === "object") {
+      if (typeof o.cq === "boolean") opt.cq = o.cq;
+      if (typeof o.needs === "boolean") opt.needs = o.needs;
+      if (typeof o.alert === "string") opt.alert = o.alert;
+    }
+  } catch (e) { /* the defaults */ }
   const NEED = {
     dxcc: ["New DXCC", "rs-dxcc"], dxcc_band: ["New band", "rs-band"], dxcc_mode: ["New mode", "rs-mode"],
     grid: ["New grid", "rs-grid"], grid_band: ["Grid on band", "rs-gridband"], grid_mode: ["Grid in mode", "rs-gridmode"],
@@ -21,6 +46,7 @@
   };
   const RANK = ["dxcc", "dxcc_band", "dxcc_mode", "grid", "grid_band", "grid_mode", "dxcc_unconfirmed", "call_band_mode"];
   const ALERTS = { off: -1, dxcc: 0, band: 1, grid: 5, any: 7 };   // indexes into RANK: "grid" takes grid_mode too
+  if (!(opt.alert in ALERTS)) opt.alert = "off";
 
   // Strong needs on the decoding band (UX plan PR 3a, 2026-11-19): one filter
   // for this tab's Shack card and the band strip (via data()). A
@@ -41,22 +67,57 @@
              unconfirmed: rows.filter((r) => r.need === "dxcc_unconfirmed").length,
              new_calls: rows.filter((r) => r.need === "call_band_mode").length };
   }
-  function take(s) { snap = s; snapAt = Date.now(); }
+  function take(s) {
+    snap = s; snapAt = Date.now(); snapConn = gen;
+    rowsByKey.clear();
+    for (const r of s?.roster?.rows || []) rowsByKey.set(r.key, r);
+  }
+
+  // The station's socket closed (station.js): what this snapshot offered to
+  // answer belonged to that connection. Nothing is answerable until the next
+  // snapshot arrives on the new one.
+  window.addEventListener("rr:station-closed", () => { gen++; snapConn = null; patchReplies(); });
+  window.addEventListener("rr:auth", () => patchReplies());
+
+  // The one decision, for both surfaces (this tab and the Shack's Now).
+  // Missing decision script: unavailable, never a fallback to replying.
+  function decide(action, target) {
+    const fn = globalThis.RRUI?.decideRoster;
+    if (typeof fn !== "function") return { result: "unavailable", why: "Reply is unavailable on this page." };
+    return fn({ action, target, row: target ? rowsByKey.get(target.key) || null : null,
+                snap: snap.roster ? { band: snap.roster.band, mode: snap.roster.mode, at: snapAt, conn: snapConn } : null,
+                now: Date.now(), role: window.rrAuth?.role, addonOn: on && !snap.error });
+  }
 
   // A Reply to one decode: the only way this page asks JTDX to answer a
-  // station. A row click here and a click in the Shack's Now row (UX
-  // plan PR 3b, 2026-11-19, through window.roster) both come through it, so
-  // the two send the same message and JTDX's outcome comes back the same way
-  // (addons/roster.py's notice, a toast). It sends nothing else.
+  // station, once per explicit activation and only when decide() allows it.
+  // JTDX's outcome comes back as addons/roster.py's notice (a toast); a
+  // dispatch is never reported as success.
   function reply(key, call) { send({ t: "addon", addon: "roster", do: "reply", key, call }); }
+  function tryReply(target) {
+    const d = decide("reply", target);
+    if (d.result !== "reply") { toast(d.why, "warn"); patchReplies(); return false; }
+    reply(target.key, target.call);
+    return true;
+  }
   function tipFor(r) {
-    return r.answer === "cq" ? `Click to answer ${r.call}'s CQ in JTDX`
+    return r.answer === "cq" ? `Reply answers ${r.call}'s CQ in JTDX`
       : r.answer === "line" ? `${r.call} isn't calling CQ: JTDX answers this only if its UDP reply filter accepts any message`
       : `Nothing fresh from ${r.call} to answer`;
   }
-  window.roster = { reply };
+  // For the Shack's Now (station.js): the call card's Reply action for one
+  // decode, decided now and again when pressed.
+  function action(key, call) {
+    const target = { key, call, conn: snapConn };
+    const d = decide("reply", target);
+    return { label: `Reply to ${call} in JTDX`, enabled: d.result === "reply", why: d.why,
+             run: () => tryReply(target) };
+  }
+  window.roster = { action };
 
-  function save() { localStorage.setItem("roster.opts", JSON.stringify(opt)); }
+  function save() {
+    try { localStorage.setItem("roster.opts", JSON.stringify(opt)); } catch (e) { /* kept in memory for this visit */ }
+  }
 
   function beep() {
     try {
@@ -81,72 +142,179 @@
     }
   }
 
+  const COLS = [
+    ["Call", "rs-call"], ["To", "rs-to"], ["Entity", "rs-c-entity"], ["Grid", "rs-c-grid"], ["Distance", "rs-num rs-dist"],
+    ["dB", "rs-num rs-snr"], ["DF", "rs-num rs-c-df"], ["Need", "rs-need"], ["Message", "rs-msg rs-c-msg"], ["Age", "rs-num rs-c-age"],
+  ];
+
+  function mount(b) {
+    body = b;
+    rowsByKey.clear(); trs.clear();
+    b.innerHTML = `<h2 class="rs-h" tabindex="-1">Roster</h2>
+      <div class="rs-bar stat">
+        <span class="rs-where"></span><span class="rs-heard"></span><span class="rs-dx"></span>
+        <label><input type="checkbox" class="rs-o rr-check" data-o="cq"> CQ only</label>
+        <label><input type="checkbox" class="rs-o rr-check" data-o="needs"> needs only</label>
+        <label>alert <select class="rs-alert rr-select">${Object.keys(ALERTS).map((k) => `<option>${k}</option>`).join("")}</select></label>
+      </div>
+      <div class="rs-status st-empty" role="status"></div>
+      <div class="rs-hint">Select a call for details. Reply asks JTDX to answer.</div>
+      <table class="rs-t"><thead><tr>${COLS.map(([h, c]) => `<th class="${c.split(" ").filter((x) => x.startsWith("rs-c-")).join(" ")}">${h}</th>`).join("")}</tr></thead><tbody></tbody></table>`;
+    els = { head: b.querySelector(".rs-h"), where: b.querySelector(".rs-where"), heard: b.querySelector(".rs-heard"),
+            dx: b.querySelector(".rs-dx"), status: b.querySelector(".rs-status"), hint: b.querySelector(".rs-hint"),
+            table: b.querySelector(".rs-t"), tbody: b.querySelector(".rs-t tbody"), bar: b.querySelector(".rs-bar"),
+            alert: b.querySelector(".rs-alert"), checks: [...b.querySelectorAll(".rs-o")] };
+    for (const c of els.checks) {
+      c.checked = !!opt[c.dataset.o];
+      c.addEventListener("change", () => { opt[c.dataset.o] = c.checked; save(); render(); });
+    }
+    els.alert.value = opt.alert;
+    els.alert.addEventListener("change", () => {
+      opt.alert = els.alert.value; save();
+      if (opt.alert !== "off" && window.Notification && Notification.permission === "default") Notification.requestPermission();
+    });
+    // One delegated click path (pointer, Enter and Space all arrive as a
+    // click on a native button). Nested controls first; a row's empty
+    // space inspects. Nothing here falls through to a Reply.
+    els.tbody.addEventListener("click", (e) => {
+      const tr = e.target.closest(".rs-row");
+      if (!tr) return;
+      const target = { key: tr.dataset.key, call: tr.dataset.call, conn: Number(tr.dataset.conn) };
+      if (e.target.closest(".rs-reply")) { tryReply(target); return; }
+      if (!e.target.closest(".rs-callbtn")) {
+        if (e.target.closest("a, button, input, select")) return;
+        if (String(getSelection?.() || "")) return;             // selecting text is not a click
+      }
+      if (decide("inspect", target).result !== "inspect") return;
+      e.stopPropagation();                // the card's outside-click must not see the click that opened it
+      inspect(tr);
+    });
+    render();
+  }
+
+  function inspect(tr) {
+    const btn = tr.querySelector(".rs-callbtn"), r = rowsByKey.get(tr.dataset.key);
+    if (!window.callcard || !btn) return;
+    // Beside the whole Call cell, so the row's Reply stays in reach; focus
+    // comes back to the callsign.
+    callcard.open(tr.dataset.call, btn.closest("td"), { grid: r?.grid, band: r?.band, mode: r?.mode, opener: btn, fallback: els.head });
+  }
+
+  function cell(tr, i) { return tr.children[i]; }
+  function set(el, html) { if (el.innerHTML !== html) el.innerHTML = html; }
+
+  function makeRow(r) {
+    const tr = document.createElement("tr");
+    tr.dataset.key = r.key;
+    tr.dataset.call = r.call;
+    for (const [, c] of COLS) { const td = document.createElement("td"); td.className = c; tr.append(td); }
+    const call = cell(tr, 0);
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "rs-callbtn"; btn.setAttribute("data-cc-opener", "");
+    const lotw = document.createElement("span");
+    const rep = document.createElement("button");
+    rep.type = "button"; rep.className = "rs-reply"; rep.textContent = "Reply";
+    call.append(btn, lotw, rep);
+    return tr;
+  }
+
+  function patchRow(tr, r) {
+    const [label, cls] = NEED[r.need] || ["", "rs-none"];
+    tr.className = `rs-row ${cls}${r.to_me ? " rs-me" : ""}${r.answer === "cq" ? "" : " rs-nocq"}`;
+    tr.dataset.conn = String(snapConn);
+    const btn = tr.querySelector(".rs-callbtn");
+    if (btn.textContent !== r.call) btn.textContent = r.call;
+    btn.setAttribute("aria-label", `Details for ${r.call}`);
+    btn.title = `What the logbook says about ${r.call}`;
+    const lotw = btn.nextElementSibling;
+    lotw.className = r.lotw ? "rs-lotw" : "";
+    lotw.title = r.lotw ? "uses LoTW" : "";
+    lotw.textContent = r.lotw ? "L" : "";
+    tr.querySelector(".rs-reply").setAttribute("aria-label", `Reply to ${r.call} in JTDX`);
+    set(cell(tr, 1), r.cq ? `CQ${r.cq_word ? " " + esc(r.cq_word) : ""}` : r.to_me ? "<b>you</b>" : esc(r.to || ""));
+    set(cell(tr, 2), esc(r.entity));
+    set(cell(tr, 3), esc(r.grid));
+    set(cell(tr, 4), r.km != null ? `${esc(r.km.toLocaleString())} km<span class="rs-c-brg"> ${esc(r.bearing)}°</span>` : "");
+    set(cell(tr, 5), esc(r.snr));
+    set(cell(tr, 6), esc(r.df));
+    set(cell(tr, 7), esc(label));
+    set(cell(tr, 8), esc(r.message));
+    set(cell(tr, 9), `${esc(r.age)}s`);
+  }
+
+  // Each Reply button: enabled only while the decision allows it.
+  function patchReplies() {
+    for (const tr of trs.values()) {
+      const b = tr.querySelector(".rs-reply"), r = rowsByKey.get(tr.dataset.key);
+      const d = decide("reply", { key: tr.dataset.key, call: tr.dataset.call, conn: Number(tr.dataset.conn) });
+      const ok = d.result === "reply";
+      b.disabled = !ok;
+      b.title = ok ? (r ? tipFor(r) : "") : d.why;
+    }
+  }
+
   function render() {
-    if (!body) return;
-    if (snap.error) { body.innerHTML = `<div class="st-empty">${esc(snap.error)}</div>`; return; }
+    if (!body || !els) return;
     const R = snap.roster;
-    if (!R) { body.innerHTML = `<div class="st-empty">Waiting for JTDX…</div>`; return; }
-    let rows = R.rows || [];
+    const status = snap.error ? snap.error : !R ? "Waiting for JTDX…" : "";
+    let rows = R?.rows || [];
     if (opt.cq) rows = rows.filter((r) => r.cq || r.to_me);
     if (opt.needs) rows = rows.filter((r) => r.need || r.to_me);
-    const n = R.needs;
-    const head = `<div class="rs-bar stat">
-        <span><b>${esc(R.band || "?")}</b> ${esc(R.mode || "")} ${R.dial ? (R.dial / 1e6).toFixed(3) : ""}</span>
-        <span>${(R.rows || []).length} heard</span>
-        ${n ? `<span title="worked / confirmed">DXCC ${n.dxcc_worked}/${n.dxcc_confirmed} · grids ${n.grids_worked}/${n.grids_confirmed}</span>` : `<span class="lb-bad">needs: building…</span>`}
-        <label><input type="checkbox" class="rs-o rr-check" data-o="cq" ${opt.cq ? "checked" : ""}> CQ only</label>
-        <label><input type="checkbox" class="rs-o rr-check" data-o="needs" ${opt.needs ? "checked" : ""}> needs only</label>
-        <label>alert <select class="rs-alert rr-select">${Object.keys(ALERTS).map((k) => `<option${k === opt.alert ? " selected" : ""}>${k}</option>`).join("")}</select></label>
-      </div>`;
-    const tr = rows.map((r) => {
-      const [label, cls] = NEED[r.need] || ["", "rs-none"];
-      const tip = tipFor(r);
-      return `<tr class="rs-row ${cls}${r.to_me ? " rs-me" : ""}${r.answer === "cq" ? "" : " rs-nocq"}" data-key="${esc(r.key)}" data-call="${esc(r.call)}" title="${esc(tip)}">
-        <td class="rs-call">${esc(r.call)}${r.lotw ? ` <span class="rs-lotw" title="uses LoTW">L</span>` : ""}${window.callcard ? callcard.button(r) : ""}</td>
-        <td>${r.cq ? `CQ${r.cq_word ? " " + esc(r.cq_word) : ""}` : r.to_me ? "<b>you</b>" : esc(r.to || "")}</td>
-        <td class="rs-c-entity">${esc(r.entity)}</td><td class="rs-c-grid">${esc(r.grid)}</td>
-        <td class="rs-num">${r.km != null ? `${r.km.toLocaleString()} km<span class="rs-c-brg"> ${r.bearing}°</span>` : ""}</td>
-        <td class="rs-num">${r.snr}</td><td class="rs-num rs-c-df">${r.df}</td>
-        <td class="rs-need">${esc(label)}</td><td class="rs-msg rs-c-msg">${esc(r.message)}</td><td class="rs-num rs-c-age">${r.age}s</td></tr>`;
-    }).join("");
-    // A click's Reply is easy to miss in a tooltip, and JTDX may refuse it
-    // (2026-11-19, UX plan PR 0.3): say so on the page once there are rows.
-    const hint = `<div class="rs-hint">Click a station to answer it in JTDX (it answers a CQ; other messages only if its settings allow).</div>`;
-    body.innerHTML = head + (rows.length ? `${hint}<table class="rs-t"><tr><th>Call</th><th>To</th><th class="rs-c-entity">Entity</th><th class="rs-c-grid">Grid</th>
-        <th>Distance</th><th>dB</th><th class="rs-c-df">DF</th><th>Need</th><th class="rs-c-msg">Message</th><th class="rs-c-age">Age</th></tr>${tr}</table>`
-      : `<div class="st-empty">Nothing ${opt.cq || opt.needs ? "matching the filters " : ""}heard in the last two minutes.</div>`);
-    for (const c of body.querySelectorAll(".rs-o")) c.onchange = () => { opt[c.dataset.o] = c.checked; save(); render(); };
-    const al = body.querySelector(".rs-alert");
-    al.onchange = () => {
-      opt.alert = al.value; save();
-      if (opt.alert !== "off" && window.Notification && Notification.permission === "default") Notification.requestPermission();
-    };
-    for (const row of body.querySelectorAll(".rs-row")) {
-      row.onclick = (e) => {
-        if (e.target.closest(".cc-info")) return;      // the call card's button is never a Reply (2026-11-19, PR 4b)
-        reply(row.dataset.key, row.dataset.call);
-      };
+    const n = R?.needs;
+    els.bar.hidden = !!snap.error || !R;
+    if (R) {
+      set(els.where, `<b>${esc(R.band || "?")}</b> ${esc(R.mode || "")} ${R.dial ? (R.dial / 1e6).toFixed(3) : ""}`);
+      els.heard.textContent = `${(R.rows || []).length} heard`;
+      set(els.dx, n ? `<span title="worked / confirmed">DXCC ${esc(n.dxcc_worked)}/${esc(n.dxcc_confirmed)} · grids ${esc(n.grids_worked)}/${esc(n.grids_confirmed)}</span>`
+        : `<span class="lb-bad">needs: building…</span>`);
     }
-    window.callcard?.wire(body);
+    const empty = !status && !rows.length ? `Nothing ${opt.cq || opt.needs ? "matching the filters " : ""}heard in the last two minutes.` : "";
+    els.status.textContent = status || empty;
+    els.status.hidden = !(status || empty);
+    els.hint.hidden = !rows.length;
+    els.table.hidden = !rows.length;
+
+    // Rows by key: reuse, patch, reorder, drop. Focus inside a row that
+    // moves is put back on the same control; inside one that goes, on the
+    // heading. Focus elsewhere is left alone.
+    const act = document.activeElement;
+    const focusTr = act && els.tbody.contains(act) ? act.closest(".rs-row") : null;
+    const focusKey = focusTr?.dataset.key, focusWhat = act?.classList.contains("rs-reply") ? ".rs-reply" : ".rs-callbtn";
+    const want = new Set(rows.map((r) => r.key));
+    for (const [k, tr] of trs) if (!want.has(k)) { tr.remove(); trs.delete(k); }
+    let at = els.tbody.firstElementChild;
+    for (const r of rows) {
+      let tr = trs.get(r.key);
+      if (!tr) { tr = makeRow(r); trs.set(r.key, tr); }
+      patchRow(tr, r);
+      if (tr === at) at = at.nextElementSibling;
+      else els.tbody.insertBefore(tr, at);
+    }
+    patchReplies();
+    if (focusKey && document.activeElement !== act) {
+      const tr = trs.get(focusKey);
+      (tr ? tr.querySelector(focusWhat) : els.head)?.focus();
+    }
   }
 
   addons.register("roster", {
-    mount(b) { body = b; render(); },
-    hello(s) { take(s || {}); render(); },
+    mount(b) { mount(b); },
+    hello(s) { on = true; take(s || {}); render(); },
     event(m) {
       if (m.callcard) { window.callcard?.answer(m.callcard); return; }     // a call card's answer (static/callcard.js)
-      if (m.roster) { take({ roster: m.roster }); alertFor(m.roster.rows || []); render(); }
+      if (m.roster) { on = true; take({ roster: m.roster }); alertFor(m.roster.rows || []); render(); }
     },
-    off() { snap = {}; if (body) body.innerHTML = ""; },
+    off() { on = false; snap = {}; snapConn = null; rowsByKey.clear(); render(); },
     // UX plan 5.3: the snapshot plus the strong-needs counts (null: unknown),
     // and the first five of those rows for the Shack's Now row (PR 3b),
     // in the server's order (to you, then need, then signal), each with its
-    // need's name and the click's tooltip as this tab gives them.
+    // need's name, band and mode (its call card's context) and the Reply's
+    // tooltip as this tab gives it.
     data() {
       const c = needCounts();
       return { ...snap, need_counts: c && { ...c, strong: c.strong.length,
         now: c.strong.slice(0, 5).map((r) => ({ key: r.key, call: r.call, need: r.need, label: (NEED[r.need] || [r.need])[0],
-          entity: r.entity, snr: r.snr, to_me: r.to_me, tip: tipFor(r) })) } };
+          entity: r.entity, snr: r.snr, to_me: r.to_me, grid: r.grid, band: r.band, mode: r.mode, tip: tipFor(r) })) } };
     },
     tab() {
       const rows = snap.roster?.rows || [];

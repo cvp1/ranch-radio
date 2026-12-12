@@ -5,7 +5,8 @@ group, the page in headless Chromium (muted). Nothing transmits.
   it prints the station's address on loopback, and serves it
   the station page's Roster shows the README fixture's made-up stations,
     and the Map their decodes (from a fresh socket's hello, the server's word)
-  a Roster click answers that this is the demo, and reaches no JTDX
+  a Roster row click opens the call card; its Reply answers that this is
+    the demo, and reaches no JTDX
   the radio behind it is the simulator
   this process's HOME is untouched (the sentinel's own snapshot of the
     station's directories), and no host file appears
@@ -98,11 +99,18 @@ try:
     b.goto(url + "#/roster")
     n = b.wait("document.querySelectorAll('#view-addon-roster .rs-row').length", 20)
     check("the page shows the Roster's rows", n, len(F.ROSTER["rows"]))
+    # A row click inspects (the call card) and sends nothing; Reply is its own
+    # button (2026-12-12, UX build PR 2), and in the demo it answers that it is one.
     b.js("document.querySelector('#view-addon-roster .rs-row[data-call=\"VK2ABC\"] td').click()")
+    check("a Roster row click opens the call card", bool(b.wait(
+        "(() => { const p = document.querySelector('.cc-pop'); return !!p && !p.hidden; })()", 10)), True)
+    rep = "#view-addon-roster .rs-row[data-call=\"VK2ABC\"] .rs-reply"
+    b.wait(f"document.querySelector('{rep}') && !document.querySelector('{rep}').disabled", 10)
+    b.js(f"document.querySelector('{rep}').click()")
     said = b.wait("[...document.querySelectorAll('#toasts .toast')].map((t) => t.textContent).join(' | ')"
                   " .includes('demo') && [...document.querySelectorAll('#toasts .toast')].map((t) => t.textContent)"
                   ".join(' | ')", 10)
-    check("a Roster click says it is the demo; no JTDX is reached", "no JTDX" in str(said), True)
+    check("the Roster's Reply says it is the demo; no JTDX is reached", "no JTDX" in str(said), True)
 finally:
     if b:
         b.close()

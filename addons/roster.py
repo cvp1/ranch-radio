@@ -1,7 +1,7 @@
 """Roster add-on: who JTDX is hearing now, marked by what you still need
 (new DXCC, new on this band or mode, new grid, not yet confirmed, new call),
-with a click that asks JTDX to answer that station, as a double-click in
-JTDX (or GridTracker's call roster) would.
+with a Reply button that asks JTDX to answer that station, as a double-click
+in JTDX (or GridTracker's call roster) would; a callsign opens its call card.
 
 The roster comes from the logbook sync (logsync.py, a station module): its
 intake already hears JTDX, and its ledger is what "worked" and "confirmed"
@@ -20,7 +20,7 @@ from . import Addon
 class Roster(Addon):
     name = "roster"
     label = "Roster"
-    title = "Who JTDX hears now, by what you still need; click to answer"
+    title = "Who JTDX hears now, by what you still need; Reply to answer"
     group = "tools"
     css = True
 

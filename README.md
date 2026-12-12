@@ -131,8 +131,8 @@ or larger.
   rig bar says the same, the bell counts it, and the on-air row says that
   radio's state is not known instead of calling it on or off the air.
 - **Now** lists up to five fresh stations JTDX decoded that you need (a new
-  DXCC, band, mode or grid). A click answers one through JTDX, exactly as a
-  click on its Roster row does. Beside it, **Log** shows QSOs, DXCC and
+  DXCC, band, mode or grid). A click opens that station's call card, which
+  has a **Reply** button: the same Reply as the Roster's. Beside it, **Log** shows QSOs, DXCC and
   grids worked and confirmed.
 - **Keys:** 1 to 9 open a card's tab, and 0 comes back.
 
@@ -205,9 +205,10 @@ marks and links to the Propagation tab, which has every band in full.
   and a note says why. On a station with auto-tune a band change transmits
   a tune carrier, and every control that can change band says so in its
   tooltip.
-- **Call cards.** The ⓘ beside a call on the Roster, or a station on the
-  Map, shows what your logbook has with that call: recent QSOs, what's
-  confirmed, and what it still needs. It never sends a reply.
+- **Call cards.** A callsign on the Roster, a station in the Shack's Now
+  or on the Map shows what your logbook has with that call: recent QSOs,
+  what's confirmed, and what it still needs. Opening one never sends a
+  reply.
 
 ![A call card open over the Roster: two QSOs with JA5XYZ, one confirmed](docs/images/callcard.png)
 
@@ -297,8 +298,8 @@ Ctrl-C stops it. Nothing is installed and nothing can transmit.
 It prints an address on this machine, `http://127.0.0.1:<port>/`. Open it:
 a station page with a simulated IC-7300 behind it, and a Roster and Map of
 made-up stations. Tune, change band and mode, open the spectrum. A simulated
-radio cannot transmit, and a click on a Roster row says it is the demo rather
-than reaching JTDX. Ctrl-C stops it. The demo writes no host file, starts no
+radio cannot transmit, and a Roster Reply says it is the demo rather than
+reaching JTDX. Ctrl-C stops it. The demo writes no host file, starts no
 service and leaves your home directory alone: everything it runs lives in a
 scratch directory it removes on exit. Ready for the real thing: install below.
 
@@ -458,7 +459,7 @@ tab. Each row is the short version; the full table is under it.
 | `imaging` | SSTV pictures and HF weather fax, decoded from a radio's audio | numpy |
 | `qso` | Log a phone or CW contact by hand, with a QRZ lookup | `logsync` |
 | `logsync` | Every QSO JTDX logs, to Wavelog, QRZ and LoTW | their keys; TQSL |
-| `roster` | Who JTDX hears now, coloured by what you still need; click to answer | `logsync` |
+| `roster` | Who JTDX hears now, coloured by what you still need; a call for details, Reply to answer | `logsync` |
 | `map` | Who you hear, who hears you and what is on the air, on a map | `logsync` |
 | `grids` | The grid squares you still need, by mode and band | `logsync` |
 | `logbook` | Your web logbook (Wavelog, Cloudlog) in a tab | a logbook with a web page |
@@ -1193,11 +1194,14 @@ tab.
   sent and its age are left out first, then the entity, grid and DF, and
   in a narrow pane or on a phone it is Call, To, Distance, dB and Need, with
   the bearing giving way last. Filters: CQ only, needs only; an optional alert (sound and a
-  browser notification) at a chosen need level. **Click a row to answer that
-  station**: JTDX gets a Reply, exactly as if you had double-clicked the line
-  in JTDX. Ranch Radio never enables transmit: whether JTDX starts calling is
-  JTDX's own double-click setting. A decode older than 45 s can't be
-  answered. Needs the logbook sync in unicast relay mode (its intake hears
+  browser notification) at a chosen need level. **A callsign (or a row)
+  opens its call card; the row's Reply button answers that station**: JTDX
+  gets a Reply, exactly as if you had double-clicked the line in JTDX. Ranch
+  Radio never enables transmit: whether JTDX starts calling is JTDX's own
+  double-click setting. Reply is offered only for a decode on the current
+  band and mode, under 60 s old, from a page that may operate (not
+  read-only); the station checks again and a decode older than 60 s can't
+  be answered. Needs the logbook sync in unicast relay mode (its intake hears
   JTDX and answers on the relay's path).
 
 </details>

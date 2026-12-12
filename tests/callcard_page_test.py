@@ -3,10 +3,11 @@ info button and the Map's station card; 2026-11-19, UX plan PR 4b), in a real
 browser. No server: the page's own CSS and scripts, a stub add-on registry,
 send() recorded and the station's answers handed in as it would send them.
 
-  button    every Roster row has an info button
+  button    every Roster row's callsign is a button that opens the card
+            (2026-12-12, UX build PR 2: it was a 13 px info button)
   click     a click on it asks the station once (do: "lookup", the row's
-            call, grid, band and mode) and sends no Reply; a click on the
-            row itself still does
+            call, grid, band and mode) and sends no Reply; the row's own
+            Reply button does
   late      the card moved on to another call: the first call's answer,
             arriving late, is ignored; the current one fills the card
   answer    the QSOs, the confirmed tick, the need; a Roster push redraws
@@ -130,6 +131,8 @@ try:
       document.body.innerHTML = '<div class="panel addon addon-roster"><div class="addon-body" id="rs"></div></div>' +
         '<div class="panel addon addon-map"><div class="addon-body" id="mapbox" style="height:420px"></div></div>';
     })()""" % json.dumps(css))
+    setup("window.rrAuth = {role: 'operator'}")
+    setup((ROOT / "static/ui/roster-actions.js").read_text())
     setup((ROOT / "static/callcard.js").read_text())
     setup((ROOT / "static/basemaps.js").read_text() + "; window.basemaps = basemaps;")
     setup((ROOT / "static/addons/map.js").read_text())
@@ -137,10 +140,11 @@ try:
     setup("__impl.roster.mount(document.getElementById('rs')); __impl.roster.hello(" + json.dumps({"roster": view}) + ")")
     b.wait("document.querySelectorAll('#rs .rs-row').length === 3", 10)
 
-    check("button: one info button on every Roster row",
-          b.js("[...document.querySelectorAll('#rs .rs-row')].map((r) => r.querySelectorAll('.cc-info').length)"), [1, 1, 1])
+    check("button: every Roster row's callsign is a button",
+          b.js("[...document.querySelectorAll('#rs .rs-row')].map((r) => r.querySelector('.rs-callbtn')?.textContent === r.dataset.call)"),
+          [True, True, True])
 
-    click("#rs .rs-row[data-call=\"VK2ABC\"] .cc-info")
+    click("#rs .rs-row[data-call=\"VK2ABC\"] .rs-callbtn")
     b.wait(f"{POP} && !{POP}.hidden", 5)
     s = sent()
     check("click: the info button asks the station once, with the row's call, grid, band and mode",
@@ -151,7 +155,7 @@ try:
     check("  the card opens, waiting", b.js(POP_TEXT), "VK2ABC QRZ ↗ Looking it up in the logbook…")
     first = s[0]["id"]
 
-    click("#rs .rs-row[data-call=\"JA5XYZ\"] .cc-info")
+    click("#rs .rs-row[data-call=\"JA5XYZ\"] .rs-callbtn")
     b.wait(f"window.__sent.length === 2 && {POP_TEXT}.startsWith('JA5XYZ')", 5)
     second = sent()[1]["id"]
     check("late: a second card is a second request", (second != first, sent()[1]["call"]), (True, "JA5XYZ"))
@@ -186,13 +190,13 @@ try:
     answer("roster", {"id": second, "call": "JA5XYZ", "more": False, "need": None, "qsos": []})
     check("  an answer after that is ignored", b.js(f"{POP}.hidden || {POP_TEXT}"), True)
 
-    click("#rs .rs-row[data-call=\"VK2ABC\"] .cc-info")
+    click("#rs .rs-row[data-call=\"VK2ABC\"] .rs-callbtn")
     b.wait(f"{POP} && !{POP}.hidden", 5)
     answer("roster", {"id": sent()[-1]["id"], "error": "not a callsign"})
     check("malformed: the station's answer is the card's error",
           b.js(f"{POP}.querySelector('.cc-err')?.textContent"), "not a callsign")
-    click("#rs .rs-row[data-call=\"VK2ABC\"] .rs-c-age")      # clear of the card, which sits beside the button
-    check("  a click outside closes it, and a click on the row is still a Reply",
+    click("#rs .rs-row[data-call=\"VK2ABC\"] .rs-reply")      # clear of the card, which sits beside the callsign
+    check("  a click outside closes it, and the row's Reply button is a Reply",
           (b.js(f"{POP}.hidden"), [m["call"] for m in sent() if m.get("do") == "reply"]), (True, ["VK2ABC"]))
 
     # ---- the Map's station card
