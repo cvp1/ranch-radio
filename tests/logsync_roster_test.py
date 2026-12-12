@@ -179,6 +179,41 @@ ro2 = R.Roster(clock=lambda: now[0])
 ro2.add(U.parse_decode(J.decode(msg="CQ N9ABD EN52", df=1200)))
 check("  a decode before any Status: no dial (the scope will not place it)", ro2.view()["rows"][0]["dial"], None)
 
+# ================================================================ a kept CQ is from this band and mode (UX build PR 1, 2026-12-12)
+# A row kept its CQ across a QSY: the published key named the 20 m CQ beside
+# the row's new 40 m band, and a reply would have answered it on 40 m.
+now = [12000.0]
+ro = R.Roster(clock=lambda: now[0])
+ro.status(U.parse_status(J.status(dial=14_074_000, mode="FT8", de="N0CALL", de_grid="FN31")))
+ro.add(U.parse_decode(J.decode(msg="CQ N9ABC EN52", t_ms=1000, df=1200)))
+cq20 = {r["call"]: r for r in ro.view()["rows"]}["N9ABC"]["key"]
+now[0] += 20
+ro.status(U.parse_status(J.status(dial=7_074_000, mode="FT8", de="N0CALL", de_grid="FN31")))
+ro.add(U.parse_decode(J.decode(msg="K1AAA N9ABC -05", t_ms=21000, df=900)))
+row = {r["call"]: r for r in ro.view()["rows"]}["N9ABC"]
+check("cq band: after a QSY the row answers its 40 m line, not the 20 m CQ",
+      (row["band"], row["answer"], row["key"]), ("40m", "line", R.Roster.dkey(ro.rows["N9ABC"]["dec"])))
+check("  and the 20 m CQ's key is refused", ro.for_reply(cq20)[0], None)
+now[0] += 5
+ro.status(U.parse_status(J.status(dial=7_074_000, mode="FT4", de="N0CALL", de_grid="FN31")))
+ro.add(U.parse_decode(J.decode(msg="CQ N9ABC EN52", t_ms=26000, df=900)))
+cq40ft4 = {r["call"]: r for r in ro.view()["rows"]}["N9ABC"]["key"]
+now[0] += 5
+ro.status(U.parse_status(J.status(dial=7_074_000, mode="FT8", de="N0CALL", de_grid="FN31")))
+ro.add(U.parse_decode(J.decode(msg="K1AAA N9ABC RR73", t_ms=31000, df=900)))
+row = {r["call"]: r for r in ro.view()["rows"]}["N9ABC"]
+check("  a mode change drops the kept CQ too", (row["mode"], row["answer"]), ("FT8", "line"))
+check("  and its key is refused", ro.for_reply(cq40ft4)[0], None)
+now = [13000.0]
+ro = R.Roster(clock=lambda: now[0])
+ro.status(U.parse_status(J.status(dial=14_074_000, mode="FT8", de="N0CALL", de_grid="FN31")))
+ro.add(U.parse_decode(J.decode(msg="CQ N9ABC EN52", t_ms=1000, df=1200)))
+now[0] += 20
+ro.add(U.parse_decode(J.decode(msg="K1AAA N9ABC -05", t_ms=21000, df=1200)))
+row = {r["call"]: r for r in ro.view()["rows"]}["N9ABC"]
+check("  same band and mode: the CQ is kept and answered",
+      (row["answer"], (ro.for_reply(row["key"])[0] or {}).get("message")), ("cq", "CQ N9ABC EN52"))
+
 # ================================================================ the engine, end to end through the relay
 
 

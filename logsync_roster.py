@@ -124,14 +124,20 @@ class Roster:
         if not p or p["call"] == self.st.get("de_call"):
             return None
         now, old = self.clock(), self.rows.get(p["call"])
-        cq = {"dec": dec, "at": now} if p["cq"] else (old or {}).get("cq")
+        band, mode = self.st.get("band", ""), self.st.get("mode", "")
+        # A CQ is kept only while the band and mode are the ones it was heard
+        # on (2026-12-12, UX build PR 1): kept across a QSY, its key was
+        # published beside the row's new band, and a reply answered a 20 m CQ
+        # from 40 m.
+        same = bool(old) and old["band"] == band and old["mode"] == mode
+        cq = {"dec": dec, "at": now} if p["cq"] else (old["cq"] if same else None)
         if not p["grid"] and old and old["parsed"]["grid"]:
             p = dict(p, grid=old["parsed"]["grid"])         # "N0CALL K1ABC -10" keeps the grid its CQ gave
         # The dial is stamped at arrival, like the band (2026-11-19, UX plan
         # PR 4a): a row kept across a QSY must place its signal where it was
         # heard (dial + df), never at the snapshot's newer dial.
-        self.rows[p["call"]] = {"dec": dec, "at": now, "parsed": p, "band": self.st.get("band", ""),
-                                "mode": self.st.get("mode", ""), "dial": self.st.get("dial"), "cq": cq}
+        self.rows[p["call"]] = {"dec": dec, "at": now, "parsed": p, "band": band,
+                                "mode": mode, "dial": self.st.get("dial"), "cq": cq}
         return p["call"]
 
     def prune(self):
