@@ -1764,8 +1764,23 @@ function applyConfig(cfg) {
   $("#m-swr").closest(".tm").querySelector(".label").textContent = amp ? "SWR in" : "SWR";
   $("#btn-listen").disabled = !CFG.audio;
   $("#btn-mic").disabled = !CFG.audio || !CFG.tx_allowed;
+  audioWhy();
   txLevel.config(CFG.codec);
   render(); renderMeters();
+}
+
+// Why Listen or Mic can't be used, from what is known without asking for
+// anything (2026-12-12, UX build PR 3: they were greyed with no word on why).
+// Never a permission prompt here: the microphone is asked for only by Mic.
+function audioWhy() {
+  const line = $("#audio-why"), listen = $("#btn-listen"), mic = $("#btn-mic");
+  const both = !CFG.audio ? "Audio unavailable on this station" : "";
+  const micWhy = both || (!CFG.tx_allowed ? "Receive only" : !window.isSecureContext ? "The microphone needs https" : "");
+  line.textContent = micWhy;
+  line.hidden = !micWhy;
+  for (const [b, why] of [[listen, both], [mic, micWhy]]) {
+    if (why) b.setAttribute("aria-describedby", "audio-why"); else b.removeAttribute("aria-describedby");
+  }
 }
 
 function buildControls() {

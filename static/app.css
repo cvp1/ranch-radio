@@ -310,6 +310,9 @@ body.tx .tx-meters { opacity: 1; }
 .audio-row { display: grid; grid-template-columns: 1.6fr 1fr; gap: 8px; }
 .audio-row .tog { flex-direction: row; gap: 8px; height: 46px; }
 .audio-row .tog span { font-size: 13px; }
+/* Why Listen or Mic is unavailable (2026-12-12): one short line, described by aria-describedby. */
+.audio-why { margin: 4px 2px 0; font-size: 12px; color: var(--dim); }
+.audio-why[hidden] { display: none; }
 .vol { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 .vol svg { width: 18px; height: 18px; flex: none; }
 .vol input { flex: 1; accent-color: var(--accent); }

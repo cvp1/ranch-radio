@@ -232,6 +232,15 @@ try:
                                              "dial": {"freq": 7_074_000, "mode": "USB", "tx": False}}) + ")")
     hd = b.js(f"({TEXT})('.cw-headcard')")
     check("status card: frequency, mode, why it won't send", all(w in hd for w in ("7.074.000", "USB", "sending needs CW", "General")), True)
+    # Its heading names what it lists (2026-12-12, UX build PR 3): it said
+    # "Ready to send" over a list that could say the radio would not send.
+    check("  its heading is CW setup, never a ready claim",
+          (b.js(f"({Q})('.cw-ready .label').textContent"), "Ready to send" in hd, "Setup complete" in hd), ("CW setup", False, False))
+    setup("__impl.cw.event(" + json.dumps({"event": "radio_cw", "radio_cw": {"wired": True}}) + ")")
+    check("  no license class from the radio's server: General, said to be assumed",
+          "General (assumed) privileges" in b.js(f"({TEXT})('.cw-headcard')"), True)
+    setup("__impl.cw.event(" + json.dumps({"event": "radio_cw", "radio_cw": {"wired": True, "license_class": "general"}}) + ")")
+    check("  a class it states: not assumed", "(assumed)" in b.js(f"({TEXT})('.cw-headcard')"), False)
     setup(f"({Q})('.cw-tocw').click()")
     check("Switch to CW: api.tune at the same frequency in CW", [(t["freq"], t["mode"]) for t in b.js("__tunes.splice(0)")],
           [(7_074_000, "CW")])

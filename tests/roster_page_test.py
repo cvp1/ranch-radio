@@ -205,6 +205,10 @@ try:
     if not b.wait("matchMedia('(width: 1500px)').matches && document.querySelector('#rs .rs-t').getBoundingClientRect().width > 1000", 10):
         raise SystemExit("setup failed: the page did not go back to 1500 px")
 
+    tab = b.js("__impl.roster.tab()")
+    check("tab: a new DXCC is an opportunity dot with its text, never the TX dot (2026-12-12, PR 3)",
+          (tab.get("dot"), tab.get("title")),
+          ("opp", next(f"{r['call']}: new DXCC" for r in view["rows"] if r["need"] == "dxcc")))
     key = next(r["key"] for r in view["rows"] if r["call"] == "VK2ABC")
     ROW = "#rs .rs-row[data-call=\"VK2ABC\"]"
     POP = "document.querySelector('.cc-pop')"
