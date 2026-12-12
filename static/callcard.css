@@ -25,3 +25,10 @@
 .cc-t th { text-align: left; font-weight: 500; color: var(--dim, #8a93a8); }
 .cc-t th, .cc-t td { padding: 1px 6px 1px 0; white-space: nowrap; }
 .cc-conf { color: #3c9a5f; text-align: center; }
+/* The caller's action (the Shack's Now: Reply), outside the lookup's content (2026-12-12). */
+.cc-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; padding-top: 8px;
+  border-top: 1px solid var(--line, rgba(255, 255, 255, 0.1)); }
+.cc-act-btn { padding: 3px 10px; border-radius: 4px; cursor: pointer; font-weight: 600;
+  color: var(--accent, #6ea8ff); background: transparent; border: 1px solid var(--line-hi, rgba(255, 255, 255, 0.2)); }
+.cc-act-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.cc-pop:focus { outline: none; }

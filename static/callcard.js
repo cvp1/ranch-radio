@@ -10,9 +10,9 @@
 // with that exact call (date, band, mode, confirmed), at most 20, and the need
 // when the decode's grid, band and mode were sent.
 //
-// Read-only: a lookup never writes the ledger and never transmits; the info
-// button's click stops at the button, so it never reaches the Roster row's
-// Reply. A card holds one request at a time (a "slot": the Roster's popover,
+// Read-only: a lookup never writes the ledger and never transmits. Opening a
+// card sends nothing else; a Reply is only ever the caller's own action
+// (open()'s fourth argument), never the card's. A card holds one request at a time (a "slot": the Roster's popover,
 // the Map's card): an answer whose id is not a slot's current one is late,
 // for a card since closed or switched, and is ignored.
 //
@@ -84,8 +84,8 @@ const callcard = (() => {
     paint(slot);
   }
 
-  // The info button for a Roster row. Its own click opens the card and stops
-  // there (the row's click is a Reply to JTDX).
+  // An info button (the Roster's was retired for its callsign button,
+  // 2026-12-12). Its own click opens the card and stops there.
   function button(r) {
     return `<button type="button" class="cc-info" data-cc-call="${esc(r.call)}" data-cc-grid="${esc(r.grid || "")}"
       data-cc-band="${esc(r.band || "")}" data-cc-mode="${esc(r.mode || "")}"
@@ -120,26 +120,62 @@ const callcard = (() => {
 
   // The Roster's card: one popover on the page, outside the table (the
   // table is rebuilt on every push and would take it with it).
-  function open(call, anchor, ctx) {
+  //
+  // action (optional, 2026-12-12 UX build PR 2): {label, enabled, why, run},
+  // the caller's own button (the Shack's Now: Reply to JTDX), outside the
+  // lookup's content so an answer never replaces it. The caller decides and
+  // re-decides; the card only shows it and calls run() on a press.
+  // Focus moves into the card; on close it returns to the opener if it is
+  // still on the page (ctx.opener, else the anchor), else to ctx.fallback
+  // (a heading with tabindex=-1).
+  let opener = null, fallback = null, act = null;
+  function open(call, anchor, ctx = {}, action = null) {
     if (!pop) {
       pop = document.createElement("div");
       pop.className = "cc-pop";
       pop.setAttribute("role", "dialog");
-      pop.addEventListener("click", (e) => { e.stopPropagation(); if (e.target.closest("[data-cc-x]")) close(); });
+      pop.tabIndex = -1;
+      pop.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (e.target.closest("[data-cc-x]")) close();
+        else if (e.target.closest(".cc-act-btn") && act && !e.target.closest(".cc-act-btn").disabled) act.run();
+      });
       document.body.append(pop);
-      document.addEventListener("click", (e) => { if (pop && !pop.hidden && !e.target.closest(".cc-pop, .cc-info")) close(); });
+      // The opening click is still on its way up when this is added: an
+      // opener ([data-cc-opener], the Roster's callsign and row, a Now chip)
+      // is excluded so that click does not close what it opened.
+      document.addEventListener("click", (e) => {
+        if (pop && !pop.hidden && !e.target.closest(".cc-pop, .cc-info, [data-cc-opener]")) close(false);
+      });
       document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pop && !pop.hidden) close(); });
     }
     delete slots.pop;                                    // a fresh look every open
-    pop.innerHTML = `<button type="button" class="cc-x" data-cc-x title="Close" aria-label="Close">✕</button>${block("pop", "roster", call, ctx)}`;
+    opener = ctx.opener || anchor || null;
+    fallback = ctx.fallback || null;
+    act = action;
+    const actHtml = action ? `<div class="cc-act"><button type="button" class="cc-act-btn"${action.enabled ? "" : " disabled"}
+      title="${esc(action.enabled ? action.label : action.why || "")}">${esc(action.label)}</button>
+      ${action.enabled ? "" : `<span class="cc-dim cc-act-why">${esc(action.why || "")}</span>`}</div>` : "";
+    pop.innerHTML = `<button type="button" class="cc-x" data-cc-x title="Close" aria-label="Close">✕</button>${block("pop", "roster", call, ctx)}${actHtml}`;
     pop.setAttribute("aria-label", `Call card for ${call}`);
     pop.hidden = false;
     place(anchor);
+    pop.focus({ preventScroll: true });
   }
 
-  function close() {
-    if (pop) pop.hidden = true;
+  // refocus: false for a click elsewhere (that click has put focus where
+  // the operator wanted it).
+  function close(refocus = true) {
+    if (!pop || pop.hidden) { delete slots.pop; return; }
+    const inside = pop.contains(document.activeElement) || document.activeElement === document.body;
+    pop.hidden = true;
+    act = null;
     delete slots.pop;                                    // its answer, if still coming, is late
+    if (refocus && inside) {
+      const to = opener?.isConnected ? opener : fallback?.isConnected ? fallback : null;
+      to?.focus({ preventScroll: true });
+    }
+    opener = fallback = null;
   }
 
   return { block, answer, button, wire, open, close, slots: () => slots };

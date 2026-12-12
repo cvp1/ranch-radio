@@ -337,9 +337,15 @@ try:
     frame_js("ic7300", "document.querySelector('#btn-arm').setAttribute('aria-checked', 'false')")
     check("  disarmed: out of the way again", frame_js("ic7300", hid), [True, True, True])
 
-    # 3. A Roster row click in the pane.
-    click("#view-addon-roster .rs-row[data-call='VK2ABC'] td")
-    check("3. a row click in the Roster pane sends do: \"reply\"",
+    # 3. The Roster in the pane: a row click inspects; its Reply button replies (2026-12-12, UX build PR 2).
+    click("#view-addon-roster .rs-row[data-call='VK2ABC'] .rs-need")
+    check("3. a row click in the Roster pane opens the call card, no Reply",
+          (b.wait("!!document.querySelector('.cc-pop:not([hidden])')", 5),
+           [m for m in b.js("window.__addonSent") if m.get("do") == "reply"]), (True, []))
+    b.js("callcard.close()")
+    b.js("addons.event({t: 'addon', addon: 'roster', roster: %s})" % json.dumps(ROSTER))   # fresh: Reply wants under 60 s
+    click("#view-addon-roster .rs-row[data-call='VK2ABC'] .rs-reply")
+    check("  its Reply button sends do: \"reply\"",
           b.wait("window.__addonSent.find((m) => m.addon === 'roster' && m.do === 'reply')?.call", 5), "VK2ABC")
 
     # 4. The other radio takes focus: the frames swap.

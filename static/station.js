@@ -1859,10 +1859,11 @@ const station = (() => {
 
   // Now and Log (UX plan PR 3b, 2026-11-19), from the Roster add-on's data()
   // (static/addons/roster.js): Now is up to five fresh decodes with strong
-  // needs, the band strip's filter (needCounts there), and a click on one is
-  // the Roster's own Reply through window.roster.reply: the same message a
-  // row click sends, its outcome the same notice. No other command, and
-  // nothing is sent without a click. Log is the needs index's totals
+  // needs, the band strip's filter (needCounts there), and a click on one
+  // opens its call card, whose Reply is the Roster's own (window.roster
+  // .action): the same message the Roster's Reply button sends, its outcome
+  // the same notice. No other command, and nothing is sent without a press
+  // of that Reply. Log is the needs index's totals
   // (logsync_needs summary(), which the roster carries), read-only, opening
   // the Logbook tab. Unknown is said, never drawn as none or zero.
   let nowHtml = "", logHtml = "";
@@ -1879,16 +1880,23 @@ const station = (() => {
       // band from JTDX yet, no "on ?".
       : !c.now.length ? `nothing needed for DXCC or grids${c.band ? ` on ${c.band} ${c.mode || ""}`.trimEnd() : ""} in the last two minutes` : "";
     const html = why ? `<span class="mc-now-empty">Now: ${esc(why)}</span>`
-      : `<span class="mc-now-name">Now</span>` + c.now.map((r) => `<button type="button" class="mc-now-item${r.to_me ? " me" : ""}" data-key="${esc(r.key)}" data-call="${esc(r.call)}"` +
-          ` data-need="${esc(r.need)}" title="${esc(r.tip)}"><b>${esc(r.call)}</b> <span>${esc(r.label)}</span>` +
+      : `<span class="mc-now-name" tabindex="-1">Now</span>` + c.now.map((r) => `<button type="button" class="mc-now-item${r.to_me ? " me" : ""}" data-cc-opener data-key="${esc(r.key)}" data-call="${esc(r.call)}"` +
+          ` data-need="${esc(r.need)}" title="Details for ${esc(r.call)}" aria-label="Details for ${esc(r.call)}, ${esc(r.label)}"><b>${esc(r.call)}</b> <span>${esc(r.label)}</span>` +
           `<small>${esc(r.entity || "")}${r.entity ? " · " : ""}${esc(String(r.snr))} dB</small></button>`).join("");
     // Redrawn only when it changes: the Shack redraws ~3 times a
     // second, and a button replaced between press and release loses its click.
     const box = el.querySelector(".mc-now-list");
     if (html !== nowHtml) { box.innerHTML = html; nowHtml = html; }
+    // A chip opens that station's call card (2026-12-12, UX build PR 2: it
+    // was a Reply); the card carries the Roster's own Reply action, decided
+    // by the Roster now and again when pressed. Nothing is sent from the chip.
     box.onclick = (e) => {
       const b = e.target.closest(".mc-now-item");
-      if (b) window.roster?.reply(b.dataset.key, b.dataset.call);
+      if (!b || !window.callcard) return;
+      const r = c?.now?.find((x) => x.key === b.dataset.key);
+      const action = window.roster?.action?.(b.dataset.key, b.dataset.call)
+        || { label: `Reply to ${b.dataset.call} in JTDX`, enabled: false, why: "Reply is unavailable on this page.", run() {} };
+      callcard.open(b.dataset.call, b, { grid: r?.grid, band: r?.band, mode: r?.mode, fallback: $("#mc-now .mc-now-name") }, action);
     };
     const n = R?.needs, log = $("#mc-log"), book = list.some((x) => x.name === "logbook");
     const lh = n ? `<span class="mc-now-name">Log</span><span><b data-k="qsos">${Number(n.qsos).toLocaleString()}</b> QSOs</span>` +
@@ -2072,7 +2080,10 @@ const station = (() => {
 
   function connect() {
     ws = new WebSocket(withToken("ws"));
-    ws.onopen = () => { wsBackoff = 500; setConn(true); };
+    // The socket's life, for what a snapshot from it may still offer (the
+    // Roster's Reply: static/addons/roster.js) and for who this page is
+    // (static/auth.js asks again after a reconnect). 2026-12-12.
+    ws.onopen = () => { wsBackoff = 500; setConn(true); dispatchEvent(new Event("rr:station-open")); };
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.t === "hello") {
@@ -2123,6 +2134,7 @@ const station = (() => {
         modules.event(m);
       } else if (m.t === "notice") {
         toast(m.msg, m.level);
+        if (/^Read-only: unlock to operate/.test(m.msg || "")) window.rrAuth?.refresh?.();   // the session ran out
         wall.note(m.msg, m.level === "warn" ? "warn" : "info");
       } else if (m.t === "identity") {      // the Logbook settings changed the callsign
         cfg.call = m.call; cfg.grid = m.grid;
@@ -2133,6 +2145,7 @@ const station = (() => {
     ws.onclose = () => {
       ws = null;
       setConn(false);
+      dispatchEvent(new Event("rr:station-closed"));
       setTimeout(connect, wsBackoff);
       wsBackoff = Math.min(wsBackoff * 2, 5000);
     };

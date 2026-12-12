@@ -7,6 +7,17 @@
 .rs-row { cursor: pointer; border-left: 4px solid transparent; }
 .rs-row:hover { background: rgba(127,127,127,0.18); }
 .rs-call { font-weight: 600; font-family: ui-monospace, monospace; }
+/* Inspect first, Reply deliberately (2026-12-12, UX build PR 2): the callsign
+   is a button that opens the call card; Reply is its own button beside it. */
+.rs-h { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
+.rs-callbtn { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline dotted rgba(127,127,127,0.6); text-underline-offset: 3px; }
+.rs-callbtn:hover { text-decoration-color: currentColor; }
+.rs-lotw { margin-left: 4px; }
+.rs-reply { margin-left: 8px; padding: 1px 7px; font: 600 0.82em system-ui, sans-serif; cursor: pointer; border-radius: 4px;
+  color: var(--accent, #6ea8ff); background: transparent; border: 1px solid var(--line-hi, rgba(255,255,255,0.2)); }
+.rs-reply:hover:not(:disabled) { background: rgba(var(--accent-rgb, 110, 168, 255), 0.18); }
+.rs-reply:disabled { opacity: 0.4; cursor: not-allowed; }
 .rs-lotw { font-size: 0.7em; padding: 0 3px; border-radius: 3px; background: #3c9a5f; color: #fff; vertical-align: middle; }
 .rs-dxcc { border-left-color: #e5484d; } .rs-dxcc .rs-need { color: #e5484d; font-weight: 700; }
 .rs-band { border-left-color: #f76b15; } .rs-band .rs-need { color: #f76b15; font-weight: 600; }
@@ -18,7 +29,7 @@
 .rs-newcall { border-left-color: #00d8ff; } .rs-newcall .rs-need { color: var(--dim); font-weight: 400; }
 .rs-none { opacity: 0.6; }
 .rs-me { background: rgba(229,72,77,0.12); }
-.rs-nocq .rs-call { opacity: 0.55; }
+.rs-nocq .rs-callbtn { opacity: 0.55; }
 .rs-hint { margin: 0 0 6px; color: var(--dim); font-size: 0.85em; }
 /* Narrow (a phone, or a pane): keep Call, To, Distance, dB and Need on screen.
    In between (2026-11-30): all ten columns need about 830 px, and from 720

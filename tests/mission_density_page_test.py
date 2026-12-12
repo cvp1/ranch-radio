@@ -16,9 +16,11 @@ station's socket delivers it (no logbook sync runs here). No network. Checks:
             filter: a row from the previous band, another mode, a stale one
             or a weak level is not shown; the needs index unavailable is
             unknown, not "none"
-  reply     a click on a Now entry sends exactly one message, the same one a
-            click on that station's Roster row sends, and JTDX's outcome (the
-            station's notice) shows as it does for the Roster
+  reply     a click on a Now entry opens that station's call card and sends
+            no Reply (2026-12-12, UX build PR 2); the card's Reply sends
+            exactly one message, the same one that station's Roster Reply
+            button sends, and the station's answer (its notice: no sync here)
+            shows as it does for the Roster
   log       the Log tile shows the needs summary's numbers and links to the
             Logbook tab
   stop      the rig bar's STOP TX stays in view at every size
@@ -208,8 +210,8 @@ try:
           b.wait(f"{NOW}.length === 5 && {NOW}.map((e) => e.dataset.call)"),
           ["N9ABC", "N9ABD", "N9ABE", "N9ABF", "N9ABG"])
     check("  each names its need", b.js(f"{NOW}[0].textContent.includes('New DXCC')"), True)
-    check("  and says what a click does",
-          b.js(f"{NOW}[0].title"), "Click to answer N9ABC's CQ in JTDX")
+    check("  and says what a click does (details, not a Reply)",
+          b.js(f"{NOW}[0].title"), "Details for N9ABC")
 
     print("\n# log: the needs summary")
     LOG = "document.querySelector('#mc-log')"
@@ -250,26 +252,39 @@ try:
           b.wait(f"(() => {{ const n = {SPLIT}; return n.length === 2 && n; }})()"), [1, 1])
     b.js("document.querySelectorAll('#st-cards .mc-wide').forEach((c) => { c.style.width = ''; c.style.flex = ''; })")
 
-    print("\n# reply: the Roster's own")
+    print("\n# reply: the Roster's own, from the call card")
+    deliver(roster(STRONG + WEAK + OUT))            # fresh: Reply wants a decode under 60 s old
+    b.wait(f"{NOW}.length === 5")
     b.js("window.__sent = []; const s = WebSocket.prototype.send; "
          "WebSocket.prototype.send = function (d) { window.__sent.push(String(d)); return s.call(this, d); }")
+    ALL = "window.__sent.map((d) => JSON.parse(d)).filter((m) => m.t !== 'ping')"
+    POP = "document.querySelector('.cc-pop')"
     b.js(f"{NOW}[0].click()")
+    check("a Now click opens that station's call card",
+          b.wait(f"{POP} && !{POP}.hidden && {POP}.querySelector('.cc-call')?.textContent"), "N9ABC")
+    time.sleep(0.5)                    # a quiet window: a stray Reply would arrive in it
+    check("  and sends no Reply, only the read-only lookup", [m.get("do") for m in b.js(ALL)], ["lookup"])
+    check("  the card's Reply is enabled, named for the call",
+          b.js(f"(() => {{ const a = {POP}.querySelector('.cc-act-btn'); return a && [a.disabled, a.textContent]; }})()"),
+          [False, "Reply to N9ABC in JTDX"])
+    b.js(f"{POP}.querySelector('.cc-act-btn').click()")
     now_sent = b.wait(f"{SENT}.length >= 1 && {SENT}")
-    time.sleep(0.5)                    # a quiet window: checking that only one was sent
+    time.sleep(0.5)
     now_sent = b.js(SENT)
-    check("a Now click sends one Reply", len(now_sent), 1)
+    check("  its Reply sends one Reply", len(now_sent), 1)
     check("  the Roster's reply for that decode", now_sent[0],
           {"t": "addon", "addon": "roster", "do": "reply", "key": STRONG[0]["key"], "call": "N9ABC"})
-    check("  JTDX's outcome shows, as for the Roster (no sync here: why not)",
+    check("  the station's answer shows, as for the Roster (no sync here: why not)",
           b.wait("[...document.querySelectorAll('.toast')].some((t) => /roster can't answer/.test(t.textContent))"), True)
     check("  the Shack stays open", b.js("location.hash"), "#/home")
+    b.js("callcard.close()")
     b.js("location.hash = '#/roster'")
     b.wait("!!document.querySelector('.rs-row[data-call=\"N9ABC\"]') && "
            "!document.querySelector('.rs-row[data-call=\"N9ABC\"]').closest('[hidden]')")
     b.js("window.__sent = []")
-    b.js("document.querySelector('.rs-row[data-call=\"N9ABC\"]').click()")
+    b.js("document.querySelector('.rs-row[data-call=\"N9ABC\"] .rs-reply').click()")
     roster_sent = b.wait(f"{SENT}.length >= 1 && {SENT}")
-    check("  the same message a Roster row click sends", now_sent, roster_sent)
+    check("  the same message the Roster's Reply button sends", now_sent, roster_sent)
     b.js("location.hash = '#/home'")
     b.wait("!document.querySelector('#view-home').hidden")
 

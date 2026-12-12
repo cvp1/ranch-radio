@@ -3,8 +3,8 @@ browser, from a roster the logbook sync builds out of JTDX decodes (the
 needs index and decodes as in tests/map_page_test.py). No server: the page's
 own CSS and script, a stub add-on registry, and send() recorded.
 
-  hint      once there are rows, the page says what a click does and that
-            JTDX may refuse it (it was only a tooltip)
+  hint      once there are rows, the page says a call opens its details and
+            Reply asks JTDX to answer
   need      "New call" (the lowest tier, most rows) is quieter than a new
             DXCC; the rows stay in the roster's order
   controls  the Roster's checkboxes and alert select, and the Map's band and
@@ -12,7 +12,14 @@ own CSS and script, a stub add-on registry, and send() recorded.
   narrow    at 390 px the Need column ends inside the screen: Entity, Grid,
             DF, Message and Age step aside, Call, To, Distance, dB and Need
             stay; at 1500 px every column shows
-  click     a row click still asks the sync to answer it (do: "reply")
+  inspect   a click on a callsign, or on the row's empty space, opens its
+            call card and sends no Reply (2026-12-12, UX build PR 2)
+  reply     each row's own Reply button ("Reply to <CALL> in JTDX") sends
+            exactly one Reply with that row's key and call; a pushed update
+            keeps a focused filter checkbox focused (it was replaced)
+  refuse    read-only: Reply disabled with the reason, nothing sent; the
+            station's socket closed before the next snapshot: nothing sent;
+            a page without static/ui/roster-actions.js: Reply unavailable
 
     python3 tests/roster_page_test.py [screenshot-dir]
 """
@@ -66,7 +73,7 @@ check("fixture: a new call and a new DXCC among the rows",
       (needs.get("JA5XYZ"), needs.get("VK2ABC")), ("call_band_mode", "dxcc"))
 
 css = "".join((ROOT / f).read_text() for f in ("static/app.css", "static/themes.css", "static/addons/roster.css",
-                                                "static/addons/map.css"))
+                                                "static/addons/map.css", "static/callcard.css"))
 
 
 class Blank(http.server.BaseHTTPRequestHandler):
@@ -90,6 +97,14 @@ threading.Thread(target=web.serve_forever, daemon=True).start()
 b = Browser(CHROME, testkit.free_port(), size="1500,1000")
 
 
+def click(sel):
+    """A real mouse click at the element's centre."""
+    x, y = json.loads(b.js(f"(() => {{ const r = document.querySelector({json.dumps(sel)}).getBoundingClientRect(); "
+                           "return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()"))
+    for t in ("mousePressed", "mouseReleased"):
+        b.call("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left", clickCount=1)
+
+
 def setup(expr):
     """A step the checks stand on: a script error here is the test's, so stop."""
     r = b.js(expr)
@@ -110,6 +125,9 @@ try:
       document.body.innerHTML = '<div class="panel addon addon-roster"><div class="addon-body" id="rs"></div></div>' +
         '<div class="panel addon addon-map"><div class="addon-body" id="mapbox" style="height:300px"></div></div>';
     })()""" % json.dumps(css))
+    setup("window.rrAuth = {role: 'operator'}")
+    setup((ROOT / "static/ui/roster-actions.js").read_text())
+    setup((ROOT / "static/callcard.js").read_text())
     setup((ROOT / "static/basemaps.js").read_text() + "; window.basemaps = basemaps;")
     setup((ROOT / "static/addons/map.js").read_text())
     setup((ROOT / "static/addons/roster.js").read_text())
@@ -119,11 +137,11 @@ try:
     b.wait("document.querySelectorAll('#rs .rs-row').length === 3 && !!document.querySelector('#mapbox .rm-band')", 10)
 
     SHOWN = "((e) => !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0)"
-    check("hint: what a click does, on the page",
+    check("hint: what a call and Reply do, on the page",
           b.js(f"(() => {{ const h = [...document.querySelectorAll('#rs *')].find((e) => e.children.length === 0 && "
-               "/Click a station to answer it in JTDX/.test(e.textContent)); "
+               "/Select a call for details/.test(e.textContent)); "
                f"return h ? [{SHOWN}(h), h.textContent] : null; }})()"),
-          [True, "Click a station to answer it in JTDX (it answers a CQ; other messages only if its settings allow)."])
+          [True, "Select a call for details. Reply asks JTDX to answer."])
 
     NEED = ("(c) => { const r = [...document.querySelectorAll('#rs .rs-row')].find((x) => x.dataset.call === c); "
             "const t = r.querySelectorAll('td')[[...r.closest('table').querySelectorAll('th')].findIndex((h) => h.textContent === 'Need')]; "
@@ -183,11 +201,78 @@ try:
         b.screenshot(os.path.join(SHOTS, "roster-narrow.png"))
     b.call("Emulation.clearDeviceMetricsOverride")
 
-    b.js("document.querySelector('#rs .rs-row[data-call=\"VK2ABC\"]').click()")
-    sent = b.js("JSON.stringify(window.__sent)")
     key = next(r["key"] for r in view["rows"] if r["call"] == "VK2ABC")
-    check("click: a row asks the sync to answer that decode",
-          json.loads(sent), [{"t": "addon", "addon": "roster", "do": "reply", "key": key, "call": "VK2ABC"}])
+    ROW = "#rs .rs-row[data-call=\"VK2ABC\"]"
+    POP = "document.querySelector('.cc-pop')"
+    sent = lambda: json.loads(b.js("JSON.stringify(window.__sent)"))  # noqa: E731
+    replies = lambda: [m for m in sent() if m.get("do") == "reply"]  # noqa: E731
+    click(f"{ROW} .rs-callbtn")
+    check("inspect: a callsign click opens its call card",
+          b.wait(f"{POP} && !{POP}.hidden && {POP}.querySelector('.cc-call')?.textContent", 5), "VK2ABC")
+    check("  and sends no Reply (only the read-only lookup)", (replies(), [m["do"] for m in sent()]), ([], ["lookup"]))
+    check("  focus moves into the card", b.js(f"{POP}.contains(document.activeElement)"), True)
+    b.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+    check("  Escape closes it and focus returns to the callsign",
+          (b.js(f"{POP}.hidden"), b.js(f"document.activeElement === document.querySelector('{ROW} .rs-callbtn')")), (True, True))
+    click(f"{ROW} .rs-need")
+    check("  a click on the row's empty space inspects too, no Reply",
+          (b.wait(f"{POP} && !{POP}.hidden", 5), replies()), (True, []))
+    b.js("callcard.close()")
+
+    check("reply: each row has its own Reply button, named for the call",
+          b.js(f"document.querySelector('{ROW} .rs-reply')?.getAttribute('aria-label')"), "Reply to VK2ABC in JTDX")
+    check("  enabled for a fresh CQ from an operator's page", b.js(f"document.querySelector('{ROW} .rs-reply').disabled"), False)
+    click(f"{ROW} .rs-reply")
+    check("  a click sends exactly one Reply, that row's key and call",
+          replies(), [{"t": "addon", "addon": "roster", "do": "reply", "key": key, "call": "VK2ABC"}])
+    check("  and opens no card", b.js(f"!{POP} || {POP}.hidden"), True)
+
+    b.js("document.querySelector('#rs .rs-o[data-o=\"cq\"]').focus()")
+    box = b.js("window.__box = document.querySelector('#rs .rs-o[data-o=\"cq\"]'); true")
+    b.js("__impl.roster.event({roster: " + json.dumps(view) + "})")
+    check("focus: a pushed update keeps the focused filter checkbox (same node, still focused)",
+          b.js("[document.activeElement === window.__box, window.__box.isConnected]"), [True, True])
+    press_space = ("(() => { const e = document.activeElement; e.click(); return e === window.__box && e.isConnected && "
+                   "document.activeElement === e; })()")
+    check("  and through its own toggle", b.js(press_space), True)
+    b.js("window.__box.click()")
+
+    n = len(sent())
+    b.js("rrAuth.role = 'readonly'; dispatchEvent(new Event('rr:auth'))")
+    check("read-only: Reply disabled, with the reason",
+          b.js(f"(() => {{ const r = document.querySelector('{ROW} .rs-reply'); return [r.disabled, r.title]; }})()"),
+          [True, "Read-only: unlock to operate."])
+    b.js(f"document.querySelector('{ROW} .rs-reply').click()")
+    check("  a click sends nothing", sent()[n:], [])
+    b.js("rrAuth.role = 'operator'; dispatchEvent(new Event('rr:auth'))")
+    check("  operator again: enabled", b.js(f"document.querySelector('{ROW} .rs-reply').disabled"), False)
+
+    b.js("dispatchEvent(new Event('rr:station-closed'))")
+    check("reconnect: the socket closed, Reply disabled until the next snapshot",
+          b.js(f"document.querySelector('{ROW} .rs-reply').disabled"), True)
+    b.js(f"(() => {{ const r = document.querySelector('{ROW} .rs-reply'); r.disabled = false; r.click(); }})()")
+    check("  even a forced click sends nothing (decided again at the click)", sent()[n:], [])
+    b.js("__impl.roster.hello(" + json.dumps({"roster": view}) + ")")
+    check("  the next snapshot: enabled again", b.js(f"document.querySelector('{ROW} .rs-reply').disabled"), False)
+
+    # A page whose decision script failed to load: Reply unavailable, never a row reply.
+    b.goto(f"http://127.0.0.1:{web.server_address[1]}/")
+    setup("""(() => {
+      window.esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+      window.toast = () => {}; window.__sent = []; window.send = (m) => window.__sent.push(m);
+      window.rrAuth = {role: 'operator'};
+      window.__impl = {}; window.addons = {register(n, impl) { window.__impl[n] = impl; }};
+      document.body.innerHTML = '<div class="panel addon addon-roster"><div class="addon-body" id="rs"></div></div>';
+    })()""")
+    setup((ROOT / "static/callcard.js").read_text())
+    setup((ROOT / "static/addons/roster.js").read_text())
+    setup("__impl.roster.mount(document.getElementById('rs')); __impl.roster.hello(" + json.dumps({"roster": view}) + ")")
+    b.wait("document.querySelectorAll('#rs .rs-row').length === 3", 10)
+    check("no decision script: Reply disabled on every row",
+          b.js("[...document.querySelectorAll('#rs .rs-reply')].map((r) => r.disabled)"), [True, True, True])
+    b.js(f"(() => {{ const r = document.querySelector('{ROW} .rs-reply'); r.disabled = false; r.click(); "
+         f"document.querySelector('{ROW} .rs-c-age').click(); }})()")
+    check("  a forced click and a row click send no Reply", replies(), [])
 finally:
     b.close()
     web.shutdown()
