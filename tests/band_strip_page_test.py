@@ -35,7 +35,8 @@ strip's clock is fixed (bandStrip.now) so hours are known. Checks:
             the Roster card uses the same count
   locked    a click on every cell sends nothing and leaves the radio's
             frequency as it was (read back over rigctl): the page is locked
-  narrow    under 1100 px there is no Operate, so no strip anywhere
+  narrow    at 390 px Operate stays (2026-12-12, UX build PR 5): one pane
+            under the strip, and the strip on screen
   near      needed near you (R2): not set up, waiting for the needs index
             (unknown, not zero), PSKReporter failing, then a count on a
             band JTDX is not on, its tooltip naming the stations and needs,
@@ -487,12 +488,13 @@ try:
     check("  the radios' frequencies as they were (rigctl)", (rig_freq(QMX), rig_freq(G90)), before)
     check("  Operate stays open", b.js("location.hash"), "#/operate")
 
-    print("\n# narrow: no Operate under 1100 px, so no strip")
+    print("\n# narrow: Operate stays, one pane under the strip")
     b.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=2, mobile=True)
-    check("the route goes to the Shack, which has no strip",
-          b.wait("innerWidth === 390 && location.hash === '#/home' && !document.querySelector('#view-home').hidden && "
-                 "[document.querySelectorAll('#view-home .bs-cells').length, document.querySelector('#view-operate').hidden]"),
-          [0, True])
+    check("the route stays on Operate, one pane, the strip shown",
+          b.wait("innerWidth === 390 && document.querySelector('.st-main').dataset.opLayout === 'one' && "
+                 "JSON.stringify([location.hash, document.querySelector('#view-operate').hidden, "
+                 "document.querySelectorAll('#op-bands .bs-cells').length > 0])"),
+          json.dumps(["#/operate", False, True], separators=(",", ":")))
     shot("390")
     b.call("Emulation.clearDeviceMetricsOverride")
     b.wait("innerWidth >= 1100")
