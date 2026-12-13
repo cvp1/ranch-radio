@@ -9,6 +9,7 @@
   - --apply in a git checkout: CHANGELOG written, the fragments git rm'd,
     changelog.d/README.md kept; without --apply nothing changes
   - the real CHANGELOG.md folds a fragment cleanly (dry run in memory)
+  - every fragment in the tree's changelog.d parses (a bad one blocks the fold)
 
     python3 tests/changelog_fold_test.py
 """
@@ -108,6 +109,17 @@ new = cf.fold(real, [("t.md", "### Added\n\n- probe entry\n")])
 check("the real CHANGELOG: one line in, under Unreleased's Added, nothing else moved",
       (new.replace("- probe entry\n\n", "", 1) == real, new.index("- probe entry") < new.index("## [", new.index("## [Unreleased]") + 5)),
       (True, True))
+
+# Every fragment in the tree folds: five merged without a ### heading (2026-12-13)
+# and blocked the release fold until someone ran it.
+bad = []
+for f in sorted((ROOT / "changelog.d").glob("*.md")):
+    if f.name != "README.md":
+        try:
+            cf.parse(f.read_text(), f.name)
+        except ValueError as e:
+            bad.append(str(e))
+check("every fragment in changelog.d folds", bad, [])
 
 print(f"\n{fails} failure(s)" if fails else "\nall ok")
 sys.exit(1 if fails else 0)
