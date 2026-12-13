@@ -217,6 +217,14 @@ asyncio.run(run_junk_mailbox())
 check("in the catalog (ranch_radio/catalog.py)", "bbs" in catalog.by_name(), True)
 check("in the manifest, an add-on in the addons block (ranch_radio/manifest.py)",
       (manifest.MANIFESTS.get("bbs") or {}).get("block"), ("addons", "bbs"))
+check("manifest, no Mesh add-on: asks for the BBS's own node",
+      manifest.asked(manifest.template("bbs", "linux", ())), ["port"])
+shared_t = manifest.template("bbs", "macos", ("mesh",))
+check("manifest, Mesh add-on on: shares its node, commands only, nothing to ask",
+      (shared_t, manifest.asked(shared_t)), ({"enabled": True, "node": "mesh", "commands_only": True}, []))
+check("manifest, the shared block is one the BBS accepts", bbs_mod.Bbs(Host(), shared_t).shared, True)
+check("manifest, the template itself is untouched", manifest.MANIFESTS["bbs"]["template"]["any"],
+      {"enabled": True, "port": manifest.ASK})
 
 print(f"\n{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)
