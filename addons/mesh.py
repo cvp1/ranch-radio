@@ -173,6 +173,7 @@ class MeshAddon(Addon):
                          os.path.expanduser(opts.get("scan", str(HERE / "mesh_scan.py"))),
                          f"--ble-seconds={SCAN_BLE_S:g}"]
         self._scanning = False
+        self.taps = []                # the first node's engine taps (mesh.py), kept across switch-offs
 
     def _extra(self, radios):
         """The other nodes: [{"id", "label", "args", "engine", "last"}], checked
@@ -286,6 +287,7 @@ class MeshAddon(Addon):
         # A fresh engine per start: a stopped one is closing for good. With a
         # log its messages come back from it; without one, carry them over.
         self.engine = MeshEngine(self.host, self.args)
+        self.engine.taps = self.taps      # the same list: a tap (the BBS) is on every engine from its start
         if self._last is not None and self.engine.log_path is None:
             self.engine.messages = self._last.messages
         if self._last is not None:
