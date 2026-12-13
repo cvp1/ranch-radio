@@ -62,6 +62,10 @@ async def stop_tx(web):
         await ws.receive()
         await ws.send_str(json.dumps({"t": "tx_stop"}))
         async for m in ws:
+            # The simulated rig's scope frames are binary and can land before
+            # the reply (CI, 2026-12-12); only text frames are JSON.
+            if m.type != aiohttp.WSMsgType.TEXT:
+                continue
             d = json.loads(m.data)
             if d.get("t") == "tx_stop" and d.get("stopped"):
                 return True
