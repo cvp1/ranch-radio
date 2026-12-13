@@ -129,11 +129,38 @@ def base_url(c):
 
 # --- the station's certificate ----------------------------------------------
 
+def server_chain(host, port, timeout=5.0):
+    """The certificates the station presents, leaf first, as DER, read without
+    trusting them. A station's leaf is issued by its own name-constrained LAN
+    CA (certs/ca), sent second; -TrustCert needs that CA, because Windows
+    anchors trust only at a self-signed certificate (GamePC, 2026-12-13: the
+    leaf alone in Root left Edge saying not secure)."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    with socket.create_connection((host, port), timeout=timeout) as s:
+        with ctx.wrap_socket(s, server_hostname=host if not _is_ip(host) else None) as t:
+            # Public from 3.13; 3.12 has the same call on its _sslobj.
+            get = getattr(t, "get_unverified_chain", None) or getattr(t._sslobj, "get_unverified_chain", None)
+            if get is None:
+                return [t.getpeercert(binary_form=True)]
+            return [c if isinstance(c, bytes) else c.public_bytes(ssl._ssl.ENCODING_DER) for c in get()]
+
+
+def _is_ip(host):
+    import ipaddress
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
 def cert_fingerprint(host, port, timeout=5.0):
-    """SHA-256 of the certificate the station presents (hex), read without
-    trusting it: what `pair` shows, and what every later connect must match."""
-    pem = ssl.get_server_certificate((host, port), timeout=timeout)
-    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest(), pem
+    """SHA-256 of the certificate the station presents (hex), and its PEM:
+    what `pair` shows, and what every later connect must match."""
+    der = server_chain(host, port, timeout)[0]
+    return hashlib.sha256(der).hexdigest(), ssl.DER_cert_to_PEM_cert(der)
 
 
 def pin(c):
@@ -535,7 +562,8 @@ def cmd_pair(a):
     if not HOST_RE.match(host):
         sys.exit(f"{host!r} is not a host name or address")
     try:
-        fp, pem = cert_fingerprint(host, a.port)
+        chain = server_chain(host, a.port)
+        fp, pem = hashlib.sha256(chain[0]).hexdigest(), ssl.DER_cert_to_PEM_cert(chain[0])
     except OSError as e:
         sys.exit(f"{host}:{a.port} did not answer TLS: {e}")
     print(f"The station at {host}:{a.port} presents a certificate with SHA-256\n  {fp}")
@@ -568,8 +596,16 @@ def cmd_pair(a):
     if bad:
         sys.exit("\n".join(bad))
     save_config(a.config, c)
-    # The certificate itself, for install.ps1 -TrustCert (the page as an app in Edge).
-    (Path(a.config).parent / "station.pem").write_text(pem, encoding="ascii")
+    # The certificates themselves, for install.ps1 -TrustCert (the page as an app
+    # in Edge): the pinned leaf, and what the station sent after it (its CA).
+    # install.ps1 decides what may be trusted; nothing here trusts anything.
+    d = Path(a.config).parent
+    (d / "station.pem").write_text(pem, encoding="ascii")
+    ca = d / "station-ca.pem"
+    if len(chain) > 1:
+        ca.write_text(ssl.DER_cert_to_PEM_cert(chain[1]), encoding="ascii")
+    elif ca.exists():
+        ca.unlink()                                    # a self-signed station now: no stale CA beside it
     print(f"Saved {a.config}: radio {c['radio']}, RX to {c['rx_device']!r}, "
           f"TX {'from ' + repr(c['tx_device']) if c['tx_device'] else 'off'}")
 

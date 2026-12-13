@@ -19,8 +19,11 @@ With options (Windows PowerShell 5.1 or PowerShell 7, a normal - not admin - win
   6. check          certificate, five seconds of audio, the rig's frequency
   7. Startup        the client runs hidden at each sign-in (started now too)
   8. Start menu     "Ranch Radio" opens the station's page
-  -TrustCert        also trusts the station's certificate for this user, so
-                    Edge offers "Install this site as an app" (W0)
+  -TrustCert        also trusts the station for this Windows user, so Edge
+                    shows it secure and offers "Install this site as an app"
+                    (W0): its own certificate when self-signed, else the LAN CA
+                    that issued it, only when that CA is held to the station's
+                    names (critical Name Constraints, pathlen 0)
 
 Run it again any time: each step checks before it changes anything.
 -Uninstall stops the client and removes it and its shortcuts; your
@@ -253,10 +256,10 @@ Ok "'Ranch Radio' opens https://${Station}:$Port/"
 # -- W0: trust the certificate for Edge's "Install as app" -----------------------------
 if ($TrustCert) {
     Step "Trust the station's certificate (this user)"
+    $X509 = "System.Security.Cryptography.X509Certificates"
     $pem = Join-Path $CfgDir "station.pem"
-    $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList $pem
-    # A CA certificate trusted here could vouch for any site; only a leaf (CA:FALSE)
-    # is trusted, and only one that names this station (macos/install-webapp.sh, 2026-10-14).
+    $caPem = Join-Path $CfgDir "station-ca.pem"
+    $cert = New-Object "$X509.X509Certificate2" -ArgumentList $pem
     $bc = $cert.Extensions | Where-Object { $_ -is [System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension] }
     if ($bc -and $bc.CertificateAuthority) { Die "the station's certificate is a CA certificate; refusing to trust it" "Give the station a CA:FALSE certificate first." }
     $san = $cert.Extensions | Where-Object { $_.Oid.Value -eq "2.5.29.17" }
@@ -265,10 +268,51 @@ if ($TrustCert) {
     $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData)).Replace("-", "").ToLower()
     $pinned = ((Get-Content $Cfg -Raw | ConvertFrom-Json).cert_sha256)
     if ($sha -ne $pinned) { Die "station.pem is not the pinned certificate; run this again" }
+
+    # Windows anchors trust only at a self-signed certificate. A self-signed
+    # leaf is trusted itself. A leaf issued by the station's LAN CA needs that
+    # CA, and a CA trusted here could vouch for any site, so only one that is
+    # limited to the station's own names is accepted: CA:TRUE, pathlen 0, a
+    # critical Name Constraints extension, self-signed, and the pinned leaf
+    # chaining to it (macos/install-webapp.sh's rule, 2026-10-14; the leaf
+    # alone in Root left Edge saying not secure on GamePC, 2026-12-13).
+    if ($cert.Subject -eq $cert.Issuer) {
+        $anchor = $cert
+        $anchorFile = $pem
+        $what = "the station's certificate"
+    } else {
+        if (-not (Test-Path $caPem)) { Die "the station did not send the CA that issued its certificate" "Run this again; if it repeats, the station's cert.pem lacks its CA." }
+        $ca = New-Object "$X509.X509Certificate2" -ArgumentList $caPem
+        $cbc = $ca.Extensions | Where-Object { $_ -is [System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension] }
+        $nc = $ca.Extensions | Where-Object { $_.Oid.Value -eq "2.5.29.30" }
+        if (-not $cbc -or -not $cbc.CertificateAuthority) { Die "the certificate after the station's is not a CA" }
+        if (-not $cbc.HasPathLengthConstraint -or $cbc.PathLengthConstraint -ne 0) { Die "the station's CA may issue other CAs (pathlen is not 0); refusing to trust it" }
+        if (-not $nc -or -not $nc.Critical) { Die "the station's CA is not limited to the station's names (no critical Name Constraints); refusing to trust it" "Trusting it would let it vouch for any site." }
+        if ($ca.Subject -ne $ca.Issuer) { Die "the station's CA is not self-signed; nothing here to anchor" }
+        $chain = New-Object "$X509.X509Chain"
+        $chain.ChainPolicy.RevocationMode = "NoCheck"
+        $chain.ChainPolicy.VerificationFlags = "AllowUnknownCertificateAuthority"
+        [void]$chain.ChainPolicy.ExtraStore.Add($ca)
+        [void]$chain.Build($cert)
+        if ($chain.ChainElements.Count -lt 2 -or $chain.ChainElements[1].Certificate.Thumbprint -ne $ca.Thumbprint) { Die "the station's certificate does not chain to the CA it sent" }
+        $anchor = $ca
+        $anchorFile = $caPem
+        $what = "the station's LAN CA (limited to: " + $nc.Format($false).Replace("`r", " ").Replace("`n", " ") + ")"
+    }
+    $trusted = Join-Path $AppDir "trusted-thumbprint.txt"
+    if (Test-Path $trusted) {
+        # An earlier run trusted something else (the leaf, before 2026-12-13): take back only that.
+        $old = (Get-Content $trusted -Raw).Trim()
+        if ($old -and $old -ne $anchor.Thumbprint) {
+            $c = Get-ChildItem Cert:\CurrentUser\Root | Where-Object { $_.Thumbprint -eq $old }
+            if ($c) { Say "Removing what an earlier run trusted ($old); Windows may ask (Yes)."; $c | Remove-Item; Ok "removed $old" }
+        }
+    }
+    Say "Trusting $what"
     Say "Windows will ask you to confirm (Security Warning: Yes)."
-    Import-Certificate -FilePath $pem -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
-    Set-Content -Path (Join-Path $AppDir "trusted-thumbprint.txt") -Encoding ASCII -Value $cert.Thumbprint
-    Ok "trusted; open https://${Station}:$Port/ in Edge, then ... > Apps > Install this site as an app"
+    Import-Certificate -FilePath $anchorFile -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+    Set-Content -Path $trusted -Encoding ASCII -Value $anchor.Thumbprint
+    Ok "trusted; restart Edge, open https://${Station}:$Port/, then ... > Apps > Install this site as an app"
 }
 
 Write-Host ""

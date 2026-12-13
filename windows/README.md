@@ -45,7 +45,7 @@ rigctl, under the radio's time limit, and never while STOP TX is latched.
 | `-RigctlPort 4532` | that radio's rigctl port on the station |
 | `-TxDevice "CABLE-A Output"` | transmit: the recording end of a **second** cable (VB-CABLE A+B or Hi-Fi Cable); the app's audio output goes to that cable's playback end |
 | `-ExpectSha256 <hex>` | pair without a prompt, only if the certificate matches |
-| `-TrustCert` | trust the station's certificate for this Windows user, so Edge offers *Apps > Install this site as an app*. Refused for a CA certificate or one that does not name the station |
+| `-TrustCert` | trust the station for this Windows user, so Edge shows it secure and offers *Apps > Install this site as an app*. A self-signed station certificate is trusted itself; one issued by the station's LAN CA (`certs/ca`) needs that CA, which is trusted only when it is limited to the station's own names (critical Name Constraints, pathlen 0), so it cannot vouch for any other site. Refused for a certificate that does not name the station. Restart Edge afterwards |
 | `-Ref <branch>` | install another branch |
 | `-Uninstall` | stop and remove the client and its shortcuts; settings and a kept token stay |
 

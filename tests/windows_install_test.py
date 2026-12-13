@@ -74,6 +74,16 @@ trust = CODE[CODE.index("if ($TrustCert)"):]
 check("-TrustCert refuses a CA certificate", "CertificateAuthority) { Die" in trust, True)
 check("-TrustCert needs the station named in the certificate", "does not name $Station" in trust, True)
 check("-TrustCert trusts only the pinned certificate", "$sha -ne $pinned" in trust, True)
+# A CA-issued leaf (the station's LAN CA): only a CA held to the station's names.
+for rule, text in (("the CA must be a CA", "-not $cbc.CertificateAuthority"),
+                   ("pathlen 0", "$cbc.PathLengthConstraint -ne 0"),
+                   ("critical Name Constraints", "-not $nc -or -not $nc.Critical"),
+                   ("the CA self-signed", "$ca.Subject -ne $ca.Issuer"),
+                   ("the pinned leaf chains to it", "ChainElements[1].Certificate.Thumbprint -ne $ca.Thumbprint")):
+    check(f"-TrustCert CA rule: {rule}", text in trust, True)
+check("the CA rules come before the import", trust.index("$nc.Critical") < trust.index("Import-Certificate"), True)
+check("a self-signed leaf is trusted itself", "$cert.Subject -eq $cert.Issuer" in trust, True)
+check("a re-run takes back only what an earlier run trusted", "$old -ne $anchor.Thumbprint" in trust, True)
 check("-TrustCert imports to the user's store, not the machine's",
       ("Cert:\\CurrentUser\\Root" in trust, "LocalMachine" in CODE), (True, False))
 check("uninstall removes only the certificate it added", "trusted-thumbprint.txt" in CODE, True)

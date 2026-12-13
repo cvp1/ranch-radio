@@ -22,6 +22,7 @@ Covers:
 """
 import asyncio
 import hashlib
+import json
 import os
 import shutil
 import ssl
@@ -343,6 +344,60 @@ async def status_port_tests(cfg):
           None)
 
 
+def make_ca_chain(openssl, d):
+    """A name-constrained LAN CA and a leaf it issued, as a station has
+    (certs/ca): the served file is leaf then CA."""
+    def run(*a):
+        subprocess.run([openssl, *a], check=True, capture_output=True, cwd=d)
+    run("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=test LAN CA",
+        "-keyout", "ca.key", "-out", "ca.pem",
+        "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+        "-addext", "nameConstraints=critical,permitted;IP:127.0.0.1/255.255.255.255")
+    run("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=test station", "-keyout", "leaf.key", "-out", "leaf.csr")
+    Path(d, "ext").write_text("basicConstraints=critical,CA:FALSE\nsubjectAltName=IP:127.0.0.1\n")
+    run("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+        "-days", "1", "-out", "leaf.pem", "-extfile", "ext")
+    Path(d, "chain.pem").write_text(Path(d, "leaf.pem").read_text() + Path(d, "ca.pem").read_text())
+    der = lambda f: ssl.PEM_cert_to_DER_cert(Path(d, f).read_text())  # noqa: E731
+    return os.path.join(d, "chain.pem"), os.path.join(d, "leaf.key"), der("leaf.pem"), der("ca.pem")
+
+
+async def chain_tests(openssl, self_cert, self_key):
+    """pair keeps what -TrustCert needs: the CA after the leaf (Windows anchors
+    only at a self-signed certificate: GamePC, 2026-12-13), and no stale CA
+    once the station is self-signed."""
+    import argparse
+    with tempfile.TemporaryDirectory() as d:
+        chain, key, leaf_der, ca_der = make_ca_chain(openssl, d)
+        st = FakeStation(chain, key)
+        await st.start()
+        try:
+            got = await asyncio.to_thread(rc.server_chain, "127.0.0.1", st.port)
+            check("the chain read is leaf then CA", got, [leaf_der, ca_der])
+            cfgp = Path(d, "cfg", "client.json")
+            fp = hashlib.sha256(leaf_der).hexdigest()
+            ns = argparse.Namespace(config=str(cfgp), station="127.0.0.1", port=st.port, radio=None,
+                                    rigctl_port=None, rx_device=None, tx_device=None, expect_sha256=fp, yes=False)
+            await asyncio.to_thread(rc.cmd_pair, ns)
+            check("pair pins the leaf, not the CA", json.loads(cfgp.read_text())["cert_sha256"], fp)
+            check("pair keeps the leaf", ssl.PEM_cert_to_DER_cert(Path(cfgp.parent, "station.pem").read_text()), leaf_der)
+            check("pair keeps the CA beside it",
+                  ssl.PEM_cert_to_DER_cert(Path(cfgp.parent, "station-ca.pem").read_text()), ca_der)
+        finally:
+            await st.stop()
+        st = FakeStation(self_cert, self_key)
+        await st.start()
+        try:
+            fp = hashlib.sha256(ssl.PEM_cert_to_DER_cert(Path(self_cert).read_text())).hexdigest()
+            ns = argparse.Namespace(config=str(cfgp), station="127.0.0.1", port=st.port, radio=None,
+                                    rigctl_port=None, rx_device=None, tx_device=None, expect_sha256=fp, yes=False)
+            await asyncio.to_thread(rc.cmd_pair, ns)
+            check("a self-signed station: no stale CA left beside it", Path(cfgp.parent, "station-ca.pem").exists(), False)
+        finally:
+            await st.stop()
+
+
 async def testkit_wait(pred, timeout=4.0):
     for _ in range(int(timeout / 0.02)):
         if pred():
@@ -362,6 +417,7 @@ else:
                        check=True, capture_output=True)
         der = ssl.PEM_cert_to_DER_cert(Path(cert).read_text())
         asyncio.run(network_tests(cert, key, hashlib.sha256(der).hexdigest()))
+        asyncio.run(chain_tests(openssl, cert, key))
 
 # --- Windows Credential Manager ---------------------------------------------------
 
