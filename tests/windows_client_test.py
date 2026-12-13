@@ -258,6 +258,7 @@ async def network_tests(cert, key, fp):
         rig.close()
     finally:
         await st.stop()
+    await status_port_tests(cfg)
 
     st = FakeStation(cert, key, token="s3cret-token-123")
     await st.start()
@@ -279,6 +280,67 @@ async def network_tests(cert, key, fp):
         check("and not retried at speed", st.logins, 1)
     finally:
         await st.stop()
+
+
+class FakeSd:
+    """No sound devices: _serve's bridge is never run in these checks."""
+
+
+async def status_port_tests(cfg):
+    """The single-instance lock says "already running" only when a client
+    answers; a port taken by anything else (WSL mirrored mode's reservation
+    on GamePC, 2026-12-13) is a named error."""
+    import logging
+    import socket as so
+    seen = []
+
+    class Grab(logging.Handler):
+        def emit(self, r):
+            seen.append(r.getMessage())
+    rc.log.addHandler(Grab())
+
+    check("the default status port is below every ephemeral range", rc.STATUS_PORT < 32768, True)
+    check("status_port: null is the default", rc.check_config(dict(GOOD, status_port=None)), [])
+    check("status_port: a port number", rc.check_config(dict(GOOD, status_port=70000)),
+          ["status_port: a port number"])
+
+    # A stranger holds the port (a plain listener that is not a client).
+    port = testkit.free_port()
+    stranger = so.socket()
+    stranger.bind(("127.0.0.1", port))
+    stranger.listen(1)
+    try:
+        code = await rc._serve(dict(cfg, status_port=port), sd=FakeSd(), bridge_run=False)
+        check("a port held by something else: not 'already running'", code, 4)
+        check("the real error is logged, with the WSL hint",
+              any("cannot listen on" in m and "mirrored" in m for m in seen), True)
+        check("never mistaken for a duplicate client", any("already running" in m for m in seen), False)
+    finally:
+        stranger.close()
+
+    # A real client holds it: the second one says so.
+    port = testkit.free_port()
+    first = asyncio.ensure_future(rc._serve(dict(cfg, status_port=port), sd=FakeSd(), bridge_run=False))
+    # bridge_run=False returns at once; hold the port with a live status server instead.
+    from aiohttp import web as w
+    app = w.Application()
+
+    async def status(request):
+        return w.json_response({"client": rc.CLIENT_MARK, "radio": "ic7300"})
+    app.router.add_get("/status", status)
+    runner = w.AppRunner(app)
+    await first
+    await runner.setup()
+    await w.TCPSite(runner, "127.0.0.1", port).start()
+    try:
+        seen.clear()
+        code = await rc._serve(dict(cfg, status_port=port), sd=FakeSd(), bridge_run=False)
+        check("a client on the port: 'already running'", (code, any("already running" in m for m in seen)), (3, True))
+        check("status reads it", (await asyncio.to_thread(rc.read_status, port) or {}).get("radio"), "ic7300")
+    finally:
+        await runner.cleanup()
+    check("nothing on the port: status is None", await asyncio.to_thread(rc.read_status, testkit.free_port(), 1.0),
+          None)
 
 
 async def testkit_wait(pred, timeout=4.0):

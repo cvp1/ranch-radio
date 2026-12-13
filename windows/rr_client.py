@@ -50,7 +50,12 @@ import aiohttp
 
 RATE = 16000                 # the radio server's native rate (audio.py)
 FRAME = 640                  # 20 ms of 16 kHz s16le mono, as the server sends
-STATUS_PORT = 47300          # 127.0.0.1 only: one client per PC, and its status
+# 127.0.0.1 only: one client per PC, and its status. Below every ephemeral
+# range (Windows 49152+, Linux 32768+: WSL's mirrored mode reserves Linux's
+# on the Windows side, which took the first default, 47300, on 2026-12-13).
+# client.json "status_port" overrides it.
+STATUS_PORT = 17300
+CLIENT_MARK = "ranch-radio-windows-client"   # what /status says, so a stranger on the port isn't "us"
 APP = "RanchRadio"
 CRED_PREFIX = "RanchRadio:"  # Credential Manager target: RanchRadio:<station>
 TX_QUEUE = 50                # 1 s of TX frames; past it the oldest go (a stalled link)
@@ -76,7 +81,7 @@ def app_dirs():
 
 
 DEFAULTS = {"station": None, "port": 7300, "radio": None, "rigctl_port": 4532,
-            "cert_sha256": None, "rx_device": "CABLE Input", "tx_device": None}
+            "cert_sha256": None, "rx_device": "CABLE Input", "tx_device": None, "status_port": None}
 
 
 def check_config(c):
@@ -87,7 +92,9 @@ def check_config(c):
         bad.append("station: a host name or address")
     if not isinstance(c.get("radio"), str) or not RADIO_RE.match(c["radio"]):
         bad.append("radio: the radio's id on the station (letters, digits, - and _)")
-    for k in ("port", "rigctl_port"):
+    for k in ("port", "rigctl_port", "status_port"):
+        if k == "status_port" and c.get(k) is None:
+            continue                                   # the default
         if not isinstance(c.get(k), int) or isinstance(c.get(k), bool) or not 0 < c[k] < 65536:
             bad.append(f"{k}: a port number")
     if not isinstance(c.get("cert_sha256"), str) or not FP_RE.match(c["cert_sha256"]):
@@ -642,28 +649,67 @@ In Settings > Audio:
 The station's page: {base_url(c)}/""")
 
 
-async def _serve(c):
+def read_status(port, timeout=3.0):
+    """The running client's status on 127.0.0.1:port, or None when what
+    answers there (if anything) is not a Ranch Radio client."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=timeout) as r:
+            st = json.load(r)
+    except (OSError, ValueError):
+        return None
+    return st if isinstance(st, dict) and st.get("client") == CLIENT_MARK else None
+
+
+async def claim_status_port(runner, port):
+    """Bind the status port: the single-instance lock. ('ok', None) when bound;
+    ('running', status) only when a Ranch Radio client answers there; else
+    ('error', the real OSError). A bind can fail with nothing listening:
+    WSL's mirrored networking reserves Linux's ephemeral range on the Windows
+    side, where netsh's excludedportrange does not list it (GamePC,
+    2026-12-13: 44620-48715, which took the old default 47300)."""
     from aiohttp import web
     try:
-        import sounddevice as sd
-    except (ImportError, OSError) as e:
-        sys.exit(f"sounddevice: {e}")
+        await web.TCPSite(runner, "127.0.0.1", port).start()
+        return "ok", None
+    except OSError as e:
+        st = await asyncio.to_thread(read_status, port)
+        return ("running", st) if st is not None else ("error", e)
+
+
+async def _serve(c, sd=None, bridge_run=True):
+    from aiohttp import web
+    if sd is None:
+        try:
+            import sounddevice as sd
+        except (ImportError, OSError) as e:
+            sys.exit(f"sounddevice: {e}")
     b = Bridge(c, sd=sd)
+    port = c.get("status_port") or STATUS_PORT
 
     async def status(request):
-        return web.json_response(b.status())
+        return web.json_response(dict(b.status(), client=CLIENT_MARK))
     app = web.Application()
     app.router.add_get("/status", status)
     runner = web.AppRunner(app)
     await runner.setup()
-    try:
-        await web.TCPSite(runner, "127.0.0.1", STATUS_PORT).start()
-    except OSError:
-        log.error("another client is already running (127.0.0.1:%d is taken)", STATUS_PORT)
+    how, what = await claim_status_port(runner, port)
+    if how == "running":
+        log.error("another client is already running (127.0.0.1:%d, radio %s)", port, what.get("radio"))
         await runner.cleanup()
         return 3
+    if how == "error":
+        log.error("cannot listen on 127.0.0.1:%d for the client's status: %s (errno %s). Nothing there answers "
+                  "as a Ranch Radio client, so the port is reserved, not in use: WSL's mirrored networking "
+                  "reserves Linux's ephemeral range (cat /proc/sys/net/ipv4/ip_local_port_range in WSL), and "
+                  "`netsh int ipv4 show excludedportrange protocol=tcp` lists Hyper-V's. Set \"status_port\" "
+                  "in %s to a free port outside them.", port, what.strerror or what, what.errno,
+                  "client.json")
+        await runner.cleanup()
+        return 4
     try:
-        await b.run()
+        if bridge_run:
+            await b.run()
     finally:
         await runner.cleanup()
     return 0
@@ -675,12 +721,13 @@ def cmd_run(a):
 
 
 def cmd_status(a):
-    import urllib.request
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{STATUS_PORT}/status", timeout=3) as r:
-            print(json.dumps(json.load(r), indent=2))
-    except OSError as e:
-        sys.exit(f"the client is not running ({e})")
+    c = _need_config(a.config)
+    port = c.get("status_port") or STATUS_PORT
+    st = read_status(port)
+    if st is None:
+        sys.exit(f"the client is not running (nothing answers as one on 127.0.0.1:{port}; "
+                 f"its log: {app_dirs()[1] / 'client.log'})")
+    print(json.dumps(st, indent=2))
 
 
 def main(argv=None):
