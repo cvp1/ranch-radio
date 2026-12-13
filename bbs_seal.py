@@ -72,13 +72,13 @@ class Sealer:
         ct = bytes(a ^ b for a, b in zip(pt, self._stream(nonce, len(pt))))
         return PREFIX + base64.b64encode(nonce + ct + self._tag(ad, nonce, ct)).decode()
 
-    def open(self, sealed, ad):
+    def open(self, sealed, ad, limit=MAX_SEALED):
         """What seal() was given; SealError if it isn't ours, was changed, or
-        belongs to another row (AD)."""
+        belongs to another row (AD). LIMIT: the longest stored value taken."""
         if not isinstance(sealed, str) or not sealed.startswith(PREFIX):
             raise SealError("not sealed")
         text = sealed[len(PREFIX):]
-        if len(text) > MAX_SEALED:            # bounded before decoding: a huge stored value is refused, not allocated
+        if len(text) > limit:            # bounded before decoding: a huge stored value is refused, not allocated
             raise SealError("damaged")
         try:
             raw = base64.b64decode(text, validate=True)

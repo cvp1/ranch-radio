@@ -70,6 +70,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import bbs_core  # noqa: E402
+import bbs_fed  # noqa: E402
 import bbs_seal  # noqa: E402
 
 log = logging.getLogger("addons.bbs")
@@ -81,6 +82,11 @@ QUEUE_MAX = 50
 ACTIVITY_KEEP = 100
 DOWN_GRACE_S = 300              # not connected this long: a line in /healthz
 PRUNE_EVERY_S = 3600
+FWD_EVERY_S = 5.0               # look at the outbox this often (and at once when mail is queued)
+FWD_IO_S = 10.0                 # connect, send, and read the reply within this
+DIR_EVERY_S = 6 * 3600          # tell peers who our users are this often
+FED_CONNS_MAX = 4               # peer connections taken at once
+FED_IN_HOUR_MAX = 200           # frames taken from one peer an hour
 NODE_ID = re.compile(r"^![0-9a-f]{8}$")
 
 
@@ -144,9 +150,40 @@ class Bbs(Addon):
         self.cfg = {"name": opts.get("name"), "info": opts.get("info"), "boards": boards, "aliases": aliases,
                     "sysops": _ids(opts, "sysops") or [], "members": _ids(opts, "members"), "posting": posting,
                     "keep_read_days": keep}
+        self.fed = self._fed_opts(opts.get("post_office"))
+        if self.fed:
+            self.cfg.update(po=self.fed["name"], peers=[p["name"] for p in self.fed["peers"]])
         self.core = None
         self.activity = deque(maxlen=ACTIVITY_KEEP)
         self._reset()
+
+    @staticmethod
+    def _fed_opts(po):
+        """The "post_office" block, checked: {"name", "listen": (host, port) or None,
+        "peers": [{"name", "addr": (host, port), "key"}]}, or None."""
+        if po is None:
+            return None
+        def hostport(v, what):
+            host, _, port = str(v or "").rpartition(":")
+            if not host or not port.isdigit() or not 0 < int(port) < 65536:
+                raise ValueError(f"bbs post_office {what}: \"HOST:PORT\"")
+            return host.strip("[]"), int(port)
+        if not isinstance(po, dict) or not bbs_fed.PO_NAME.match(str(po.get("name", ""))):
+            raise ValueError("bbs post_office name: up to 16 letters, digits, - or _")
+        peers = po.get("peers") or []
+        if not isinstance(peers, list):
+            raise ValueError("bbs post_office peers: a list")
+        out = []
+        for p in peers:
+            if not (isinstance(p, dict) and bbs_fed.PO_NAME.match(str(p.get("name", "")))
+                    and isinstance(p.get("key"), str) and p["key"].strip()):
+                raise ValueError("bbs post_office peers: [{\"name\", \"addr\": \"HOST:PORT\", \"key\": FILE}]")
+            if p["name"].lower() == po["name"].lower() or p["name"].lower() in {x["name"].lower() for x in out}:
+                raise ValueError(f"bbs post_office peers: {p['name']} twice, or our own name")
+            out.append({"name": p["name"], "addr": hostport(p.get("addr"), "peers addr"),
+                        "key": os.path.expanduser(p["key"])})
+        listen = hostport(po["listen"], "listen") if po.get("listen") else None
+        return {"name": po["name"], "listen": listen, "peers": out}
 
     def _reset(self):
         self.proc = None
@@ -161,6 +198,13 @@ class Bbs(Addon):
         self._closing = False
         self._task = self._sender = None
         self._wake = asyncio.Event()
+        self._fwd_wake = asyncio.Event()
+        self._fed_tasks = []
+        self._server = None
+        self.peer_keys = {}             # peer name (lower) -> Sealer
+        self.peer_errors = {}           # peer name -> why it can't be used, or its last failure
+        self._in_t = {}                 # peer name -> deque of when its frames came (FED_IN_HOUR_MAX)
+        self._conns = asyncio.Semaphore(FED_CONNS_MAX)
 
     # --- lifecycle
 
@@ -203,6 +247,26 @@ class Bbs(Addon):
         self.core.prune(time.time())
         self._task = asyncio.create_task(self._supervise(), name="bbs-bridge")
         self._sender = asyncio.create_task(self._send_loop(), name="bbs-send")
+        if self.fed:
+            await self._fed_start()
+
+    async def _fed_start(self):
+        for p in self.fed["peers"]:
+            try:
+                self.peer_keys[p["name"].lower()] = bbs_seal.Sealer(bbs_seal.load_key(p["key"])[0])
+            except bbs_seal.SealError as e:            # that peer is off until its key is there; the rest run
+                self.peer_errors[p["name"]] = f"no key: {e}"
+                log.error("BBS post office %s: %s", p["name"], self.peer_errors[p["name"]])
+        if self.fed["listen"]:
+            host, port = self.fed["listen"]
+            try:
+                self._server = await asyncio.start_server(self._fed_conn, host, port, limit=bbs_fed.FRAME_MAX + 8)
+                log.info("BBS post office %s listening on %s:%d", self.fed["name"], host, port)
+            except OSError as e:
+                self.peer_errors["(listener)"] = f"can't listen on {host}:{port}: {e}"
+                log.error("BBS post office: %s", self.peer_errors["(listener)"])
+        self._fed_tasks = [asyncio.create_task(self._fwd_loop(), name="bbs-fwd"),
+                           asyncio.create_task(self._dir_loop(), name="bbs-dir")]
 
     def _private_db(self):
         """The mailbox file: a regular file only its owner may read, from its
@@ -221,9 +285,15 @@ class Bbs(Addon):
 
     async def stop(self):
         self._closing = True
-        for t in (self._task, self._sender):
+        for t in (self._task, self._sender, *self._fed_tasks):
             if t:
                 t.cancel()
+        if self._server:
+            self._server.close()
+            try:
+                await asyncio.wait_for(self._server.wait_closed(), 2)
+            except TimeoutError:
+                pass
         if self.proc and self.proc.returncode is None:
             try:
                 self.proc.stdin.close()          # the bridge closes the node cleanly on EOF
@@ -234,6 +304,120 @@ class Bbs(Addon):
         if self.core:
             self.core.close()
             self.core = None
+
+    # --- other post offices (bbs_fed.py; SPEC.md section 7)
+
+    async def _read_frame(self, reader):
+        n = int.from_bytes(await asyncio.wait_for(reader.readexactly(4), FWD_IO_S), "big")
+        if not 0 < n <= bbs_fed.FRAME_MAX:
+            raise bbs_fed.FedError("frame size")
+        return await asyncio.wait_for(reader.readexactly(n), FWD_IO_S)
+
+    async def _fed_conn(self, reader, writer):
+        """One peer's connection: one frame in, one reply out. Anything that
+        isn't a frame from a known peer that opens is dropped unanswered."""
+        if self._conns.locked():
+            writer.close()
+            return
+        async with self._conns:
+            try:
+                env = bbs_fed.head(await self._read_frame(reader))
+                peer = self.core.peers.get(env["from"].lower()) if self.core else None
+                sealer = self.peer_keys.get(env["from"].lower())
+                if peer is None or sealer is None:
+                    raise bbs_fed.FedError(f"no peer {env['from']}")
+                now = time.time()
+                body = bbs_fed.open_body(sealer, env, self.fed["name"], now)
+                seen = self._in_t.setdefault(peer, deque())
+                while seen and seen[0] < now - 3600:
+                    seen.popleft()
+                if len(seen) >= FED_IN_HOUR_MAX:
+                    reply = {"kind": "no", "why": "too many this hour"}
+                elif self.core.fed_seen(env["id"], now):
+                    reply = {"kind": "ok", "again": True}          # a repeat: acked, not acted on twice
+                else:
+                    seen.append(now)
+                    verdict, why = self.core.receive(peer, body, now)
+                    reply = {"kind": "ok"} if verdict == "ok" else {"kind": "no", "why": why}
+                    if body.get("kind") == "mail":
+                        self._note(f"{peer}: mail in for {self.core.label(body.get('to', ''))}"
+                                   + ("" if verdict == "ok" else f" refused ({why})"))
+                        self._after_inbound(now)
+                writer.write(bbs_fed.make(sealer, self.fed["name"], peer, reply, now, "rep", env["id"]))
+                await asyncio.wait_for(writer.drain(), FWD_IO_S)
+            except (bbs_fed.FedError, asyncio.IncompleteReadError, TimeoutError, OSError, ValueError) as e:
+                log.info("BBS post office: a connection dropped (%s)", type(e).__name__ if not
+                         isinstance(e, bbs_fed.FedError) else e)
+            finally:
+                writer.close()
+
+    def _after_inbound(self, now):
+        to, self.core.last_mail_to = self.core.last_mail_to, None
+        if to and self.core.recently_heard(to, now):
+            due = self.core.notice_due(to, now)
+            if due:
+                self._queue_notice(to, *due)
+        self.emit({"summary": self.core.summary()})
+
+    async def _exchange(self, peer, body, now):
+        """Send BODY to PEER; its reply body, or FedError/OSError."""
+        sealer = self.peer_keys.get(peer.lower())
+        if sealer is None:
+            raise bbs_fed.FedError(self.peer_errors.get(peer, "no key"))
+        host, port = next(p["addr"] for p in self.fed["peers"] if p["name"] == peer)
+        frame = bbs_fed.make(sealer, self.fed["name"], peer, body, now)
+        mid = bbs_fed.head(frame[4:])["id"]
+        reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port, limit=bbs_fed.FRAME_MAX + 8),
+                                                FWD_IO_S)
+        try:
+            writer.write(frame)
+            await asyncio.wait_for(writer.drain(), FWD_IO_S)
+            env = bbs_fed.head(await self._read_frame(reader))
+            if env["id"] != mid or env["from"].lower() != peer.lower():
+                raise bbs_fed.FedError("a reply to something else")
+            return bbs_fed.open_body(sealer, env, self.fed["name"], time.time(), "rep")
+        finally:
+            writer.close()
+
+    async def _fwd_loop(self):
+        while not self._closing:
+            try:
+                await asyncio.wait_for(self._fwd_wake.wait(), FWD_EVERY_S)
+            except TimeoutError:
+                pass
+            self._fwd_wake.clear()
+            if self.core is None:
+                continue
+            for oid, peer, payload in self.core.outbox_due(time.time()):
+                now = time.time()
+                try:
+                    reply = await self._exchange(peer, payload, now)
+                    if reply.get("kind") != "ok":
+                        raise bbs_fed.FedError(f"refused: {_short(reply.get('why'))}")
+                    self.core.outbox_sent(oid)
+                    self.peer_errors.pop(peer, None)
+                    self._note(f"mail to {self.core.label(payload.get('to', '') + '@' + peer)} delivered to {peer}")
+                except (bbs_fed.FedError, OSError, TimeoutError, asyncio.IncompleteReadError) as e:
+                    why = str(e) if isinstance(e, bbs_fed.FedError) else type(e).__name__
+                    self.peer_errors[peer] = why
+                    if self.core.outbox_retry(oid, payload, now, why) == "bounced":
+                        self._note(f"mail to {peer} bounced after {bbs_core.FWD_GIVE_UP_S // 86400} days ({why})")
+            self.emit({"summary": self.core.summary()})
+
+    async def _dir_loop(self):
+        for _ in range(120):                        # first, the node list (names), up to a minute
+            if self._closing or (self.core is not None and self.core.nodes):
+                break
+            await asyncio.sleep(0.5)
+        while not self._closing:
+            for p in self.fed["peers"]:
+                if self.core is None or p["name"].lower() not in self.peer_keys:
+                    continue
+                try:
+                    await self._exchange(p["name"], {"kind": "dir", "users": self.core.directory_out()}, time.time())
+                except (bbs_fed.FedError, OSError, TimeoutError, asyncio.IncompleteReadError) as e:
+                    log.info("BBS post office %s: directory not sent (%s)", p["name"], e)
+            await asyncio.sleep(DIR_EVERY_S)
 
     async def _supervise(self):
         fails = 0
@@ -334,6 +518,8 @@ class Bbs(Addon):
             self._note(event)
         if reply:
             self._queue_reply(frm, ch, reply)
+        if self.fed and self.core.outbox_count():
+            self._fwd_wake.set()                        # mail for another post office: go now
         to, self.core.last_mail_to = self.core.last_mail_to, None
         if to and self.core.recently_heard(to, now):    # around now: tell them now, not at the next hearing
             due = self.core.notice_due(to, now)
@@ -439,7 +625,7 @@ class Bbs(Addon):
         self.emit({"summary": self.core.summary()})
 
     def degraded(self):
-        out = []
+        out = [f"bbs: post office {p}: {why}" for p, why in sorted(self.peer_errors.items())] if self.fed else []
         if self.core and self.core.offline:
             out.append(f"bbs: mail offline ({self.core.offline})")
         if not self.connected and time.time() - self.down_t > DOWN_GRACE_S:
