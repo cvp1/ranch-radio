@@ -14,7 +14,7 @@ one taken and any POSIX-only call shows. Scratch HOME (and USERPROFILE).
     closed, SealError naming the path and the profile); store_key too
   - a non-regular file (a directory) refused
   - the add-on's _private_db makes the mailbox without os.fchmod, refuses a
-    directory, and mailbox_state then reads it
+    directory and a mailbox outside the profile, and mailbox_state then reads it
   - POSIX only (WINDOWS off): a group-readable key is still refused, and
     the key is made mode 600
 
@@ -132,6 +132,15 @@ try:
     except RuntimeError:
         refused = True
     check("_private_db refuses a directory", refused, True)
+    far = bbs_mod.Bbs(None, {"port": "usb:BBSNODE", "db": os.path.join(outside, "bbs.sqlite"), "key": kp})
+    try:
+        far._private_db()
+        why_far = None
+    except RuntimeError as e:
+        why_far = str(e)
+    check("_private_db refuses a mailbox outside the profile (fail closed)",
+          ("under the user's profile" in (why_far or ""), os.path.exists(os.path.join(outside, "bbs.sqlite"))),
+          (True, False))
     calls.clear()
 
     check("no os.geteuid, os.fchmod or directory open on the Windows path", calls, [])
