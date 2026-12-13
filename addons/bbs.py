@@ -396,6 +396,8 @@ class Bbs(Addon):
             return "no Mesh add-on on this station to share a node with"
         if (mesh.opts or {}).get("feed"):
             return "the Mesh node publishes what it hears to an MQTT feed, and BBS mail must not go there"
+        if (mesh.opts or {}).get("uplink"):     # review 2026-12-13: its channels' packets go to a broker too
+            return "the Mesh node carries its MQTT uplink to a broker, and BBS mail must not go there"
         return None
 
     async def start(self):
@@ -403,6 +405,10 @@ class Bbs(Addon):
         if why:
             raise RuntimeError(why)
         self._reset()
+        if self.shared:                         # on the add-on, so the next Mesh engine starts tapped (review
+            taps = getattr(self._mesh(), "taps", None)   # 2026-12-13: a DM in the first tick after a switch-on
+            if taps is not None and self._tap not in taps:   # went to the chat)
+                taps.append(self._tap)
         os.makedirs(os.path.dirname(self.db_path), mode=0o700, exist_ok=True)
         self._private_db()
         state, detail = bbs_core.mailbox_state(self.db_path)
@@ -486,7 +492,7 @@ class Bbs(Addon):
                 await asyncio.wait_for(self.proc.wait(), 5)
             except (TimeoutError, OSError):
                 self.proc.kill()
-        self._detach()
+        self._detach(forget=True)
         self.connected = False
         if self.core:
             self.core.close()
@@ -1050,7 +1056,8 @@ class Bbs(Addon):
             self._detach()
             if eng is not None:
                 self._eng = eng
-                eng.taps.append(self._tap)
+                if self._tap not in eng.taps:   # already there when the Mesh add-on handed it on (its taps)
+                    eng.taps.append(self._tap)
                 me = ((eng.info or {}).get("me") or {})
                 if me.get("id"):
                     self._on_bridge({"ev": "info", "me": me})
@@ -1064,12 +1071,17 @@ class Bbs(Addon):
         if state != (self.connected, self.error):
             self._status(*state)
 
-    def _detach(self):
+    def _detach(self, forget=False):
+        """Off the current engine. FORGET (stop): off the Mesh add-on's list
+        too, so no later engine starts tapped. Without it the add-on's list
+        (the same list as each of its engines' taps) keeps the tap for the next."""
+        mesh = self._mesh() if self.shared else None
+        theirs = getattr(mesh, "taps", None)
+        if forget and theirs is not None and self._tap in theirs:
+            theirs.remove(self._tap)
         if self._eng is not None:
-            try:
+            if (forget or self._eng.taps is not theirs) and self._tap in self._eng.taps:
                 self._eng.taps.remove(self._tap)
-            except ValueError:
-                pass
             self._eng = None
         self._by_ref.clear()
         self._by_id.clear()
@@ -1088,10 +1100,17 @@ class Bbs(Addon):
             return False
         if ev == "msg":
             frm = str(m.get("from") or "").lower()
-            if (not m.get("dm") or m.get("emoji") or m.get("via") == "feed" or not NODE_ID.match(frm)
-                    or frm == (self.me or {}).get("id") or not self.core.is_command(m.get("text") or "")):
+            # A Meshtastic reply (reply_id) answers one of the owner's messages: conversation, never a
+            # command, even "?" (review 2026-12-13).
+            if (not m.get("dm") or m.get("emoji") or m.get("reply_id") or m.get("via") == "feed"
+                    or not NODE_ID.match(frm) or frm == (self.me or {}).get("id")
+                    or not self.core.is_command(m.get("text") or "")):
                 return False
-            self._on_dm(frm, m.get("text") or "", int(m.get("ch") or 0), time.time())
+            try:
+                self._on_dm(frm, m.get("text") or "", int(m.get("ch") or 0), time.time())
+            except Exception:                   # noqa: BLE001 - still claimed: a command's words (S's mail)
+                log.exception("BBS: a command failed")   # must never fall into the chat (review 2026-12-13)
+                self._note(f"{self.core.label(frm)}: a command failed; see the log")
             return True
         if ev == "status":
             return False                        # _share_tick reads the engine's own

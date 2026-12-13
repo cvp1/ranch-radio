@@ -19,9 +19,13 @@ add-on's own engine (mesh.py taps and send_raw), and commands-only mode
     ordinary DMs ("I think so", "R u there", "help") stay in the chat,
     unanswered; a chatty friend never trips the rate limit; a bare "?"
     is answered; every BBS send is a DM, none is a chat record
-  - send_raw refuses a broadcast and a text over one packet
-  - the Mesh switch: off, the BBS says the Mesh add-on is off and its tap
-    is gone; on, it taps the new engine and answers again
+  - send_raw refuses a broadcast (none, ^all, !ffffffff) and a text over one packet
+  - review 2026-12-13: is_command and handle read "R\n2" alike; "R ²" isn't a
+    number; a Meshtastic reply (even "?") is the chat's; a command that fails
+    is still claimed; a Mesh node with an MQTT uplink is refused
+  - the Mesh switch: off, the BBS says the Mesh add-on is off and the stopped
+    engine sends nothing; on, the new engine is tapped from its start (the tap
+    waits on the Mesh add-on) and the BBS answers again
   - stop takes the tap off
 
     python3 tests/bbs_shared_node_test.py
@@ -105,7 +109,8 @@ for text, want in [("?", True), ("L", True), ("l", True), ("W", True), ("I", Tru
                    ("I think so", False), ("R u there", False), ("help", False), ("info", False),
                    ("who", False), ("Sure", False), ("S", False), ("S base", False), ("? what", False),
                    ("S nobody hi", False), ("P nosuchboard hi", False), ("P general", False),
-                   ("B there soon", False), ("L8r", False), ("", False), ("S @x@ y", False)]:
+                   ("B there soon", False), ("L8r", False), ("", False), ("S @x@ y", False),
+                   ("R ²", False), ("R \u0662", False), ("R\n2", True), ("R\u00a02", True)]:
     check(f"is_command {text!r}", core.is_command(text), want)
 
 now = 1_800_000_000.0
@@ -117,6 +122,9 @@ for i in range(30):
 reply, _ = core.handle("!0000cafe", "?", now + 31)
 check("commands-only: a chatty friend's ? still answered (chat isn't counted)", reply.startswith("T\n"), True)
 check("commands-only: no welcome on a first command", "Welcome" in reply, False)
+for text in ("R\n2", "R\u00a02"):    # review 2026-12-13: claimed by is_command, read as no command by handle
+    reply, _ = core.handle("!0000cafe", text, now + 40)
+    check(f"handle reads {text!r} as is_command does (an answer, not silence)", reply, "No mail 2 for you. L lists yours.")
 core.close()
 
 
@@ -145,6 +153,9 @@ async def refused(cfg):
 
 check("start refused: no Mesh add-on", asyncio.run(refused({"bbs": BBS})),
       "no Mesh add-on on this station to share a node with")
+check("start refused: the Mesh node carries an MQTT uplink",
+      "MQTT uplink" in (asyncio.run(refused({"mesh": {**MESH, "uplink": "mqtt://192.168.1.5/msh", "uplink_channels": ["LongFast"]},
+                                            "bbs": BBS})) or ""), True)
 check("start refused: the Mesh node has an MQTT feed",
       "MQTT feed" in (asyncio.run(refused({"mesh": {**MESH, "feed": "mqtt://192.168.1.5/x"}, "bbs": BBS})) or ""),
       True)
@@ -193,30 +204,52 @@ async def run():
     check("every BBS send is a DM to a node", all(bbs_core.NODE_ID.match(str(s.get("to") or ""))
                                                    for s in sends() if s.get("cmd") == "send"), True)
 
-    for to, text in ((None, "hi"), ("^all", "hi"), ("!0000cafe", "x" * 300)):
+    for to, text in ((None, "hi"), ("^all", "hi"), ("!ffffffff", "hi"), ("!0000cafe", "x" * 300)):
         try:
             await eng.send_raw(eng.raw_ref(), text, 0, to)
             got = "sent"
         except ValueError:
             got = "refused"
-        check(f"send_raw refuses {('a broadcast' if to in (None, '^all') else 'over one packet')} ({to})",
+        check(f"send_raw refuses {('over one packet' if to == '!0000cafe' else 'a broadcast')} ({to})",
               got, "refused")
     check("... and keeps no ref for it", eng._raw, set())
+
+    # Review 2026-12-13: a Meshtastic reply to the owner's message is conversation, even "?".
+    await until(lambda: not a.queue)            # the help's last part out first
+    await asyncio.sleep(0.2)
+    n = len(sends())
+    eng._on_bridge({"ev": "msg", "id": 3150, "from": "!0000cafe", "to": "!0000b055", "ch": 0, "dm": True, "text": "?",
+                    "reply_id": 1001})
+    await asyncio.sleep(0.3)
+    check("a reply to the owner's message, even ?, is the chat's, unanswered",
+          (any(r.get("id") == 3150 for r in eng.messages), len(sends())), (True, n))
+    # Review 2026-12-13: a command that fails is still claimed: its words never fall into the chat.
+    real = a.core.handle
+    a.core.handle = lambda *x: (_ for _ in ()).throw(OverflowError("boom"))
+    eng._on_bridge({"ev": "msg", "id": 3160, "from": "!0000cafe", "to": "!0000b055", "ch": 0, "dm": True,
+                    "text": "S base private words"})
+    a.core.handle = real
+    check("a command that fails is still claimed (not in the chat)",
+          any("private words" in (r.get("text") or "") for r in eng.messages), False)
+    check("... and the page says it failed", any("a command failed" in r["line"] for r in a.activity), True)
 
     await reg.power(None, "mesh", False)
     check("Mesh off: the BBS says so", await until(lambda: (a.connected, a.error) == (False, "the Mesh add-on is off")),
           True)
-    check("Mesh off: the old engine has no tap", a._tap in eng.taps, False)
+    check("Mesh off: the stopped engine sends nothing", eng._live(), False)
+    check("Mesh off: the tap waits on the Mesh add-on for the next engine", a._tap in mesh.taps, True)
     await reg.power(None, "mesh", True)
     eng2 = mesh.engine
-    check("Mesh on: a new engine, tapped", await until(lambda: eng2 is not eng and a._tap in eng2.taps and a.connected),
-          True)
+    check("Mesh on: the new engine is tapped from its start (no gap for the first DMs)",
+          (eng2 is not eng, a._tap in eng2.taps), (True, True))
+    check("Mesh on: connected", await until(lambda: a.connected), True)
     n = len(sends())
     eng2._on_bridge({"ev": "msg", "id": 3200, "from": "!0000beef", "to": "!0000b055", "ch": 0, "dm": True, "text": "L"})
     check("... and answers there", await until(lambda: any(s["to"] == "!0000beef" and s["text"].startswith("Mail")
                                                            for s in sends()[n:])), True)
     await reg.power(None, "bbs", False)
-    check("BBS off: the tap is gone", a._tap in eng2.taps, False)
+    check("BBS off: the tap is gone, from the engine and the add-on", (a._tap in eng2.taps, a._tap in mesh.taps),
+          (False, False))
     await reg.stop()
 
 

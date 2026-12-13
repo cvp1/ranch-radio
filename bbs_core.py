@@ -82,6 +82,11 @@ from urllib.request import pathname2url
 
 import bbs_seal
 
+
+def _digits(s):
+    """ASCII digits only: str.isdigit takes "²" and other scripts' digits, which int() refuses (review 2026-12-13)."""
+    return bool(s) and s.isascii() and s.isdigit()
+
 PART_BYTES = 200         # one packet's text: Meshtastic's payload is 233 bytes, apps cap near 200
 PART_PREFIX = "[9/9] "
 REPLY_PARTS_MAX = 5      # the most packets one reply may take (airtime, SPEC.md P4)
@@ -433,6 +438,11 @@ class Bbs:
             return None, None
         if self.commands_only and not self.is_command(text):
             return None, None                   # a friend's DM on a personal node: not ours, not counted
+        # The verb ends at any whitespace, as is_command reads it (review 2026-12-13: "R\n2", or a
+        # non-breaking space after the verb, was claimed there and read here as no command, so it was
+        # swallowed unanswered). The rest keeps its own line breaks.
+        parts = text.split(None, 1)
+        text = parts[0] + (" " + parts[1] if len(parts) > 1 else "")
         if self._limited(frm, now):
             if self._warned.get(frm, 0) > now - RATE_S:
                 return None, f"{self.label(frm)}: over the rate limit (quiet)"
@@ -464,7 +474,7 @@ class Bbs:
         if not rest:
             return verb in ("?", "l", "w", "i", "b")
         if verb in ("r", "d", "x", "b"):
-            return rest.isdigit()
+            return _digits(rest)
         word, _, more = rest.partition(" ")
         if not more:
             return False
@@ -557,7 +567,7 @@ class Bbs:
         return "Heard: " + ", ".join(f"{self.label(n)} {_ago(now - t)}" for t, n in recent[:12])
 
     def _number(self, rest):
-        if not rest.isdigit():
+        if not _digits(rest):
             raise ValueError("Give its number, e.g. R 12")
         return int(rest)
 

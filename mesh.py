@@ -997,7 +997,7 @@ class MeshEngine:
         if not self._live():
             self._raw.discard(ref)
             raise ValueError("the mesh node is not connected")
-        if len(str(text).encode()) > TEXT_MAX_BYTES or not NODE_ID.match(str(to or "")):
+        if len(str(text).encode()) > TEXT_MAX_BYTES or not NODE_ID.match(str(to or "")) or str(to) == "!ffffffff":
             self._raw.discard(ref)          # a DM only: a tap never broadcasts on the operator's channels
             raise ValueError("not one mesh message to a node")
         self.proc.stdin.write((json.dumps({"cmd": "send", "ref": ref, "text": str(text), "ch": int(ch),
