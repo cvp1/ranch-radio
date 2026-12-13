@@ -35,10 +35,14 @@ past those, a reply is dropped and the page says so.
 Mail is sealed in the database (bbs_seal.py; the file is mode 600 too):
 a backup or copy of the file without the key can't be read. The key is made
 on the first start, in "key" (mode 600, beside the host config by default;
-point it at an encrypted folder for more). Keep a copy of it: without it the
-mail kept so far can't be read. The key is made only while the mailbox has
-nothing sealed, so a key that goes missing later is never quietly replaced:
-mail goes OFFLINE (bbs_core) and /healthz says why, until it is put back.
+point it at an encrypted folder for more), and must stay readable by its
+owner only or mail goes offline. Keep a copy of it: without it the mail
+kept so far can't be read. The key is made only while the mailbox has never
+been sealed (and never because the mailbox couldn't be read), so a key that
+goes missing later is never quietly replaced: mail goes OFFLINE (bbs_core)
+and /healthz says why, until it is put back. Mail kept in clear is sealed
+only when the key was made this start, so a clear copy swapped in for a
+sealed mailbox is not adopted.
 The BBS itself reads every mail (it has to, to send it on), and the page
 shows who has mail and how much, never what it says.
 
@@ -164,23 +168,30 @@ class Bbs(Addon):
         if why:
             raise RuntimeError(why)
         self._reset()
-        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
-        fresh = not os.path.exists(self.db_path)
-        key, why = None, None
-        try:      # a new key only for a mailbox with nothing sealed: never a quiet swap for a lost one
-            key = bbs_seal.load_key(self.key_path, create=bbs_core.mailbox_key_id(self.db_path) is None)
+        os.makedirs(os.path.dirname(self.db_path), mode=0o700, exist_ok=True)
+        try:      # private from the first byte; and an older file made private too (who mailed whom is in clear)
+            os.close(os.open(self.db_path, os.O_WRONLY | os.O_CREAT, 0o600))
+            os.chmod(self.db_path, 0o600)
+        except OSError as e:
+            log.warning("BBS mailbox %s: %s", self.db_path, e)
+        state, detail = bbs_core.mailbox_state(self.db_path)
+        key, why, made = None, None, False
+        try:      # a new key only for a mailbox never sealed: never a quiet swap for a lost one, nor on a read error
+            made = state in ("absent", "clear") and not os.path.lexists(self.key_path)
+            key = bbs_seal.load_key(self.key_path, create=state in ("absent", "clear"))
         except bbs_seal.SealError as e:
             why = str(e)
-        self.core = bbs_core.Bbs(self.db_path, self.cfg, key=key, key_why=why)
-        if fresh:
-            os.chmod(self.db_path, 0o600)        # who mailed whom stays in clear
+        if state == "unknown" and key is None:
+            why = f"{detail}; {why}" if why else detail
+        self.core = bbs_core.Bbs(self.db_path, self.cfg, key=key, key_why=why, seal_clear=made)
         if self.core.offline:
             log.error("BBS mail is offline: %s", self.core.offline)
             self._note(f"mail offline: {self.core.offline}")
         elif self.core.sealed_now:
             self._note(f"sealed {self.core.sealed_now} mail kept in clear before")
-        if key and bbs_seal.key_file_open_to_others(self.key_path):
-            log.warning("BBS key file %s can be read by others than its owner (chmod 600)", self.key_path)
+        if self.core.clear_refused:
+            log.warning("BBS mailbox: %d mail in clear in a sealed mailbox, not read as mail", self.core.clear_refused)
+            self._note(f"{self.core.clear_refused} mail in clear in a sealed mailbox: not read as mail")
         self.core.prune(time.time())
         self._task = asyncio.create_task(self._supervise(), name="bbs-bridge")
         self._sender = asyncio.create_task(self._send_loop(), name="bbs-send")
@@ -220,8 +231,8 @@ class Bbs(Addon):
             async for raw in self.proc.stdout:
                 try:
                     self._on_bridge(json.loads(raw))
-                except (ValueError, KeyError, TypeError) as e:
-                    log.warning("BBS bridge: bad line %r (%s)", raw[:200], e)
+                except (ValueError, KeyError, TypeError) as e:     # never the line itself: a DM's words ride in it
+                    log.warning("BBS bridge: a bad line (%d bytes; %s)", len(raw), type(e).__name__)
                 reached = reached or self.connected
                 if time.time() - last_prune > PRUNE_EVERY_S and self.core:
                     last_prune = time.time()

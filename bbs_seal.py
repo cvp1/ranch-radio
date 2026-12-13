@@ -2,23 +2,29 @@
 the key). Pure: stdlib only, no I/O but the key file.
 
 What it guards against: a copy of the mailbox file read without the key (a
-backup, a synced folder, a disk image). What it can't: the BBS itself reads
-every mail, because Meshtastic delivers a DM decrypted to the node it was
-sent to and the BBS must send it on as a new DM. Mail that even the BBS
-can't read needs a protocol built for it (Reticulum/LXMF), not this.
+backup, a synced folder, a disk image), and a sealed value edited or moved
+to another row unnoticed. What it can't: the BBS itself reads every mail,
+because Meshtastic delivers a DM decrypted to the node it was sent to and
+the BBS must send it on as a new DM. Nor can it tell a whole mailbox put
+back from an older copy (that needs state kept outside the file). Mail that
+even the BBS can't read needs a protocol built for it (Reticulum/LXMF).
 
 The construction (2026-12-13), chosen to keep Ranch Radio's core free of a
 compiled crypto package: encrypt-then-MAC, both from HMAC-SHA256.
     k_enc, k_mac, key id = HMAC(key, label) for three fixed labels
     keystream block i    = HMAC(k_enc, nonce || i)            (PRF in counter mode)
     tag                  = HMAC(k_mac, "v1" || len(ad) || ad || nonce || ct)
-with a fresh 16-byte random nonce per seal and AD naming the field and the
-row it belongs to (so a sealed body can't be moved to another row or
-column unnoticed). Stored as "v1." + base64(nonce || ct || tag). The "v1"
-is there so a later version (AES-GCM, say) can read v1 and write its own.
+with a fresh 16-byte random nonce per seal and AD naming the mailbox, the
+row, the field and the row's sender, recipient, time and urgency. The text
+is padded to a multiple of PAD bytes inside the seal (its length rides
+inside), so the stored size says little about the words. Stored as
+"v1." + base64(nonce || ct || tag); "v1" so a later version (AES-GCM, say)
+can read v1 and write its own. An independent review (2026-12-13) found no
+break in the construction; its findings were in migration and key handling.
 """
 
 import base64
+import binascii
 import hmac
 import os
 import secrets
@@ -27,6 +33,7 @@ import stat
 KEY_BYTES = 32
 NONCE_BYTES = 16
 TAG_BYTES = 32
+PAD = 32
 PREFIX = "v1."
 
 
@@ -55,7 +62,11 @@ class Sealer:
 
     def seal(self, text, ad):
         """TEXT (str) sealed, bound to AD (bytes): a str to store."""
-        pt = text.encode()
+        raw = text.encode()
+        if len(raw) > 0xFFFF:
+            raise SealError("too long to seal")
+        pt = len(raw).to_bytes(2, "big") + raw
+        pt += bytes(-len(pt) % PAD)
         nonce = os.urandom(NONCE_BYTES)
         ct = bytes(a ^ b for a, b in zip(pt, self._stream(nonce, len(pt))))
         return PREFIX + base64.b64encode(nonce + ct + self._tag(ad, nonce, ct)).decode()
@@ -65,36 +76,55 @@ class Sealer:
         belongs to another row (AD)."""
         if not isinstance(sealed, str) or not sealed.startswith(PREFIX):
             raise SealError("not sealed")
+        text = sealed[len(PREFIX):]
         try:
-            raw = base64.b64decode(sealed[len(PREFIX):], validate=True)
-        except ValueError as e:
-            raise SealError("damaged") from e
-        if len(raw) < NONCE_BYTES + TAG_BYTES:
+            raw = base64.b64decode(text, validate=True)
+        except (ValueError, binascii.Error):
+            raise SealError("damaged") from None
+        if base64.b64encode(raw).decode() != text:        # one value, one spelling
+            raise SealError("damaged")
+        if len(raw) < NONCE_BYTES + TAG_BYTES + 2:
             raise SealError("damaged")
         nonce, ct, tag = raw[:NONCE_BYTES], raw[NONCE_BYTES:-TAG_BYTES], raw[-TAG_BYTES:]
         if not hmac.compare_digest(tag, self._tag(ad, nonce, ct)):
             raise SealError("damaged, or sealed with another key")
         pt = bytes(a ^ b for a, b in zip(ct, self._stream(nonce, len(ct))))
+        n = int.from_bytes(pt[:2], "big")
+        if n > len(pt) - 2:
+            raise SealError("damaged")
         try:
-            return pt.decode()
-        except UnicodeDecodeError as e:
-            raise SealError("damaged") from e
+            return pt[2:2 + n].decode()
+        except UnicodeDecodeError:
+            raise SealError("damaged") from None
 
 
 def load_key(path, create=False):
-    """The key in PATH (64 hex digits). Missing and CREATE: a new one is
-    written there (mode 600, never over an existing file). SealError saying
-    why there is no key, never a guess."""
+    """The key in PATH (64 hex digits), from a regular file only its owner
+    may read. Missing and CREATE: a new one is published there whole (never
+    over an existing file; a creator that loses a race loads the winner's).
+    SealError saying why there is no key, never a guess."""
     path = os.path.expanduser(path)
     try:
-        with open(path, encoding="ascii") as f:
-            text = f.read().strip()
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except FileNotFoundError:
         if not create:
             raise SealError(f"key file {path} is missing") from None
         return _create(path)
+    except OSError as e:
+        raise SealError(f"key file {path} can't be read: {e}") from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise SealError(f"key file {path} isn't a regular file")
+        if st.st_uid != os.geteuid():
+            raise SealError(f"key file {path} belongs to another user")
+        if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+            raise SealError(f"key file {path} can be read by others (chmod 600 it)")
+        text = os.read(fd, 4096).decode("ascii").strip()
     except (OSError, UnicodeDecodeError) as e:
         raise SealError(f"key file {path} can't be read: {e}") from None
+    finally:
+        os.close(fd)
     try:
         key = bytes.fromhex(text)
     except ValueError:
@@ -104,21 +134,34 @@ def load_key(path, create=False):
     return key
 
 
-def key_file_open_to_others(path):
-    """True when someone besides the owner may read the key file."""
-    try:
-        return bool(os.stat(os.path.expanduser(path)).st_mode & (stat.S_IRWXG | stat.S_IRWXO))
-    except OSError:
-        return False
-
-
 def _create(path):
+    """Write a new key to a private temp file, sync it, then link it into
+    place: the name either doesn't exist or names a whole, synced key."""
+    d = os.path.dirname(path) or "."
+    key = secrets.token_bytes(KEY_BYTES)
+    tmp = os.path.join(d, f".{os.path.basename(path)}.{secrets.token_hex(6)}.tmp")
     try:
-        os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.write(fd, (key.hex() + "\n").encode())
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        try:
+            os.link(tmp, path)                  # atomic, and never replaces an existing name
+        except FileExistsError:
+            return load_key(path)               # another start won the race: use its key
+        dfd = os.open(d, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
     except OSError as e:
         raise SealError(f"can't create key file {path}: {e}") from None
-    key = secrets.token_bytes(KEY_BYTES)
-    with os.fdopen(fd, "w", encoding="ascii") as f:
-        f.write(key.hex() + "\n")
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
     return key

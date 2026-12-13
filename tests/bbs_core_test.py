@@ -74,7 +74,7 @@ check("I is the info text", b.handle(BASE, "i", t0)[0].startswith("Test BBS"), T
 # --- send
 r, ev = b.handle(BASE, "S opr Gate / north gate is open", t0)
 check("S to a short name kept", r.startswith("Mail 1 to OPR"), True)
-check("the event names sender, recipient, size, not words", ev, "BASE: S to OPR (18 bytes)")
+check("the event names sender and recipient, not words or size", ev, "BASE: S to OPR")
 check("last_mail_to is the recipient", b.last_mail_to, OP)
 r, _ = b.handle(BASE, "s op no subject here", t0 + 1)
 check("S to an alias, no ' / ' is all body", r.startswith("Mail 2 to OPR"), True)

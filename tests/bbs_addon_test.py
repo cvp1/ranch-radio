@@ -16,6 +16,7 @@
     says "sealed"
   - started again with the key gone: the key is NOT remade, mail is
     offline, a DM is answered "offline", degraded() says why
+  - a mailbox file that can't be read: no key is made
   - degraded() is empty while connected; stop ends the bridge
   - it is in the catalog and the manifest
 
@@ -192,6 +193,23 @@ async def run_keyless():
 
 
 asyncio.run(run_keyless())
+
+
+async def run_junk_mailbox():
+    junk = {**BLOCK, "db": os.path.join(tmp, "junk.sqlite"), "key": os.path.join(tmp, "keys2", "bbs-mail.key")}
+    open(junk["db"], "wb").write(b"not a database " * 100)
+    host = Host()
+    reg = Addons(host, {"bbs": junk}, state_path=None)
+    host.addons = reg
+    try:
+        await reg.start()
+    except Exception:       # a mailbox SQLite refuses may stop the start; what matters is no key was made
+        pass
+    check("a mailbox that can't be read: no key made (review 4)", os.path.exists(junk["key"]), False)
+    await reg.stop()
+
+
+asyncio.run(run_junk_mailbox())
 
 check("in the catalog (ranch_radio/catalog.py)", "bbs" in catalog.by_name(), True)
 check("in the manifest, an add-on in the addons block (ranch_radio/manifest.py)",
