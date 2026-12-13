@@ -228,6 +228,23 @@ MANIFESTS = {
         "ask": {},
         "needs": [],
     },
+    # The BBS (bbs_core.py) on a Meshtastic node of its own, never one the Mesh block uses.
+    "bbs": {
+        "label": "BBS (mail and bulletins on a Meshtastic node)",
+        "family": "addon",
+        "block": ("addons", "bbs"),
+        "os": ["macos", "linux"],
+        "template": {"any": {"enabled": True, "port": ASK}},
+        "rules": {"port": "node_link"},
+        "ask": {"port": "the BBS's own node, not one the Mesh block uses: a serial device, usb:SERIAL "
+                        "(a USB board by its serial number), ble:NODE_NAME, or tcp:HOST"},
+        "needs": [
+            {"pymod": "meshtastic", "key": "python", "default": "~/.local/share/venvs/meshtastic/bin/python",
+             "auto": "{host_python} -m venv {venv} && {venv}/bin/pip install -q meshtastic",
+             "fix": "python3 -m venv ~/.local/share/venvs/meshtastic && "
+                    "~/.local/share/venvs/meshtastic/bin/pip install meshtastic"},
+        ],
+    },
     "mesh": {
         "label": "Mesh (Meshtastic node)",
         "family": "addon",

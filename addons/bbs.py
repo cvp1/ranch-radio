@@ -1,0 +1,384 @@
+"""BBS: a mailbox and bulletin board that people reach by direct message to a
+Meshtastic node of its own (bbs_core.py has the commands and the mailbox).
+
+Anyone on the mesh DMs the BBS node from any Meshtastic app and sends a
+command (? lists them): their mail (L, R n, D n), sending mail (S who
+subject / text), bulletins (B, B n), who is around (W). Mail waits on this
+host; its recipient is told "N new mail" when their node is next heard,
+and again until the notice is acked (bbs_core: notices).
+
+It runs mesh_bridge.py on its own node, as the Mesh tab does on its own,
+under the same venv. The BBS node must not be one the Mesh add-on uses (two
+bridges would fight over one radio): start() refuses a port the Mesh
+block also lists.
+
+Config (the host file's addons block):
+    "bbs": {"enabled": true,
+            "port": "usb:1A2B3C4D5E6F7A8B",            the node: as the Mesh block's port
+            "python": "~/.local/share/venvs/meshtastic/bin/python",
+            "keys": ["HomeNet=~/.config/ranch-radio/keys/homenet"],
+            "db": "~/.local/state/radio-remote/bbs.sqlite",
+            "name": "Ranch Radio BBS", "info": "...",
+            "boards": ["general", "news", "urgent"],
+            "aliases": {"base": "!0000beef"},
+            "sysops": ["!0000beef"],                   may post bulletins and send urgent mail
+            "members": ["!0000beef", "!0000cafe"]}     absent: anyone may use mail
+
+On the air, it only ever answers: a reply to a DM, and a new-mail notice to
+a node that has mail waiting. It never broadcasts. Airtime (SPEC P4): one
+packet every SEND_GAP_S, at most HOUR_MAX an hour (urgent notices aside),
+a reply at most bbs_core.REPLY_PARTS_MAX packets, a queue of QUEUE_MAX;
+past those, a reply is dropped and the page says so.
+
+Mail is kept in clear in the database (mode 600): the page shows who has
+mail and how much, never what it says.
+
+The page: the node and its link, the queue and the hour's packets, the
+mailboxes (counts), the bulletins (post and delete, as "station"), and
+what was asked of it lately.
+"""
+
+import asyncio
+import json
+import logging
+import os
+import re
+import sys
+import time
+from collections import deque
+from pathlib import Path
+
+from . import Addon
+
+HERE = Path(__file__).resolve().parent.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import bbs_core  # noqa: E402
+
+log = logging.getLogger("addons.bbs")
+
+RESTART_S = (5.0, 15.0, 60.0)   # wait before restarting the bridge, growing while the node stays away
+SEND_GAP_S = 3.0                # between packets we send: give the channel room
+HOUR_MAX = 120                  # packets an hour, urgent notices aside
+QUEUE_MAX = 50
+ACTIVITY_KEEP = 100
+DOWN_GRACE_S = 300              # not connected this long: a line in /healthz
+PRUNE_EVERY_S = 3600
+NODE_ID = re.compile(r"^![0-9a-f]{8}$")
+
+
+def _ids(opts, key):
+    v = opts.get(key)
+    if v is None:
+        return None
+    if not isinstance(v, list) or not all(isinstance(x, str) and NODE_ID.match(x.lower()) for x in v):
+        raise ValueError(f"bbs {key}: a list of node ids like \"!0000beef\"")
+    return [x.lower() for x in v]
+
+
+def _ports(spec):
+    return {p.strip() for p in str(spec or "").split(",") if p.strip()}
+
+
+class Bbs(Addon):
+    name = "bbs"
+    label = "BBS"
+    title = "Mailbox and bulletin board on a Meshtastic node"
+    group = "messaging"
+    css = True
+
+    def __init__(self, host, opts):
+        super().__init__(host, opts)
+        if not opts.get("port"):
+            raise ValueError("bbs needs a \"port\": the BBS's own node (as the Mesh block's port)")
+        keys = opts.get("keys") or []
+        if not isinstance(keys, list) or not all(isinstance(k, str) and "=" in k for k in keys):
+            raise ValueError("bbs keys: a list of \"NAME=FILE\"")
+        self.cmd = [os.path.expanduser(opts.get("python", "~/.local/share/venvs/meshtastic/bin/python")),
+                    os.path.expanduser(opts.get("bridge", str(HERE / "mesh_bridge.py"))), opts["port"]]
+        for k in keys:
+            self.cmd += ["--key", os.path.expanduser(k)]
+        self.db_path = os.path.expanduser(opts.get("db", "~/.local/state/radio-remote/bbs.sqlite"))
+        boards = opts.get("boards")
+        if boards is not None and not (isinstance(boards, list) and boards and all(
+                isinstance(b, str) and bbs_core.BOARD.match(b.lower()) for b in boards)):
+            raise ValueError("bbs boards: a list of short lower-case names")
+        aliases = opts.get("aliases") or {}
+        if not isinstance(aliases, dict) or not all(isinstance(v, str) and NODE_ID.match(v.lower())
+                                                    for v in aliases.values()):
+            raise ValueError("bbs aliases: {\"name\": \"!nodeid\"}")
+        self.cfg = {"name": opts.get("name"), "info": opts.get("info"), "boards": boards, "aliases": aliases,
+                    "sysops": _ids(opts, "sysops") or [], "members": _ids(opts, "members")}
+        self.core = None
+        self.activity = deque(maxlen=ACTIVITY_KEEP)
+        self._reset()
+
+    def _reset(self):
+        self.proc = None
+        self.connected, self.error = False, None
+        self.down_t = time.time()
+        self.me = None
+        self.queue = deque()
+        self.sent_t = deque()           # when each packet went, for HOUR_MAX
+        self._ref = 0
+        self._by_ref = {}               # send ref -> item
+        self._by_id = {}                # packet id -> item (acks)
+        self._closing = False
+        self._task = self._sender = None
+        self._wake = asyncio.Event()
+
+    # --- lifecycle
+
+    def _clash(self):
+        """Why this node can't be ours: the Mesh add-on lists it too."""
+        addons = getattr(self.host, "addons", None)
+        mesh = addons.get("mesh") if addons else None
+        if mesh is None:
+            return None
+        theirs = _ports(mesh.opts.get("port"))
+        for r in mesh.opts.get("radios") or []:
+            theirs |= _ports(r.get("port"))
+        both = _ports(self.opts["port"]) & theirs
+        return f"the Mesh add-on uses {', '.join(sorted(both))} too" if both else None
+
+    async def start(self):
+        why = self._clash()
+        if why:
+            raise RuntimeError(why)
+        self._reset()
+        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+        fresh = not os.path.exists(self.db_path)
+        self.core = bbs_core.Bbs(self.db_path, self.cfg)
+        if fresh:
+            os.chmod(self.db_path, 0o600)        # mail is kept in clear
+        self.core.prune(time.time())
+        self._task = asyncio.create_task(self._supervise(), name="bbs-bridge")
+        self._sender = asyncio.create_task(self._send_loop(), name="bbs-send")
+
+    async def stop(self):
+        self._closing = True
+        for t in (self._task, self._sender):
+            if t:
+                t.cancel()
+        if self.proc and self.proc.returncode is None:
+            try:
+                self.proc.stdin.close()          # the bridge closes the node cleanly on EOF
+                await asyncio.wait_for(self.proc.wait(), 5)
+            except (TimeoutError, OSError):
+                self.proc.kill()
+        self.connected = False
+        if self.core:
+            self.core.close()
+            self.core = None
+
+    async def _supervise(self):
+        fails = 0
+        last_prune = time.time()
+        while not self._closing:
+            reached = False
+            try:
+                self.proc = await asyncio.create_subprocess_exec(
+                    *self.cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE, limit=2 ** 22)   # a big node list is one long line
+            except OSError as e:
+                log.error("cannot start the BBS bridge (%s): %s", self.cmd[0], e)
+                self._status(False, f"bridge not started: {e}")
+                await asyncio.sleep(RESTART_S[-1])
+                continue
+            log.info("BBS bridge started (pid %d) on %s", self.proc.pid, self.cmd[2])
+            err = asyncio.create_task(self._stderr(self.proc.stderr))
+            async for raw in self.proc.stdout:
+                try:
+                    self._on_bridge(json.loads(raw))
+                except (ValueError, KeyError, TypeError) as e:
+                    log.warning("BBS bridge: bad line %r (%s)", raw[:200], e)
+                reached = reached or self.connected
+                if time.time() - last_prune > PRUNE_EVERY_S and self.core:
+                    last_prune = time.time()
+                    n = self.core.prune(last_prune)
+                    if n:
+                        self._note(f"pruned {n} old mail and bulletins")
+            code = await self.proc.wait()
+            await err
+            if self._closing:
+                return
+            self._by_ref.clear()
+            self._by_id.clear()
+            if self.connected:
+                self._status(False, self.error or "BBS bridge stopped")
+            fails = 0 if reached else fails + 1
+            wait = RESTART_S[min(fails, len(RESTART_S) - 1)]
+            (log.info if fails > 1 else log.warning)("BBS bridge exited (code %s); restarting in %gs", code, wait)
+            await asyncio.sleep(wait)
+
+    async def _stderr(self, stream):
+        async for raw in stream:
+            log.info("bridge: %s", raw.decode(errors="replace").rstrip())
+
+    # --- bridge -> BBS
+
+    def _status(self, connected, error):
+        if connected != self.connected:
+            self.down_t = time.time()
+        self.connected, self.error = bool(connected), error
+        self.emit({"status": {"connected": self.connected, "error": self.error}})
+
+    def _on_bridge(self, m):
+        ev, now = m["ev"], time.time()
+        if ev == "status":
+            self._status(m["connected"], m.get("error"))
+        elif ev == "info":
+            me = m.get("me") or {}
+            self.me = {"id": str(me.get("id") or "").lower(), "short": me.get("short"), "long": me.get("long")}
+            self.core.me = self.me["id"]
+            self.emit({"me": self.me})
+        elif ev == "nodes":
+            self.core.set_nodes(m.get("nodes"))
+        elif ev == "rx":
+            frm = str(m.get("from") or "").lower()
+            if NODE_ID.match(frm) and not m.get("mqtt"):     # heard on the air, not via a broker
+                due = self.core.on_heard(frm, now)
+                if due:
+                    self._queue_notice(frm, *due)
+        elif ev == "msg":
+            if m.get("dm") and not m.get("emoji") and m.get("via") != "feed":
+                self._on_dm(str(m.get("from") or "").lower(), m.get("text") or "", int(m.get("ch") or 0), now)
+        elif ev == "sent":
+            item = self._by_ref.pop(m.get("ref"), None)
+            if item is not None and m.get("id") is not None:
+                self._by_id[m["id"]] = item
+        elif ev == "send_failed":
+            item = self._by_ref.pop(m.get("ref"), None)
+            if item is not None:
+                self._note(f"send to {self.core.label(item['to'])} failed: {m.get('error')}")
+        elif ev == "ack":
+            item = self._by_id.pop(m.get("id"), None)
+            if item is not None and item.get("notice"):
+                if m.get("ok"):
+                    self.core.noticed(item["to"], item["notice"], now)
+                    self._note(f"notice to {self.core.label(item['to'])} delivered")
+                else:
+                    self._note(f"notice to {self.core.label(item['to'])} not acked ({m.get('reason')}); "
+                               "again when next heard")
+
+    def _on_dm(self, frm, text, ch, now):
+        if not NODE_ID.match(frm) or frm == (self.me or {}).get("id"):
+            return
+        self.core.heard[frm] = now
+        reply, event = self.core.handle(frm, text, now)
+        if event:
+            self._note(event)
+        if reply:
+            self._queue_reply(frm, ch, reply)
+        to, self.core.last_mail_to = self.core.last_mail_to, None
+        if to and self.core.recently_heard(to, now):    # around now: tell them now, not at the next hearing
+            due = self.core.notice_due(to, now)
+            if due:
+                self._queue_notice(to, *due)
+        self.emit({"summary": self.core.summary()})
+
+    # --- sending
+
+    def _queue_reply(self, to, ch, text):
+        parts = bbs_core.split_reply(text)
+        if len(self.queue) + len(parts) > QUEUE_MAX:
+            self._note(f"reply to {self.core.label(to)} dropped: the send queue is full")
+            return
+        for p in parts:
+            self.queue.append({"to": to, "ch": ch, "text": p, "urgent": False})
+        self._wake.set()
+
+    def _queue_notice(self, to, text, max_id):
+        urgent = "URGENT" in text
+        item = {"to": to, "ch": 0, "text": text, "notice": max_id, "urgent": urgent}
+        if urgent:
+            self.queue.appendleft(item)
+        elif len(self.queue) < QUEUE_MAX:
+            self.queue.append(item)
+        else:
+            return
+        self._wake.set()
+
+    def _hour_used(self, now):
+        while self.sent_t and self.sent_t[0] < now - 3600:
+            self.sent_t.popleft()
+        return len(self.sent_t)
+
+    async def _send_loop(self):
+        while not self._closing:
+            if not self.queue:
+                self._wake.clear()
+                await self._wake.wait()
+                continue
+            if not self._live():
+                await asyncio.sleep(1.0)
+                continue
+            item = self.queue.popleft()
+            now = time.time()
+            if not item["urgent"] and self._hour_used(now) >= HOUR_MAX:
+                self._note(f"to {self.core.label(item['to'])} dropped: {HOUR_MAX} packets this hour already")
+                continue
+            self._ref += 1
+            self._by_ref[self._ref] = item
+            try:
+                self.proc.stdin.write((json.dumps({"cmd": "send", "ref": self._ref, "text": item["text"],
+                                                   "ch": item["ch"], "to": item["to"]}) + "\n").encode())
+                await self.proc.stdin.drain()
+            except (OSError, ConnectionError) as e:
+                self._by_ref.pop(self._ref, None)
+                self._note(f"send to {self.core.label(item['to'])} failed: {e}")
+                continue
+            self.sent_t.append(now)
+            self.emit({"queue": len(self.queue), "hour": self._hour_used(now)})
+            await asyncio.sleep(SEND_GAP_S)
+
+    def _live(self):
+        return self.connected and self.proc is not None and self.proc.returncode is None
+
+    # --- pages
+
+    def _note(self, line):
+        rec = {"t": time.time(), "line": line}
+        self.activity.appendleft(rec)
+        log.info("%s", line)
+        self.emit({"activity": rec})
+
+    def snapshot(self):
+        return {"connected": self.connected, "error": self.error, "me": self.me, "port": self.opts["port"],
+                "queue": len(self.queue), "hour": self._hour_used(time.time()), "hour_max": HOUR_MAX,
+                "activity": list(self.activity)[:40],
+                **({"summary": self.core.summary()} if self.core else {})}
+
+    async def command(self, ws, verb, m):
+        if self.core is None:
+            self.notice("BBS: not running.", "warn", ws)
+            return
+        if verb == "post":
+            try:
+                bid = self.core.post("station", str(m.get("board") or ""), str(m.get("text") or ""), time.time())
+            except ValueError as e:
+                self.notice(f"BBS: {e}", "warn", ws)
+                return
+            self._note(f"station: P {m.get('board')} (bulletin {bid})")
+        elif verb == "delete":
+            try:
+                ok = self.core.delete_bulletin(int(m.get("id")))
+            except (TypeError, ValueError):
+                ok = False
+            if not ok:
+                self.notice("BBS: no such bulletin.", "warn", ws)
+                return
+            self._note(f"station: deleted bulletin {m.get('id')}")
+        else:
+            await super().command(ws, verb, m)
+            return
+        self.emit({"summary": self.core.summary()})
+
+    def degraded(self):
+        if not self.connected and time.time() - self.down_t > DOWN_GRACE_S:
+            return [f"bbs: node not connected for {int((time.time() - self.down_t) // 60)} min"
+                    + (f" ({self.error})" if self.error else "")]
+        return []
+
+
+ADDON = Bbs

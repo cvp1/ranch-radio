@@ -1,0 +1,9 @@
+/* bbs add-on panel (loaded with static/addons/bbs.js) */
+.bbs { display: grid; gap: 0.75rem; }
+.bbs h4 { margin: 0 0 0.25rem; }
+.bbs-boxes { border-collapse: collapse; }
+.bbs-boxes th, .bbs-boxes td { padding: 0.1rem 0.75rem 0.1rem 0; text-align: left; }
+.bbs-post { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.4rem; }
+.bbs-new { flex: 1 1 16rem; min-width: 0; }
+.bbs-list, .bbs-act { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
+.bbs-text { white-space: pre-wrap; overflow-wrap: anywhere; }
