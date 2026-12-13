@@ -113,7 +113,8 @@ CREATE TABLE IF NOT EXISTS users (node TEXT PRIMARY KEY, first_t REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS directory (po TEXT NOT NULL, node TEXT NOT NULL, short TEXT NOT NULL, t REAL NOT NULL,
     PRIMARY KEY (po, node));
 CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, po TEXT NOT NULL, frm TEXT NOT NULL, payload TEXT NOT NULL,
-    sealed INTEGER NOT NULL, t REAL NOT NULL, tries INTEGER NOT NULL DEFAULT 0, next_t REAL NOT NULL);
+    sealed INTEGER NOT NULL, t REAL NOT NULL, tries INTEGER NOT NULL DEFAULT 0, next_t REAL NOT NULL,
+    rf INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS fed_seen (id TEXT PRIMARY KEY, t REAL NOT NULL);
 """
 OFFLINE = "BBS mail is offline just now. Bulletins (B) still work."
@@ -125,8 +126,10 @@ FWD_GIVE_UP_S = 3 * 86400              # then the sender gets a bounce from post
 DIRECTORY_MAX = 1000                   # entries taken from one post office
 DIRECTORY_SEND_MAX = 500               # entries sent: 500 with 8-emoji names still seal under bbs_fed.FRAME_MAX
 DIRECTORY_KEEP_S = 30 * 86400
+FED_SEEN_KEEP_S = 7 * 86400            # mail ids remembered: past the 3-day retries and a sked's wait
+RF_NONE, RF_HELD, RF_RELEASED = 0, 1, 2   # outbox.rf: internet only; by radio too, held / released
 POSTMASTER = "postmaster"
-COMMANDS = {"?", "h", "help", "i", "info", "w", "who", "b", "p", "x", "l", "r", "d", "s", "s!"}
+COMMANDS = {"?", "h", "help", "i", "info", "w", "who", "b", "p", "x", "l", "r", "d", "s", "s!", "sr"}
 
 
 def mailbox_state(db_path):
@@ -257,6 +260,8 @@ class Bbs:
                         "R n reads, D n deletes. B bulletins, W who's around, I info, ? help.")
         self.po = cfg.get("po") or None                     # this post office's name, when it has peers
         self.peers = {p.lower(): p for p in (cfg.get("peers") or [])}   # lower -> as written
+        self.rf_peers = {p.lower() for p in (cfg.get("rf_peers") or [])}   # peers reached by Winlink skeds too
+        self.auto_release = {s.lower() for s in (cfg.get("auto_release") or [])}   # senders whose radio mail isn't held
         self.boards = [b.lower() for b in (cfg.get("boards") or ["general", "news", "urgent"])]
         posting = {k.lower(): v for k, v in (cfg.get("posting") or {}).items()}
         self.posting = {b: posting.get(b, "sysops" if b == "urgent" else "everyone") for b in self.boards}
@@ -269,6 +274,9 @@ class Bbs:
         self.db.execute("PRAGMA secure_delete = ON")    # a deleted or resealed mail's bytes are zeroed, not left
         journal = self.db.execute("PRAGMA journal_mode = DELETE").fetchone()[0]   # never WAL: its file keeps old pages
         self.db.executescript(SCHEMA)
+        if "rf" not in {r[1] for r in self.db.execute("PRAGMA table_info(outbox)")}:
+            self.db.execute("ALTER TABLE outbox ADD COLUMN rf INTEGER NOT NULL DEFAULT 0")   # a bbs-federation outbox
+            self.db.commit()
         if "sealed" not in {r[1] for r in self.db.execute("PRAGMA table_info(mail)")}:
             self.db.execute("ALTER TABLE mail ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0")   # a 2026-12-12 mailbox
             self.db.commit()
@@ -435,7 +443,7 @@ class Bbs:
                 return self._post(frm, rest, now)
             if verb == "x":
                 return self._take_down(frm, rest)
-            if verb in ("l", "r", "d", "s", "s!") and self.offline:
+            if verb in ("l", "r", "d", "s", "s!", "sr") and self.offline:
                 return OFFLINE, f"{self.label(frm)}: {verb.upper()} refused (mail offline: {self.offline})"
             if verb in ("l", "r", "d", "s", "s!") and not self.is_member(frm) and verb != "s":
                 return "Mail here is for members. You can mail a sysop: S who subject / text", \
@@ -448,6 +456,8 @@ class Bbs:
                 return self._delete(frm, rest), f"{self.label(frm)}: D {rest}"
             if verb in ("s", "s!"):
                 return self._send(frm, rest, now, urgent=verb == "s!")
+            if verb == "sr":
+                return self._send_radio(frm, rest, now)
         except ValueError as e:
             return str(e), f"{self.label(frm)}: {verb.upper()} refused: {e}"
         if self._helped.get(frm, 0) > now - HELP_GAP_S:
@@ -469,6 +479,8 @@ class Bbs:
             lines.append(f"P board text ({', '.join(mine)}); X n takes yours down")
         if self.peers:
             lines.append(f"S who@PO to another post office ({', '.join(sorted(self.peers.values()))})")
+        if self.rf_peers:
+            lines.append("SR who@PO: the same, and by ham radio if the internet is down (in the clear)")
         if frm in self.sysops:
             lines.append("S! urgent mail")
         return "\n".join(lines)
@@ -598,7 +610,23 @@ class Bbs:
             raise ValueError(f"Too long: {len(body.encode())} bytes, the most is {MAIL_BODY_MAX}.")
         return subj, body
 
-    def _send_remote(self, frm, who, msg, now):
+    def _send_radio(self, frm, rest, now):
+        """SR who@PO subject / text: mail that may go by ham radio at a sked
+        if the internet lane hasn't delivered it by then. The sender says yes
+        here, at the point of sending: over the air it goes in the clear."""
+        who, msg = (rest.split(None, 1) + ["", ""])[:2]
+        if not who or not msg.strip() or "@" not in who:
+            raise ValueError("SR who@PO subject / text")
+        po = who.rpartition("@")[2].lower()
+        if po in self.peers and po not in self.rf_peers:
+            raise ValueError(f"No ham radio link to {self.peers[po]}. Use S.")
+        reply, event = self._send_remote(frm, who, msg, now,
+                                         rf=RF_RELEASED if frm in self.auto_release else RF_HELD)
+        held = frm not in self.auto_release
+        return (reply + " If the internet is down, it goes by ham radio at the next sked, in the clear"
+                + (", once the operator releases it." if held else "."), event + " (radio OK)")
+
+    def _send_remote(self, frm, who, msg, now, rf=RF_NONE):
         name, _, po = who.rpartition("@")
         peer = self.peers.get(po.lower())
         if peer is None:
@@ -610,7 +638,7 @@ class Bbs:
         subj, body = self._subject_body(msg)
         payload = {"kind": "mail", "frm": frm, "frm_short": self.label(frm), "to": to,
                    "subject": subj, "body": body, "t": _t(now)}
-        self._enqueue(peer, frm, payload, now)
+        self._enqueue(peer, frm, payload, now, rf)
         return (f"Mail to {name}@{peer} queued; it goes over the network to {peer}.",
                 f"{self.label(frm)}: S to {self.label(to + '@' + peer)}")
 
@@ -626,15 +654,15 @@ class Bbs:
             raise ValueError(f"{len(hits)} at {peer} are {name}. Use the !id.")
         raise ValueError(f"No one called {name} at {peer} that I know of. Use their !nodeid.")
 
-    def _enqueue(self, peer, frm, payload, now):
+    def _enqueue(self, peer, frm, payload, now, rf=RF_NONE):
         oid = secrets.token_hex(16)
         text = json.dumps(payload, separators=(",", ":"))
         if self.sealer:          # the outbox holds a mail's words: sealed like the mailbox
             text = self.sealer.seal(text, f"outbox|{self.mailbox}|{oid}|{peer}|{frm}".encode())
         with self.db:
-            self.db.execute("INSERT INTO outbox (id, po, frm, payload, sealed, t, tries, next_t) "
-                            "VALUES (?, ?, ?, ?, ?, ?, 0, ?)", (oid, peer, frm, text, int(self.sealer is not None),
-                                                                _t(now), _t(now)))
+            self.db.execute("INSERT INTO outbox (id, po, frm, payload, sealed, t, tries, next_t, rf) "
+                            "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)", (oid, peer, frm, text, int(self.sealer is not None),
+                                                                   _t(now), _t(now), rf))
         return oid
 
     def outbox_due(self, now, limit=20):
@@ -681,6 +709,69 @@ class Bbs:
         with self.db:
             self.db.execute("UPDATE outbox SET tries = tries + 1, next_t = ? WHERE id = ?", (_t(now + wait), oid))
         return None
+
+    def _outbox_open(self, oid, po, frm, text, sealed):
+        if sealed:
+            if self.sealer is None:
+                return None
+            text = self.sealer.open(text, f"outbox|{self.mailbox}|{oid}|{po}|{frm}".encode())
+        elif self.sealer is not None:
+            raise bbs_seal.SealError("in clear in a sealed outbox")
+        return json.loads(text)
+
+    def rf_held(self):
+        """Radio mail waiting for the operator's release: [{id, po, from, to,
+        subject, body, t}]. Words included: the operator reads what goes out
+        under their call (47 CFR 97.219(d)). For the operator's page only."""
+        out = []
+        for oid, po, frm, text, sealed, t in self.db.execute(
+                "SELECT id, po, frm, payload, sealed, t FROM outbox WHERE rf = ? ORDER BY t", (RF_HELD,)).fetchall():
+            try:
+                p = self._outbox_open(oid, po, frm, text, sealed)
+            except (bbs_seal.SealError, ValueError):
+                continue
+            if p is not None:
+                out.append({"id": oid, "po": po, "from": self.label(frm), "to": self.label(p["to"] + "@" + po),
+                            "subject": p.get("subject", ""), "body": p.get("body", ""), "t": t})
+        return out
+
+    def rf_release(self, oid):
+        """Release held radio mail OID (or "all"): it goes at the next sked
+        if the internet hasn't taken it by then. The number released."""
+        with self.db:
+            if oid == "all":
+                return self.db.execute("UPDATE outbox SET rf = ? WHERE rf = ?", (RF_RELEASED, RF_HELD)).rowcount
+            return self.db.execute("UPDATE outbox SET rf = ? WHERE id = ? AND rf = ?",
+                                   (RF_RELEASED, str(oid), RF_HELD)).rowcount
+
+    def rf_counts(self, peer=None):
+        """(held, released) radio mail, for PEER or all."""
+        q, a = "SELECT rf, COUNT(*) FROM outbox WHERE rf > 0", []
+        if peer:
+            q, a = q + " AND po = ?", [peer]
+        got = dict(self.db.execute(q + " GROUP BY rf", a).fetchall())
+        return got.get(RF_HELD, 0), got.get(RF_RELEASED, 0)
+
+    def rf_batch(self, peer, limit=50):
+        """Released radio mail for PEER: [mail dict for bbs_rf.render], each
+        with its outbox id as "id"."""
+        out = []
+        for oid, po, frm, text, sealed in self.db.execute(
+                "SELECT id, po, frm, payload, sealed FROM outbox WHERE po = ? AND rf = ? ORDER BY t LIMIT ?",
+                (peer, RF_RELEASED, limit)).fetchall():
+            try:
+                p = self._outbox_open(oid, po, frm, text, sealed)
+            except (bbs_seal.SealError, ValueError):
+                continue
+            if p is not None:
+                out.append({"id": oid, "frm": p["frm"], "frm_short": p.get("frm_short", ""), "to": p["to"],
+                            "subject": p["subject"], "body": p["body"], "t": float(p["t"])})
+        return out
+
+    def rf_done(self, oids):
+        """Mail handed to Winlink: out of the outbox (the internet lane stops)."""
+        with self.db:
+            self.db.executemany("DELETE FROM outbox WHERE id = ?", [(o,) for o in oids])
 
     def outbox_count(self):
         return self.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
@@ -861,7 +952,7 @@ class Bbs:
             c = self.db.execute("DELETE FROM mail WHERE (read_t IS NOT NULL AND read_t < ?) OR t < ?",
                                 (now - self.keep_read_s, now - MAIL_KEEP_S)).rowcount
         c += self.db.execute("DELETE FROM bulletins WHERE t < ?", (now - BULLETIN_KEEP_S,)).rowcount
-        self.db.execute("DELETE FROM fed_seen WHERE t < ?", (now - 86400,))
+        self.db.execute("DELETE FROM fed_seen WHERE t < ?", (now - FED_SEEN_KEEP_S,))
         self.db.execute("DELETE FROM directory WHERE t < ?", (now - DIRECTORY_KEEP_S,))
         self.db.commit()
         return c
@@ -875,6 +966,7 @@ class Bbs:
                 "bulletins": [{"id": i, "board": bd, "from": self.label(f), "text": tx, "t": t}
                               for i, bd, f, tx, t in bulletins],
                 "boards": self.boards, "outbox": self.outbox_count(), "po": self.po,
+                "rf_held": self.rf_counts()[0],
                 "peers": sorted(self.peers.values()),
                 "mail": "offline: " + self.offline if self.offline else "sealed" if self.sealer else "in clear"}
 

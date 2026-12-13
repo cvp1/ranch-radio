@@ -63,6 +63,7 @@ import sys
 import time
 from collections import deque
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import Addon
 
@@ -71,6 +72,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import bbs_core  # noqa: E402
 import bbs_fed  # noqa: E402
+import bbs_rf  # noqa: E402
 import bbs_seal  # noqa: E402
 
 log = logging.getLogger("addons.bbs")
@@ -87,6 +89,15 @@ FWD_IO_S = 10.0                 # connect, send, and read the reply within this
 DIR_EVERY_S = 6 * 3600          # tell peers who our users are this often
 FED_CONNS_MAX = 4               # peer connections taken at once
 FED_IN_HOUR_MAX = 200           # frames taken from one peer an hour
+# Winlink skeds (SPEC section 8). Every time is the host file's; these are defaults.
+SKEDS_DEFAULT = ("08:00", "12:00", "17:00")
+LEAD_MIN, TAIL_MIN = 10, 20     # before a sked: post the batch (and open the window); after: call it missed
+ATTENDED_DEFAULT = "05:00-21:00"   # HF skeds need someone at the radio: only inside these hours
+SKED_TICK_S = 20.0
+SKED_LATE_S = 300               # a step more than this late (a restart at 12:30) is skipped, never run late
+RF_POLL_S = 60.0                # Pat's inbox read for batches this often
+CALL = re.compile(r"^[A-Z0-9]{3,7}(-[0-9]{1,2})?$")
+RF_SCHEMES = {"ax25", "ax25+agwpe", "ax25+linux", "ax25+serial-tnc", "ardop", "varahf", "varafm", "pactor", "telnet"}
 NODE_ID = re.compile(r"^![0-9a-f]{8}$")
 
 
@@ -97,6 +108,13 @@ def _ids(opts, key):
     if not isinstance(v, list) or not all(isinstance(x, str) and NODE_ID.match(x.lower()) for x in v):
         raise ValueError(f"bbs {key}: a list of node ids like \"!0000beef\"")
     return [x.lower() for x in v]
+
+
+def _addrs(to):
+    """Pat's To (a list of {"Addr"}), or a plain string: the callsigns, upper case."""
+    if isinstance(to, str):
+        return {x.upper() for x in to.replace(",", " ").split()}
+    return {str((x or {}).get("Addr", "")).upper() for x in (to or []) if isinstance(x, dict)}
 
 
 def _short(err):
@@ -152,7 +170,9 @@ class Bbs(Addon):
                     "keep_read_days": keep}
         self.fed = self._fed_opts(opts.get("post_office"))
         if self.fed:
-            self.cfg.update(po=self.fed["name"], peers=[p["name"] for p in self.fed["peers"]])
+            self.cfg.update(po=self.fed["name"], peers=[p["name"] for p in self.fed["peers"]],
+                            rf_peers=[p["name"] for p in self.fed["peers"] if p.get("winlink")],
+                            auto_release=self.fed["winlink"]["auto_release"])
         self.core = None
         self.activity = deque(maxlen=ACTIVITY_KEEP)
         self._reset()
@@ -183,7 +203,81 @@ class Bbs(Addon):
             out.append({"name": p["name"], "addr": hostport(p.get("addr"), "peers addr"),
                         "key": os.path.expanduser(p["key"])})
         listen = hostport(po["listen"], "listen") if po.get("listen") else None
-        return {"name": po["name"], "listen": listen, "peers": out}
+        wl = Bbs._rf_opts(po.get("winlink") or {})
+        for p, raw in zip(out, peers):
+            if raw.get("winlink") is not None:
+                p["winlink"] = Bbs._rf_peer(p["name"], raw["winlink"], wl)
+        return {"name": po["name"], "listen": listen, "peers": out, "winlink": wl}
+
+    @staticmethod
+    def _hhmm(v, what):
+        m = re.fullmatch(r"([01][0-9]|2[0-3]):([0-5][0-9])", str(v))
+        if not m:
+            raise ValueError(f"bbs post_office {what}: \"HH:MM\" (24-hour), not {v!r}")
+        return int(m.group(1)) * 60 + int(m.group(2))
+
+    @staticmethod
+    def _rf_opts(w):
+        """The post office's own "winlink" settings, checked."""
+        if not isinstance(w, dict):
+            raise ValueError("bbs post_office winlink: an object")
+        rel = w.get("auto_release") or []
+        if not isinstance(rel, list) or not all(isinstance(x, str) and bbs_core.NODE_ID.match(x.lower()) for x in rel):
+            raise ValueError("bbs post_office winlink auto_release: a list of node ids (!xxxxxxxx)")
+        lead, tail = w.get("lead_min", LEAD_MIN), w.get("tail_min", TAIL_MIN)
+        for v, what in ((lead, "lead_min"), (tail, "tail_min")):
+            if not isinstance(v, int) or isinstance(v, bool) or not 1 <= v <= 120:
+                raise ValueError(f"bbs post_office winlink {what}: minutes, 1 to 120")
+        if lead + tail < 15:
+            raise ValueError("bbs post_office winlink: lead_min + tail_min must be at least 15 (a listen window's least)")
+        a, _, b = str(w.get("attended_hours", ATTENDED_DEFAULT)).partition("-")
+        return {"auto_release": [x.lower() for x in rel], "lead_min": lead, "tail_min": tail,
+                "attended": (Bbs._hhmm(a, "winlink attended_hours"), Bbs._hhmm(b, "winlink attended_hours"))}
+
+    @staticmethod
+    def _rf_peer(name, w, wl):
+        """A peer's "winlink" block, checked: {call, url, scheme, role, skeds
+        (minutes after midnight), unattended, via, p2p_only}."""
+        where = f"bbs post_office peers {name} winlink"
+        if not isinstance(w, dict):
+            raise ValueError(f"{where}: an object")
+        call = str(w.get("call", "")).upper()
+        if not CALL.match(call):
+            raise ValueError(f"{where} call: a callsign (N0CALL or N0CALL-5)")
+        url = w.get("url")
+        scheme = urlsplit(url).scheme if isinstance(url, str) else ""
+        if scheme not in RF_SCHEMES:
+            raise ValueError(f"{where} url: a Winlink URL ({', '.join(sorted(RF_SCHEMES))})")
+        role = w.get("role", "call")
+        if role not in ("call", "listen"):
+            raise ValueError(f"{where} role: \"call\" or \"listen\"")
+        path = w.get("path", "p2p")
+        if path not in ("p2p", "either"):
+            raise ValueError(f"{where} path: \"p2p\" or \"either\"")
+        skeds = w.get("skeds", list(SKEDS_DEFAULT))
+        if not isinstance(skeds, list) or not skeds:
+            raise ValueError(f"{where} skeds: a list of \"HH:MM\"")
+        mins = sorted(Bbs._hhmm(x, f"peers {name} winlink skeds") for x in skeds)
+        gap = wl["lead_min"] + wl["tail_min"]
+        for x, y in zip(mins, mins[1:] + [mins[0] + 1440]):
+            if y - x < gap and len(mins) > 1:
+                raise ValueError(f"{where} skeds: {x // 60:02d}:{x % 60:02d} and the next are closer than "
+                                 f"lead_min + tail_min ({gap} min)")
+        # Unattended only where the rules and this tree allow it: VHF/UHF packet (automatic control
+        # of data, 47 CFR 97.221(b), 6 m and up; listen_plan.py fences the frequencies), and telnet
+        # (no transmitter). Everything else is HF or not fenced here: someone at the radio starts it.
+        unattended = scheme.startswith("ax25") or scheme == "telnet"
+        if not unattended:
+            a, b = wl["attended"]
+            for x in mins:
+                if not (a <= x < b if a <= b else x >= a or x < b):
+                    raise ValueError(f"{where} skeds: {x // 60:02d}:{x % 60:02d} is outside attended_hours, and a "
+                                     f"{scheme} sked needs someone at the radio")
+        via = w.get("via")
+        if via is not None and not isinstance(via, str):
+            raise ValueError(f"{where} via: a radio's name")
+        return {"call": call, "url": url, "scheme": scheme, "role": role, "skeds": mins,
+                "unattended": unattended, "via": via, "p2p_only": path == "p2p"}
 
     def _reset(self):
         self.proc = None
@@ -202,6 +296,10 @@ class Bbs(Addon):
         self._fed_tasks = []
         self._server = None
         self.peer_keys = {}             # peer name (lower) -> Sealer
+        self.rf_keys = {}               # peer name (lower) -> bbs_rf tag key
+        self.rf_state = {}              # peer name -> {"last_ok", "last_rx", "missed", "next"}
+        self._sked_done = set()         # (peer, day, minute, step) already run
+        self.clock = time.time          # tests move it
         self.peer_errors = {}           # peer name -> why it can't be used, or its last failure
         self._in_t = {}                 # peer name -> deque of when its frames came (FED_IN_HOUR_MAX)
         self._conns = asyncio.Semaphore(FED_CONNS_MAX)
@@ -253,7 +351,9 @@ class Bbs(Addon):
     async def _fed_start(self):
         for p in self.fed["peers"]:
             try:
-                self.peer_keys[p["name"].lower()] = bbs_seal.Sealer(bbs_seal.load_key(p["key"])[0])
+                key = bbs_seal.load_key(p["key"])[0]
+                self.peer_keys[p["name"].lower()] = bbs_seal.Sealer(key)
+                self.rf_keys[p["name"].lower()] = bbs_rf.rf_key(key)
             except bbs_seal.SealError as e:            # that peer is off until its key is there; the rest run
                 self.peer_errors[p["name"]] = f"no key: {e}"
                 log.error("BBS post office %s: %s", p["name"], self.peer_errors[p["name"]])
@@ -267,6 +367,9 @@ class Bbs(Addon):
                 log.error("BBS post office: %s", self.peer_errors["(listener)"])
         self._fed_tasks = [asyncio.create_task(self._fwd_loop(), name="bbs-fwd"),
                            asyncio.create_task(self._dir_loop(), name="bbs-dir")]
+        if any(p.get("winlink") for p in self.fed["peers"]):
+            self._fed_tasks += [asyncio.create_task(self._sked_loop(), name="bbs-sked"),
+                                asyncio.create_task(self._rf_poll_loop(), name="bbs-rf-poll")]
 
     def _private_db(self):
         """The mailbox file: a regular file only its owner may read, from its
@@ -359,13 +462,13 @@ class Bbs(Addon):
                 self._queue_notice(to, *due)
         self.emit({"summary": self.core.summary()})
 
-    async def _exchange(self, peer, body, now):
+    async def _exchange(self, peer, body, now, mid=None):
         """Send BODY to PEER; its reply body, or FedError/OSError."""
         sealer = self.peer_keys.get(peer.lower())
         if sealer is None:
             raise bbs_fed.FedError(self.peer_errors.get(peer, "no key"))
         host, port = next(p["addr"] for p in self.fed["peers"] if p["name"] == peer)
-        frame = bbs_fed.make(sealer, self.fed["name"], peer, body, now)
+        frame = bbs_fed.make(sealer, self.fed["name"], peer, body, now, mid=mid)
         mid = bbs_fed.head(frame[4:])["id"]
         reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port, limit=bbs_fed.FRAME_MAX + 8),
                                                 FWD_IO_S)
@@ -391,7 +494,8 @@ class Bbs(Addon):
             for oid, peer, payload in self.core.outbox_due(time.time()):
                 now = time.time()
                 try:
-                    reply = await self._exchange(peer, payload, now)
+                    reply = await self._exchange(peer, payload, now, mid=oid)   # the mail's id: a retry
+                    # whose reply was lost, or the same mail by radio, is kept once (fed_seen)
                     if reply.get("kind") != "ok":
                         raise bbs_fed.FedError(f"refused: {_short(reply.get('why'))}")
                     self.core.outbox_sent(oid)
@@ -418,6 +522,202 @@ class Bbs(Addon):
                 except (bbs_fed.FedError, OSError, TimeoutError, asyncio.IncompleteReadError) as e:
                     log.info("BBS post office %s: directory not sent (%s)", p["name"], e)
             await asyncio.sleep(DIR_EVERY_S)
+
+    # --- Winlink skeds (bbs_rf.py; SPEC section 8). The BBS never keys a radio itself:
+    # a sked's call is the Winlink engine's connect() and its window listen_start(),
+    # the same paths and gates as the page's (license class, STOP TX, the lane,
+    # station ID, the session limit). Here: when, and what goes in Pat's outbox.
+
+    def _rf_peers(self):
+        return [p for p in (self.fed or {}).get("peers", []) if p.get("winlink")]
+
+    def _engine(self):
+        return getattr(self.host, "winlink", None)
+
+    @staticmethod
+    def _hm(m):
+        return f"{m // 60:02d}:{m % 60:02d}"
+
+    def _sked_steps(self, p, now):
+        """[(step, when, sked minute, day)] for PEER around NOW: prep at the
+        sked less lead, go at the sked, check at the sked plus tail."""
+        wl, w = self.fed["winlink"], p["winlink"]
+        lt = time.localtime(now)
+        midnight = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+        out = []
+        for day in (midnight - 86400, midnight, midnight + 86400):       # a sked near midnight
+            for m in w["skeds"]:
+                at = day + m * 60
+                out += [("prep", at - wl["lead_min"] * 60, m, day), ("go", at, m, day),
+                        ("check", at + wl["tail_min"] * 60, m, day)]
+        return out
+
+    def next_sked(self, p, now):
+        later = [at for step, at, _, _ in self._sked_steps(p, now) if step == "go" and at > now]
+        return min(later) if later else None
+
+    async def _sked_loop(self):
+        while not self._closing:
+            await self.sked_tick(self.clock())
+            await asyncio.sleep(SKED_TICK_S)
+
+    async def sked_tick(self, now):
+        """Run every sked step that's due and not yet run; one that's more
+        than SKED_LATE_S late is skipped and said (never transmit late)."""
+        for p in self._rf_peers():
+            for step, at, m, day in self._sked_steps(p, now):
+                key = (p["name"], day, m, step)
+                if at > now or key in self._sked_done:
+                    continue
+                self._sked_done.add(key)
+                if now - at > SKED_LATE_S:
+                    continue                    # e.g. started at 12:30: the 12:00 sked's steps are past
+                try:
+                    await getattr(self, f"_sked_{step}")(p, self._hm(m), now)
+                except Exception as e:          # noqa: BLE001 - one peer's sked never stops the rest
+                    log.exception("BBS sked %s with %s", step, p["name"])
+                    self._sked_missed(p, self._hm(m), f"{type(e).__name__}: {_short(e)}")
+        old = self.clock() - 3 * 86400
+        self._sked_done = {k for k in self._sked_done if k[1] > old}
+
+    def _sked_missed(self, p, hm, why):
+        st = self.rf_state.setdefault(p["name"], {})
+        st["missed"] = f"{hm}: {why}"
+        self._note(f"sked with {p['name']} at {hm} missed: {why}")
+        self.notice(f"BBS: the {hm} Winlink sked with {p['name']} was missed ({why}).", "warn")
+        self.emit({"skeds": self._sked_view()})
+
+    def _sked_ok(self, p, now):
+        st = self.rf_state.setdefault(p["name"], {})
+        st["last_ok"], st["missed"] = now, None
+        self.emit({"skeds": self._sked_view()})
+
+    async def _sked_prep(self, p, hm, now):
+        """Before the sked: the batch into Pat's outbox (the caller always
+        sends one, even empty: the sked's "still here"); the listener's
+        window opens (VHF/UHF), or the operator is reminded (HF)."""
+        w, eng = p["winlink"], self._engine()
+        st = self.rf_state.setdefault(p["name"], {})
+        st["prep_t"] = now
+        if eng is None:
+            return self._sked_missed(p, hm, "the Winlink add-on is off")
+        mails = self.core.rf_batch(p["name"]) if self.core else []
+        waiting = None
+        if not mails and w["role"] == "call":   # a "still here" already waiting for them: not another
+            waiting = next((m["MID"] for m in await eng.read_box("out") or []
+                            if bbs_rf.is_batch(m.get("Subject")) and w["call"] in _addrs(m.get("To"))), None)
+            st["batch_mid"] = waiting or st.get("batch_mid")
+        if mails or (w["role"] == "call" and not waiting):
+            subject, body = bbs_rf.render(self.rf_keys[p["name"].lower()], self.fed["name"], p["name"], mails, now)
+            mid, why = await eng.post_message(w["call"], subject, body, w["p2p_only"])
+            if mid is None:
+                return self._sked_missed(p, hm, f"the batch didn't reach Pat's outbox ({why})")
+            st["batch_mid"] = mid
+            self.core.rf_done([m["id"] for m in mails])
+            self._note(f"sked {hm} with {p['name']}: {len(mails)} mail(s) in Pat's outbox for {w['call']}")
+            self.emit({"summary": self.core.summary()})
+        if not w["unattended"]:
+            self.notice(f"BBS: Winlink sked with {p['name']} ({w['call']}) at {hm}: "
+                        + ("call them from the Winlink page (" + w["url"].split("?")[0] + ")." if w["role"] == "call"
+                           else "open an HF listen window on the Winlink page."), "warn")
+        elif w["role"] == "listen" and w["scheme"] != "telnet":
+            hours = (self.fed["winlink"]["lead_min"] + self.fed["winlink"]["tail_min"]) / 60
+            await eng.listen_start(None, hours)
+            if not eng.listening:
+                self._sked_missed(p, hm, "the listen window didn't open (the station said why)")
+
+    async def _sked_go(self, p, hm, now):
+        """At the sked: an unattended caller connects; nothing else to do."""
+        w, eng = p["winlink"], self._engine()
+        if w["role"] != "call" or not w["unattended"] or eng is None:
+            return
+        if not getattr(eng, "session_max", None):
+            return self._sked_missed(p, hm, "no Winlink session limit (winlink.session_max); an unattended "
+                                            "sked needs one")
+        before = eng.session
+        await eng.connect(None, w["url"], w["via"], peer=True)
+        task = eng.session
+        if task is None or task is before:
+            return self._sked_missed(p, hm, "the station didn't start the session (it said why)")
+        done, _ = await asyncio.wait({task}, timeout=eng.session_max + 120)
+        mid = self.rf_state.get(p["name"], {}).get("batch_mid")
+        left = await eng.read_box("out")
+        if not done:
+            return self._sked_missed(p, hm, "the session didn't end in its limit")
+        if left is None or (mid and any(m.get("MID") == mid for m in left)):
+            return self._sked_missed(p, hm, "the batch is still in Pat's outbox (no contact, or cut short)")
+        self._sked_ok(p, now)
+        self._note(f"sked {hm} with {p['name']}: done")
+
+    async def _sked_check(self, p, hm, now):
+        """After the sked: a listener that heard nothing from its peer since
+        the prep says so (a caller already knows from its session)."""
+        w, eng = p["winlink"], self._engine()
+        if w["role"] == "call":
+            if w["unattended"] or eng is None:
+                return                          # an unattended caller knew at "go"
+            mid = self.rf_state.get(p["name"], {}).get("batch_mid")
+            left = await eng.read_box("out")
+            if left is None or (mid and any(m.get("MID") == mid for m in left)):
+                return self._sked_missed(p, hm, "the batch is still in Pat's outbox (no session to them yet)")
+            return self._sked_ok(p, now)
+        await self._rf_poll(now)
+        st = self.rf_state.setdefault(p["name"], {})
+        if (st.get("last_rx") or 0) < (st.get("prep_t") or now):
+            return self._sked_missed(p, hm, f"nothing from {p['winlink']['call']}")
+        self._sked_ok(p, now)
+
+    async def _rf_poll_loop(self):
+        while not self._closing:
+            try:
+                await self._rf_poll()
+            except Exception:                   # noqa: BLE001 - next poll tries again
+                log.exception("BBS: reading Pat's inbox")
+            await asyncio.sleep(RF_POLL_S)
+
+    async def _rf_poll(self, now=None):
+        """Batches in Pat's inbox from a peer's callsign: each mail whose tag
+        checks out lands here like an internet one; the message goes to the
+        archive. Anything else in the inbox is the operator's and untouched."""
+        eng = self._engine()
+        if eng is None or self.core is None:
+            return
+        listing = await eng.read_box("in")
+        by_call = {p["winlink"]["call"]: p for p in self._rf_peers()}
+        at = now
+        for m in listing or []:
+            frm = str(((m.get("From") or {}).get("Addr")) or "").upper()
+            p = by_call.get(frm) or by_call.get(frm.split("-")[0])
+            if p is None or not bbs_rf.is_batch(m.get("Subject")) or self.core.fed_seen("pat:" + m["MID"], at or self.clock()):
+                continue
+            full = await eng.read_message("in", m["MID"])
+            if full is None:
+                with self.core.db:                 # read it next time
+                    self.core.db.execute("DELETE FROM fed_seen WHERE id = ?", ("pat:" + m["MID"],))
+                continue
+            now = self.clock() if at is None else at
+            try:
+                mails, bad = bbs_rf.parse(self.rf_keys[p["name"].lower()], m.get("Subject"), full.get("Body") or "",
+                                          p["name"], self.fed["name"])
+            except bbs_rf.RfError as e:
+                self._note(f"Winlink from {frm}: not taken ({e})")
+                continue
+            self.rf_state.setdefault(p["name"], {})["last_rx"] = now
+            took = 0
+            for mail in mails:
+                if self.core.fed_seen(mail["id"], now):
+                    continue                        # it came over the internet already
+                verdict, why = self.core.receive(p["name"], {"kind": "mail", **mail}, now)
+                if verdict == "ok":
+                    took += 1
+                    self._after_inbound(now)
+                else:
+                    self._note(f"{p['name']} by radio: mail for {mail['to']} refused ({why})")
+            if bad:
+                self._note(f"Winlink from {frm}: {bad} mail line(s) didn't check out (wrong key, or changed); not taken")
+                self.notice(f"BBS: a Winlink batch from {frm} had {bad} mail(s) that didn't check out.", "warn")
+            self._note(f"{p['name']} by radio ({frm}): {took} mail(s) in")
+            await eng.archive("in", m["MID"])
 
     async def _supervise(self):
         fails = 0
@@ -597,7 +897,20 @@ class Bbs(Addon):
         return {"connected": self.connected, "error": self.error, "me": self.me, "port": self.opts["port"],
                 "queue": len(self.queue), "hour": self._hour_used(time.time()), "hour_max": HOUR_MAX,
                 "activity": list(self.activity)[:40],
+                "skeds": self._sked_view(),
                 **({"summary": self.core.summary()} if self.core else {})}
+
+    def _sked_view(self):
+        now, out = time.time(), []
+        for p in self._rf_peers():
+            w, st = p["winlink"], self.rf_state.get(p["name"], {})
+            nxt = self.next_sked(p, now)
+            out.append({"peer": p["name"], "call": w["call"], "role": w["role"], "attended": not w["unattended"],
+                        "url": w["url"].split("?")[0], "skeds": [self._hm(m) for m in w["skeds"]],
+                        "next": nxt, "last_ok": st.get("last_ok"), "missed": st.get("missed"),
+                        "held": self.core.rf_counts(p["name"])[0] if self.core else 0,
+                        "released": self.core.rf_counts(p["name"])[1] if self.core else 0})
+        return out
 
     async def command(self, ws, verb, m):
         if self.core is None:
@@ -610,6 +923,22 @@ class Bbs(Addon):
                 self.notice(f"BBS: {e}", "warn", ws)
                 return
             self._note(f"station: P {m.get('board')} (bulletin {bid})")
+        elif verb == "held":
+            self.emit({"held": self.core.rf_held()}, ws)      # the words, to this operator's page only
+            return
+        elif verb == "release":
+            n = self.core.rf_release("all" if m.get("id") == "all" else str(m.get("id") or ""))
+            self._note(f"station: released {n} radio mail(s)")
+            self.emit({"held": self.core.rf_held()}, ws)
+        elif verb == "sked_now":
+            p = next((x for x in self._rf_peers() if x["name"] == m.get("peer")), None)
+            if p is None:
+                self.notice("BBS: no Winlink peer by that name.", "warn", ws)
+                return
+            now = self.clock()
+            self._note(f"station: sked with {p['name']} now")
+            await self._sked_prep(p, "now", now)
+            await self._sked_go(p, "now", now)
         elif verb == "delete":
             try:
                 ok = self.core.delete_bulletin(int(m.get("id")))
@@ -626,6 +955,8 @@ class Bbs(Addon):
 
     def degraded(self):
         out = [f"bbs: post office {p}: {why}" for p, why in sorted(self.peer_errors.items())] if self.fed else []
+        out += [f"bbs: Winlink sked with {p}: missed {st['missed']}" for p, st in sorted(self.rf_state.items())
+                if st.get("missed")]
         if self.core and self.core.offline:
             out.append(f"bbs: mail offline ({self.core.offline})")
         if not self.connected and time.time() - self.down_t > DOWN_GRACE_S:
