@@ -11,7 +11,11 @@
   - the hourly cap drops a reply past HOUR_MAX and says so
   - the page: post and delete a bulletin as "station"; a bad board is a
     notice, not a crash; the snapshot has counts but never a mail's words
-  - the database file is mode 600
+  - the database file is mode 600; the key is made on first start (mode
+    600), the mail is sealed (the file holds no mail words) and the page
+    says "sealed"
+  - started again with the key gone: the key is NOT remade, mail is
+    offline, a DM is answered "offline", degraded() says why
   - degraded() is empty while connected; stop ends the bridge
   - it is in the catalog and the manifest
 
@@ -72,6 +76,7 @@ os.environ["FAKE_BBS_LOG"] = LOG
 bbs_mod.SEND_GAP_S = 0.02
 BLOCK = {"enabled": True, "port": "usb:BBSNODE", "python": sys.executable,
          "bridge": str(ROOT / "tests" / "fake_bbs_bridge.py"), "db": os.path.join(tmp, "bbs.sqlite"),
+         "key": os.path.join(tmp, "keys", "bbs-mail.key"),       # never the real HOME's default
          "name": "Test BBS", "sysops": ["!0000BEEF"]}
 
 
@@ -87,7 +92,9 @@ for name, block, want in [
         ("no port", {"enabled": True}, "port"),
         ("bad sysop id", {**BLOCK, "sysops": ["beef"]}, "sysops"),
         ("bad boards", {**BLOCK, "boards": ["Has Space"]}, "boards"),
-        ("bad keys", {**BLOCK, "keys": ["nofile"]}, "keys")]:
+        ("bad keys", {**BLOCK, "keys": ["nofile"]}, "keys"),
+        ("bad keep_read_days", {**BLOCK, "keep_read_days": 0}, "keep_read_days"),
+        ("bad key", {**BLOCK, "key": 7}, "key")]:
     reg = Addons(Host(), {"bbs": block}, state_path=None)
     err = reg.items["bbs"]["error"] or ""
     check(f"does not load: {name}, and says why", (err.startswith("not loaded"), want in err), (True, True))
@@ -137,6 +144,9 @@ async def run():
           sum(1 for s in sends() if s["to"] == "!0000cafe"), 1)
     check("activity says what was done", any("BASE: S to RDG" in r["line"] for r in a.activity), True)
     check("database is mode 600", stat.S_IMODE(os.stat(BLOCK["db"]).st_mode), 0o600)
+    check("key made on first start, mode 600", stat.S_IMODE(os.stat(BLOCK["key"]).st_mode), 0o600)
+    check("page says mail is sealed", a.snapshot()["summary"]["mail"], "sealed")
+    check("the file holds no mail words", b"it is open" in open(BLOCK["db"], "rb").read(), False)
 
     await reg.command(None, {"t": "addon", "addon": "bbs", "do": "post", "board": "general", "text": "Hay Tuesday"})
     s = a.snapshot()
@@ -163,6 +173,25 @@ async def run():
 
 
 asyncio.run(run())
+
+
+async def run_keyless():
+    os.replace(BLOCK["key"], BLOCK["key"] + ".away")
+    open(LOG, "w").close()
+    host = Host()
+    reg = Addons(host, {"bbs": BLOCK}, state_path=None)
+    host.addons = reg
+    await reg.start()
+    a = reg.get("bbs")
+    check("key gone: not remade", os.path.exists(BLOCK["key"]), False)
+    check("key gone: mail offline", bool(a.core.offline), True)
+    check("key gone: a DM is answered offline",
+          await until(lambda: any(s["to"] == "!0000beef" and s["text"].startswith("BBS mail is offline") for s in sends())), True)
+    check("key gone: degraded says why", any(x.startswith("bbs: mail offline") for x in a.degraded()), True)
+    await reg.stop()
+
+
+asyncio.run(run_keyless())
 
 check("in the catalog (ranch_radio/catalog.py)", "bbs" in catalog.by_name(), True)
 check("in the manifest, an add-on in the addons block (ranch_radio/manifest.py)",

@@ -20,6 +20,7 @@
     const sum = snap.summary || { boxes: [], bulletins: [], boards: [] };
     const me = snap.me ? `${esc(snap.me.short || "")} ${esc(snap.me.id || "")}` : esc(snap.port || "");
     const link = snap.connected ? "connected" : `not connected${snap.error ? ": " + esc(snap.error) : ""}`;
+    const mail = sum.mail ? ` · mail ${esc(sum.mail)}` : "";
     const boxes = sum.boxes.length
       ? sum.boxes.map((b) => `<tr><td>${esc(b.name)}</td><td>${b.unread}</td><td>${b.total}</td></tr>`).join("")
       : `<tr><td colspan="3" class="muted">No mail waiting.</td></tr>`;
@@ -31,7 +32,7 @@
     const act = (snap.activity || []).slice(0, 20)
       .map((a) => `<li><span class="muted">${ago(a.t)}</span> ${esc(a.line)}</li>`).join("") || `<li class="muted">Nothing yet.</li>`;
     body.innerHTML = `<div class="bbs">
-        <div class="stat">Node ${me} · ${link} · queue ${snap.queue || 0} · ${snap.hour || 0}/${snap.hour_max || 0} packets this hour</div>
+        <div class="stat">Node ${me} · ${link} · queue ${snap.queue || 0} · ${snap.hour || 0}/${snap.hour_max || 0} packets this hour${mail}</div>
         <section><h4>Mailboxes</h4>
           <table class="bbs-boxes"><thead><tr><th>Who</th><th>Unread</th><th>Total</th></tr></thead><tbody>${boxes}</tbody></table></section>
         <section><h4>Bulletins</h4>

@@ -22,7 +22,9 @@ Config (the host file's addons block):
             "boards": ["general", "news", "urgent"],
             "aliases": {"base": "!0000beef"},
             "sysops": ["!0000beef"],                   may post bulletins and send urgent mail
-            "members": ["!0000beef", "!0000cafe"]}     absent: anyone may use mail
+            "members": ["!0000beef", "!0000cafe"],     absent: anyone may use mail
+            "key": "~/.config/radio-remote/bbs-mail.key",   mail sealed with it (made on first start)
+            "keep_read_days": 30}                       read mail kept this long
 
 On the air, it only ever answers: a reply to a DM, and a new-mail notice to
 a node that has mail waiting. It never broadcasts. Airtime (SPEC P4): one
@@ -30,8 +32,15 @@ packet every SEND_GAP_S, at most HOUR_MAX an hour (urgent notices aside),
 a reply at most bbs_core.REPLY_PARTS_MAX packets, a queue of QUEUE_MAX;
 past those, a reply is dropped and the page says so.
 
-Mail is kept in clear in the database (mode 600): the page shows who has
-mail and how much, never what it says.
+Mail is sealed in the database (bbs_seal.py; the file is mode 600 too):
+a backup or copy of the file without the key can't be read. The key is made
+on the first start, in "key" (mode 600, beside the host config by default;
+point it at an encrypted folder for more). Keep a copy of it: without it the
+mail kept so far can't be read. The key is made only while the mailbox has
+nothing sealed, so a key that goes missing later is never quietly replaced:
+mail goes OFFLINE (bbs_core) and /healthz says why, until it is put back.
+The BBS itself reads every mail (it has to, to send it on), and the page
+shows who has mail and how much, never what it says.
 
 The page: the node and its link, the queue and the hour's packets, the
 mailboxes (counts), the bulletins (post and delete, as "station"), and
@@ -54,6 +63,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import bbs_core  # noqa: E402
+import bbs_seal  # noqa: E402
 
 log = logging.getLogger("addons.bbs")
 
@@ -99,6 +109,13 @@ class Bbs(Addon):
         for k in keys:
             self.cmd += ["--key", os.path.expanduser(k)]
         self.db_path = os.path.expanduser(opts.get("db", "~/.local/state/radio-remote/bbs.sqlite"))
+        key = opts.get("key", "~/.config/radio-remote/bbs-mail.key")
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("bbs key: the key file's path")
+        self.key_path = os.path.expanduser(key)
+        keep = opts.get("keep_read_days", 30)
+        if not (isinstance(keep, int) and not isinstance(keep, bool) and 1 <= keep <= 365):
+            raise ValueError("bbs keep_read_days: a whole number of days, 1 to 365")
         boards = opts.get("boards")
         if boards is not None and not (isinstance(boards, list) and boards and all(
                 isinstance(b, str) and bbs_core.BOARD.match(b.lower()) for b in boards)):
@@ -108,7 +125,8 @@ class Bbs(Addon):
                                                     for v in aliases.values()):
             raise ValueError("bbs aliases: {\"name\": \"!nodeid\"}")
         self.cfg = {"name": opts.get("name"), "info": opts.get("info"), "boards": boards, "aliases": aliases,
-                    "sysops": _ids(opts, "sysops") or [], "members": _ids(opts, "members")}
+                    "sysops": _ids(opts, "sysops") or [], "members": _ids(opts, "members"),
+                    "keep_read_days": keep}
         self.core = None
         self.activity = deque(maxlen=ACTIVITY_KEEP)
         self._reset()
@@ -148,9 +166,21 @@ class Bbs(Addon):
         self._reset()
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         fresh = not os.path.exists(self.db_path)
-        self.core = bbs_core.Bbs(self.db_path, self.cfg)
+        key, why = None, None
+        try:      # a new key only for a mailbox with nothing sealed: never a quiet swap for a lost one
+            key = bbs_seal.load_key(self.key_path, create=bbs_core.mailbox_key_id(self.db_path) is None)
+        except bbs_seal.SealError as e:
+            why = str(e)
+        self.core = bbs_core.Bbs(self.db_path, self.cfg, key=key, key_why=why)
         if fresh:
-            os.chmod(self.db_path, 0o600)        # mail is kept in clear
+            os.chmod(self.db_path, 0o600)        # who mailed whom stays in clear
+        if self.core.offline:
+            log.error("BBS mail is offline: %s", self.core.offline)
+            self._note(f"mail offline: {self.core.offline}")
+        elif self.core.sealed_now:
+            self._note(f"sealed {self.core.sealed_now} mail kept in clear before")
+        if key and bbs_seal.key_file_open_to_others(self.key_path):
+            log.warning("BBS key file %s can be read by others than its owner (chmod 600)", self.key_path)
         self.core.prune(time.time())
         self._task = asyncio.create_task(self._supervise(), name="bbs-bridge")
         self._sender = asyncio.create_task(self._send_loop(), name="bbs-send")
@@ -375,10 +405,13 @@ class Bbs(Addon):
         self.emit({"summary": self.core.summary()})
 
     def degraded(self):
+        out = []
+        if self.core and self.core.offline:
+            out.append(f"bbs: mail offline ({self.core.offline})")
         if not self.connected and time.time() - self.down_t > DOWN_GRACE_S:
-            return [f"bbs: node not connected for {int((time.time() - self.down_t) // 60)} min"
-                    + (f" ({self.error})" if self.error else "")]
-        return []
+            out.append(f"bbs: node not connected for {int((time.time() - self.down_t) // 60)} min"
+                       + (f" ({self.error})" if self.error else ""))
+        return out
 
 
 ADDON = Bbs

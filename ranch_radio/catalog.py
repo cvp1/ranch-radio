@@ -158,10 +158,11 @@ MODULES = [
      "platforms": ["macos", "linux"],
      "ships": "the host file's addons block; the QRZ login is set from the tab (a QRZ XML subscription)"},
     {"name": "bbs", "kind": "addon", "title": "A mailbox and bulletin board people reach by DM to a Meshtastic node of its own: "
-                                              "mail waits here and its recipient is told when their node is next heard; it only answers, never broadcasts",
-     "code": "addons/bbs.py, bbs_core.py, static/addons/bbs.js (mesh_bridge.py on the BBS's own node, in the Meshtastic venv)",
+                                              "mail waits here, stored encrypted, and its recipient is told when their node is next heard; "
+                                              "it only answers, never broadcasts",
+     "code": "addons/bbs.py, bbs_core.py, bbs_seal.py, static/addons/bbs.js (mesh_bridge.py on the BBS's own node, in the Meshtastic venv)",
      "platforms": ["macos", "linux"],
-     "ships": "the host file's addons block: \"port\" (a node the Mesh block does not use); \"sysops\", \"members\", \"aliases\" optional"},
+     "ships": "the host file's addons block: \"port\" (a node the Mesh block does not use); \"sysops\", \"members\", \"aliases\", \"key\" (mail's key file, made on first start), \"keep_read_days\" optional"},
 
     # --- desktop integrations
     {"name": "macos-widget", "kind": "integration", "title": "Menu bar on/off for the radio agent",
