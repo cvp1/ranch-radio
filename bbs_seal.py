@@ -37,6 +37,14 @@ PAD = 32
 PREFIX = "v1."
 MAX_SEALED = 4096        # base64 chars: the largest field (600 bytes, padded) seals to under 900
 
+# Windows (2026-12-13, for Mesh Station, whose state is under %LOCALAPPDATA%):
+# a file there has no Unix owner or mode to check (every file reads 0o666-ish,
+# and there is no os.geteuid), so a key is trusted by where it is instead: in
+# the user's own profile, which Windows keeps other users out of. The same
+# rule as Mesh Station's auth_policy() for its token file. addons/bbs.py reads
+# this switch too, so a test can turn the Windows path on anywhere.
+WINDOWS = os.name == "nt"
+
 
 class SealError(Exception):
     """A key that can't be had, or a sealed value that won't open."""
@@ -101,13 +109,29 @@ class Sealer:
             raise SealError("damaged") from None
 
 
+def under_profile(path):
+    """Windows only: SealError unless PATH, symlinks and junctions resolved,
+    is inside the user's profile (fail closed)."""
+    p = os.path.realpath(path)
+    home = os.path.realpath(os.path.expanduser("~"))
+    try:        # normcase: Windows names match whatever their case; another drive raises ValueError
+        inside = os.path.normcase(os.path.commonpath([p, home])) == os.path.normcase(home)
+    except ValueError:
+        inside = False
+    if not inside:
+        raise SealError(f"key file {path} must be under the user's profile {home} (fail closed)")
+
+
 def load_key(path, create=False):
     """(key, made): the key in PATH (64 hex digits), from a regular file only
-    its owner may read; made is True only when this call published it.
+    its owner may read (on Windows: one in the user's profile, see WINDOWS);
+    made is True only when this call published it.
     Missing and CREATE: a new one is published there whole (never over an
     existing file; a creator that loses a race loads the winner's, made
     False). SealError saying why there is no key, never a guess."""
     path = os.path.expanduser(path)
+    if WINDOWS:
+        under_profile(path)
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     except FileNotFoundError:
@@ -120,10 +144,11 @@ def load_key(path, create=False):
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise SealError(f"key file {path} isn't a regular file")
-        if st.st_uid != os.geteuid():
-            raise SealError(f"key file {path} belongs to another user")
-        if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-            raise SealError(f"key file {path} can be read by others (chmod 600 it)")
+        if not WINDOWS:             # Windows: no owner or mode bits to read; the profile check above stands in
+            if st.st_uid != os.geteuid():
+                raise SealError(f"key file {path} belongs to another user")
+            if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+                raise SealError(f"key file {path} can be read by others (chmod 600 it)")
         text = os.read(fd, 4096).decode("ascii").strip()
     except (OSError, UnicodeDecodeError) as e:
         raise SealError(f"key file {path} can't be read: {e}") from None
@@ -150,12 +175,15 @@ def store_key(path, key):
 def _create(path, key=None):
     """Write a new key to a private temp file, sync it, then link it into
     place: the name either doesn't exist or names a whole, synced key."""
+    if WINDOWS:
+        under_profile(path)
     d = os.path.dirname(path) or "."
     key = key or secrets.token_bytes(KEY_BYTES)
     tmp = os.path.join(d, f".{os.path.basename(path)}.{secrets.token_hex(6)}.tmp")
     try:
         os.makedirs(d, mode=0o700, exist_ok=True)
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        # O_BINARY (Windows only; 0 elsewhere, 2026-12-13): no "\r\n" for "\n", the same bytes on every OS
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
         with os.fdopen(fd, "wb") as f:          # a buffered write: all of it or an error, never a short key
             f.write((key.hex() + "\n").encode())
             f.flush()
@@ -166,11 +194,16 @@ def _create(path, key=None):
             os.link(tmp, path)                  # atomic, and never replaces an existing name
         except FileExistsError:
             return load_key(path)               # another start won the race: its key, not made here
-        dfd = os.open(d, os.O_RDONLY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
+        if not WINDOWS:
+            # Windows (2026-12-13): a directory can't be opened to fsync
+            # (os.open gives PermissionError, so no key was ever made), and
+            # there is no portable directory fsync there. NTFS journals the
+            # link itself; the key's own bytes were fsynced above.
+            dfd = os.open(d, os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
     except OSError as e:
         raise SealError(f"can't create key file {path}: {e}") from None
     finally:

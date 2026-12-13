@@ -469,7 +469,11 @@ class Bbs(Addon):
             try:
                 if not stat.S_ISREG(os.fstat(fd).st_mode):
                     raise OSError("not a regular file")
-                os.fchmod(fd, 0o600)
+                # Windows (2026-12-13, Mesh Station): no Unix mode to set, and no
+                # os.fchmod before Python 3.13; the mailbox sits in the user's
+                # profile (%LOCALAPPDATA%), which Windows keeps other users out of.
+                if not bbs_seal.WINDOWS:
+                    os.fchmod(fd, 0o600)
             finally:
                 os.close(fd)
         except OSError as e:
