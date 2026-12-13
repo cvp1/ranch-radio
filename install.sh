@@ -2,7 +2,7 @@
 # Ranch Radio installer, macOS and Linux. From a checkout:
 #
 #   git clone https://github.com/cvp1/ranch-radio.git ~/ranch-radio
-#   cd ~/ranch-radio && ./install.sh [--rig RIG] [--port DEVICE] [--call CALL]
+#   cd ~/ranch-radio && ./install.sh [--rig RIG] [--port DEVICE] [--call CALL]   (or --no-radio: a BBS post office)
 #
 # 1. Python 3.12+ and a venv in .venv with requirements.txt
 # 2. `ranch-radio` on your PATH (~/.local/bin)

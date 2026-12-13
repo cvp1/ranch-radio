@@ -2110,6 +2110,62 @@ class PatEngine:
         return (self._admitting or self._our_session() or self.pat_busy or self.inbound is not None
                 or self.listening is not None or bool(self._listen_busy))
 
+    # --- for in-process callers: the BBS add-on's post-office skeds (addons/bbs.py,
+    # SPEC section 8 of the mesh post office). Mailbox only: a sked's session goes
+    # through connect() and its window through listen_start(), the same gates a
+    # page's do; nothing here touches the radio.
+
+    async def post_message(self, to, subject, body, p2p_only=True):
+        """Compose one plain-text message into Pat's outbox: (MID, None), or
+        (None, why). Refused while the outbox is Pat's (outbox_busy)."""
+        async with self._outbox_lock:
+            if self.outbox_busy():
+                return None, OUTBOX_BUSY
+            before = await self._mids("out")
+            if before is None:
+                return None, "Pat's outbox can't be read"
+            form = aiohttp.FormData()
+            for k, v in (("to", to), ("subject", subject), ("body", body),
+                         ("date", datetime.now(UTC).isoformat(timespec="seconds"))):
+                form.add_field(k, v)
+            if p2p_only:
+                form.add_field("p2ponly", "true")
+            try:
+                async with self.http.post(f"{self.base}/api/mailbox/out", data=form,
+                                          timeout=aiohttp.ClientTimeout(total=BOX_READ_S)) as r:
+                    if r.status not in (200, 201):
+                        return None, f"Pat refused the message ({r.status})"
+            except (TimeoutError, aiohttp.ClientError, OSError) as e:
+                return None, f"Pat didn't take the message ({type(e).__name__})"
+            new = (await self._mids("out") or set()) - before
+            if len(new) != 1:
+                return None, "posted, but Pat's outbox doesn't show it"
+            return new.pop(), None
+
+    async def read_box(self, box):
+        """A mailbox listing (Pat's JSON), or None."""
+        return await self._listing(box)
+
+    async def read_message(self, box, mid):
+        """One message (Pat's JSON, with Body), or None."""
+        try:
+            async with self.http.get(f"{self.base}/api/mailbox/{box}/{quote(mid_ok(mid, ValueError), safe='')}",
+                                     timeout=aiohttp.ClientTimeout(total=BOX_READ_S)) as r:
+                return json.loads(await r.text()) if r.status == 200 else None
+        except (TimeoutError, aiohttp.ClientError, OSError, ValueError) as e:
+            log.warning("winlink: could not read %s/%s: %s", box, mid, e)
+            return None
+
+    async def archive(self, box, mid):
+        """Move a message to the archive; True if Pat says done."""
+        try:
+            src = f"/api/mailbox/{box}/{quote(mid_ok(mid, ValueError), safe='')}"
+            async with self.http.post(f"{self.base}/api/mailbox/archive", headers={"X-Pat-SourcePath": src},
+                                      timeout=aiohttp.ClientTimeout(total=BOX_READ_S)) as r:
+                return r.status in (200, 201, 204)
+        except (TimeoutError, aiohttp.ClientError, OSError, ValueError):
+            return False
+
     async def _outbox_change(self, call):
         async with self._outbox_lock:
             if self.outbox_busy():

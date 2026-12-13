@@ -134,6 +134,16 @@ def _tilde(p):
 
 
 def host_file(os_name, host, repo, rig, device, call=None, name=None, audio=(None, None), python=None):
+    """RIG None: a host with no radio (a BBS post office): the station only."""
+    if rig is None:
+        h = {"host": host, "os": os_name, "repo": _tilde(repo),
+             "python": python or _tilde(Path(repo) / ".venv/bin/python"),
+             "note": f"Written by ranch-radio init --no-radio, {time.strftime('%Y-%m-%d')}.", "radios": [],
+             "station": {"https": True, **({"tls_names": [this_host()]} if os_name == "macos" else {})}}
+        if call:
+            h["call"] = call.upper()
+        render.validate(h)
+        return h
     prof = rigs.PROFILES[rig]
     rid = rig if rig != "hamlib" else "radio"
     short = name or prof["name"].replace("ICOM ", "").replace("QRP Labs ", "")
@@ -173,6 +183,10 @@ def run(a, repo):
         print(f"ranch-radio: {host} already has a host file: {paths.shown(existing)}\n"
               f"  Change it there, or pass --force to write a new one in {paths.shown(target_dir)}.")
         return 1
+    if getattr(a, "no_radio", False):
+        return _write(a, target, host, host_file(os_name, host, repo, None, None, a.call),
+                      "No radio: the station runs add-ons only. Next: ranch-radio add bbs --set port=... --apply, "
+                      "then ranch-radio post-office setup NAME --apply.")
     found = find_radios(os_name)
     device, rig = a.port, a.rig
     if device is None:
@@ -214,6 +228,15 @@ def run(a, repo):
     if not a.call:
         print("Transmit is off (receive only). Give your callsign to turn it on: "
               "ranch-radio init --force --call YOURCALL ...")
+    return _write(a, target, host, h, None, shown=True)
+
+
+def _write(a, target, host, h, note, shown=False):
+    text = json.dumps(h, indent=2) + "\n"
+    if not shown:
+        print(f"{paths.shown(target)}:\n{text}")
+    if note:
+        print(note)
     if a.dry_run:
         print("Dry run: nothing written.")
         return 0

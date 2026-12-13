@@ -1,0 +1,3 @@
+### Added
+
+- BBS add-on: post offices. Several BBSes can pass mail between them over the network: `S who@PO subject / text` sends to someone at another BBS, by short name or `!id`. Set it up with the new `post_office` block (`name`, `listen`, and `peers`, each with its address and a key file the pair shares). Mail waiting to go is sealed like the mailbox, it's retried with backoff while the other end is down, and after 3 days it comes back to its sender from `postmaster`. Each BBS tells its peers who its users are every 6 hours, so a short name finds someone there. A peer that can't be reached, or whose key is missing, shows in `/healthz`.
