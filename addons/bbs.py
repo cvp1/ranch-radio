@@ -720,8 +720,11 @@ class Bbs(Addon):
 
     async def _sked_loop(self):
         while not self._closing:
-            await self.sked_tick(self.clock())
+            # Sleep first: a tick at start ran before a test could set its clock, and marked the
+            # wall-clock day's past steps done (CI 2026-12-13, 18:33 UTC). A sked 20 s after a
+            # restart loses nothing.
             await asyncio.sleep(SKED_TICK_S)
+            await self.sked_tick(self.clock())
 
     async def sked_tick(self, now):
         """Run every sked step that's due and not yet run; one that's more
