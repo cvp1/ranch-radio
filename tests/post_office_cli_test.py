@@ -123,7 +123,7 @@ check("reply: the same key both ends; the pending file gone",
 check("reply: a second use refused", "no invite" in (refused(lambda: po.join(a_text, reply, None, True, KA)) or ""), True)
 code2, _ = po.invite(a_text, f"127.0.0.1:{PA}", True, KA)
 other = json.loads(host("town"))
-other["addons"]["bbs"]["post_office"] = {"name": "town", "peers": []}
+other["addons"]["bbs"]["post_office"] = {"name": "town", "listen": "127.0.0.1:1", "peers": []}
 check("join: an existing key file with another key is refused, not replaced",
       "another key" in (refused(lambda: po.join(json.dumps(other), code2, "h:1", True, KB)) or ""), True)
 
@@ -171,7 +171,48 @@ half = json.loads(b_text)
 half["addons"]["bbs"]["post_office"]["peers"][0].pop("addr")
 reg = Addons(type("H", (), {"notice": lambda *a, **k: None})(), {"bbs": half["addons"]["bbs"]}, state_path=None)
 check("a peer with no address yet loads", reg.items["bbs"]["error"], None)
-check("check: no address yet, said", "no address yet" in po.check(json.dumps(half))[-1][2], True)
+check("check: a peer with no address dials in, said", (po.check(json.dumps(half))[-1][1], "dials in" in
+      po.check(json.dumps(half))[-1][2]), (True, True))
+
+# the hub model (SPEC 7.1): a relaying hub with an address, a dial-only spoke
+KH, KF = tmp / "kh", tmp / "kf"
+hub_text = apply(po.plan_setup(host("hub"), "hub", "127.0.0.1:7470", relay=True))
+check("setup --relay: the hub's block", json.loads(hub_text)["addons"]["bbs"]["post_office"],
+      {"name": "hub", "listen": "127.0.0.1:7470", "relay": True, "peers": []})
+check("setup --dial-only: can't also listen or relay",
+      [("can't" in (refused(lambda: po.plan_setup(host("farm"), "farm", **kw)) or "")) for kw in
+       ({"listen": "127.0.0.1:1", "dial_only": True}, {"relay": True, "dial_only": True})], [True, True])
+farm_text = apply(po.plan_setup(host("farm"), "farm", dial_only=True))
+check("setup --dial-only: no listener", json.loads(farm_text)["addons"]["bbs"]["post_office"],
+      {"name": "farm", "peers": []})
+check("setup again with an address: dial-only undone, relay cleared",
+      json.loads(apply(po.plan_setup(hub_text, "hub", "127.0.0.1:7471")))["addons"]["bbs"]["post_office"].get("relay"),
+      None)
+check("dial-only: can't invite", "dial-only" in (refused(lambda: po.invite(farm_text, "h:1", True, KF)) or ""), True)
+hcode, _ = po.invite(hub_text, "hub.example:7470", True, KH)
+check("dial-only join: --addr refused", "leave out --addr" in
+      (refused(lambda: po.join(farm_text, hcode, "farm.example:1", True, KF)) or ""), True)
+plan, freply = po.join(farm_text, hcode, None, True, KF)
+farm_text = apply(plan)
+fpo = json.loads(farm_text)["addons"]["bbs"]["post_office"]
+check("dial-only join: the hub's address, and mail routed by it",
+      ([(p["name"], p["addr"]) for p in fpo["peers"]], fpo["route"]), ([("hub", "hub.example:7470")], "hub"))
+check("dial-only join: the reply has no address", po.decode(freply)["addr"], None)
+forged = po._encode({**po.decode(freply), "addr": "evil.example:7470"})
+check("hub: a reply with an address added is refused", "doesn't match" in
+      (refused(lambda: po.join(hub_text, forged, None, True, KH)) or ""), True)
+plan, _ = po.join(hub_text, freply, None, True, KH)
+hub_text = apply(plan)
+check("hub: farm's entry has no address (it dials in)",
+      [("addr" in p, p["name"]) for p in json.loads(hub_text)["addons"]["bbs"]["post_office"]["peers"]],
+      [(False, "farm")])
+H0 = type("H", (), {"notice": lambda *a, **k: None})()
+for name, t in (("hub", hub_text), ("farm", farm_text)):
+    reg = Addons(H0, {"bbs": json.loads(t)["addons"]["bbs"]}, state_path=None)
+    check(f"{name}: the written block loads", reg.items["bbs"]["error"], None)
+    if name == "farm":
+        a_ = reg.items["bbs"]["addon"]
+        check("farm: polls the hub, routes by it", (a_.fed["peers"][0]["poll"], a_.fed["route"]), (True, "hub"))
 
 # the CLI, in a scratch HOME
 home = tmp / "home"

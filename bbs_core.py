@@ -126,7 +126,14 @@ FWD_GIVE_UP_S = 3 * 86400              # then the sender gets a bounce from post
 DIRECTORY_MAX = 1000                   # entries taken from one post office
 DIRECTORY_SEND_MAX = 500               # entries sent: 500 with 8-emoji names still seal under bbs_fed.FRAME_MAX
 DIRECTORY_KEEP_S = 30 * 86400
-FED_SEEN_KEEP_S = 7 * 86400            # mail ids remembered: past the 3-day retries and a sked's wait
+FED_SEEN_KEEP_S = 7 * 86400
+FED_TAKE_MAX = 20                      # mails taken from one check-in's answer
+PO_NAME = re.compile(r"^[A-Za-z0-9_-]{1,16}$")   # bbs_fed.PO_NAME; kept here so the core stays import-light
+
+
+def bbs_fed_name(v):
+    return isinstance(v, str) and bool(PO_NAME.match(v))
+            # mail ids remembered: past the 3-day retries and a sked's wait
 RF_NONE, RF_HELD, RF_RELEASED = 0, 1, 2   # outbox.rf: internet only; by radio too, held / released
 POSTMASTER = "postmaster"
 COMMANDS = {"?", "h", "help", "i", "info", "w", "who", "b", "p", "x", "l", "r", "d", "s", "s!", "sr"}
@@ -261,6 +268,10 @@ class Bbs:
         self.po = cfg.get("po") or None                     # this post office's name, when it has peers
         self.peers = {p.lower(): p for p in (cfg.get("peers") or [])}   # lower -> as written
         self.rf_peers = {p.lower() for p in (cfg.get("rf_peers") or [])}   # peers reached by Winlink skeds too
+        # The hub model (SPEC 7.1): a spoke sends mail for any post office it doesn't peer with through
+        # ROUTE (its hub); a hub with RELAY passes mail on to the peer it names, one hop at most.
+        self.route = (cfg.get("route") or "").lower() or None
+        self.relay = bool(cfg.get("relay"))
         self.auto_release = {s.lower() for s in (cfg.get("auto_release") or [])}   # senders whose radio mail isn't held
         self.boards = [b.lower() for b in (cfg.get("boards") or ["general", "news", "urgent"])]
         posting = {k.lower(): v for k, v in (cfg.get("posting") or {}).items()}
@@ -477,7 +488,9 @@ class Bbs:
         mine = [b for b in self.boards if self.may_post(frm, b)]
         if mine:
             lines.append(f"P board text ({', '.join(mine)}); X n takes yours down")
-        if self.peers:
+        if self.route:
+            lines.append(f"S who@PO to any post office (through {self.peers.get(self.route, self.route)})")
+        elif self.peers:
             lines.append(f"S who@PO to another post office ({', '.join(sorted(self.peers.values()))})")
         if self.rf_peers:
             lines.append("SR who@PO: the same, and by ham radio if the internet is down (in the clear)")
@@ -628,19 +641,24 @@ class Bbs:
 
     def _send_remote(self, frm, who, msg, now, rf=RF_NONE):
         name, _, po = who.rpartition("@")
-        peer = self.peers.get(po.lower())
+        peer, dest = self.peers.get(po.lower()), None
+        if peer is None and self.route and self.route in self.peers and bbs_fed_name(po):
+            peer, dest = self.peers[self.route], po          # through the hub, which knows the rest
         if peer is None:
             known = ", ".join(sorted(self.peers.values())) or "none"
             raise ValueError(f"No post office {po}. Post offices: {known}.")
         if not self.is_member(frm):
             raise ValueError("Mail to other post offices is for members.")
-        to = self._resolve_at(peer, name)
+        to = self._resolve_at(dest or peer, name)
         subj, body = self._subject_body(msg)
         payload = {"kind": "mail", "frm": frm, "frm_short": self.label(frm), "to": to,
                    "subject": subj, "body": body, "t": _t(now)}
+        if dest:
+            payload.update(dest_po=dest, hops=0)
         self._enqueue(peer, frm, payload, now, rf)
-        return (f"Mail to {name}@{peer} queued; it goes over the network to {peer}.",
-                f"{self.label(frm)}: S to {self.label(to + '@' + peer)}")
+        where = f"{name}@{dest}" if dest else f"{name}@{peer}"
+        return (f"Mail to {where} queued; it goes over the network" + (f" through {peer}." if dest else f" to {peer}."),
+                f"{self.label(frm)}: S to {self.label(to + '@' + (dest or peer))}")
 
     def _resolve_at(self, peer, name):
         w = name.lower().lstrip("@")
@@ -654,13 +672,13 @@ class Bbs:
             raise ValueError(f"{len(hits)} at {peer} are {name}. Use the !id.")
         raise ValueError(f"No one called {name} at {peer} that I know of. Use their !nodeid.")
 
-    def _enqueue(self, peer, frm, payload, now, rf=RF_NONE):
-        oid = secrets.token_hex(16)
+    def _enqueue(self, peer, frm, payload, now, rf=RF_NONE, oid=None):
+        oid = oid or secrets.token_hex(16)
         text = json.dumps(payload, separators=(",", ":"))
         if self.sealer:          # the outbox holds a mail's words: sealed like the mailbox
             text = self.sealer.seal(text, f"outbox|{self.mailbox}|{oid}|{peer}|{frm}".encode())
         with self.db:
-            self.db.execute("INSERT INTO outbox (id, po, frm, payload, sealed, t, tries, next_t, rf) "
+            self.db.execute("INSERT OR IGNORE INTO outbox (id, po, frm, payload, sealed, t, tries, next_t, rf) "
                             "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)", (oid, peer, frm, text, int(self.sealer is not None),
                                                                    _t(now), _t(now), rf))
         return oid
@@ -697,18 +715,63 @@ class Bbs:
             return None
         po, t, tries = row
         if now - t >= FWD_GIVE_UP_S:
-            with self.db:
-                self.db.execute("DELETE FROM outbox WHERE id = ?", (oid,))
-                if payload.get("kind") == "mail" and not self.offline:
-                    self._insert_mail(POSTMASTER, payload["frm"], "Undelivered",
-                                      f"Your mail \"{payload.get('subject', '')}\" to "
-                                      f"{self.label(payload['to'] + '@' + po)} couldn't be delivered in "
-                                      f"{int(FWD_GIVE_UP_S // 86400)} days ({_cut(str(why), 80)}).", _t(now), False)
+            self.outbox_bounce(oid, payload, po, now, f"not delivered in {int(FWD_GIVE_UP_S // 86400)} days: {why}")
             return "bounced"
         wait = FWD_BACKOFF_S[min(tries, len(FWD_BACKOFF_S) - 1)]
         with self.db:
             self.db.execute("UPDATE outbox SET tries = tries + 1, next_t = ? WHERE id = ?", (_t(now + wait), oid))
         return None
+
+    def outbox_bounce(self, oid, payload, po, now, why):
+        """Out of the outbox, and back to its sender from postmaster when the
+        sender is ours (mail a hub relays for another post office is dropped:
+        its sender isn't here). Returns True if a bounce was written."""
+        with self.db:
+            self.db.execute("DELETE FROM outbox WHERE id = ?", (oid,))
+            if payload.get("kind") != "mail" or self.offline or payload.get("origin_po"):
+                return False
+            where = payload.get("dest_po") or po
+            self._insert_mail(POSTMASTER, payload["frm"], "Undelivered",
+                              f"Your mail \"{payload.get('subject', '')}\" to {self.label(payload['to'] + '@' + where)} "
+                              f"couldn't be delivered ({_cut(str(why), 100)}).", _t(now), False)
+        return True
+
+    def outbox_for(self, peer, limit=10):
+        """[(id, payload)] waiting for PEER, a post office that dials us (no
+        address): handed over in our reply when it checks in, kept until it
+        acks them (outbox_acked)."""
+        out = []
+        for oid, po, frm, text, sealed in self.db.execute(
+                "SELECT id, po, frm, payload, sealed FROM outbox WHERE po = ? ORDER BY t LIMIT ?",
+                (peer, limit)).fetchall():
+            try:
+                p = self._outbox_open(oid, po, frm, text, sealed)
+            except (bbs_seal.SealError, ValueError):
+                continue
+            if p is not None:
+                out.append((oid, p))
+        return out
+
+    def outbox_acked(self, peer, acks, now):
+        """PEER took these (acks: [{"id", "no": why?}]): out of the outbox;
+        one it refused for good goes back to its sender."""
+        n = 0
+        for a in acks[:50] if isinstance(acks, list) else []:
+            oid = str((a or {}).get("id", "")) if isinstance(a, dict) else ""
+            row = self.db.execute("SELECT po, frm, payload, sealed FROM outbox WHERE id = ? AND po = ?",
+                                  (oid, peer)).fetchone()
+            if row is None:
+                continue
+            n += 1
+            if a.get("no"):
+                try:
+                    p = self._outbox_open(oid, row[0], row[1], row[2], row[3]) or {}
+                except (bbs_seal.SealError, ValueError):
+                    p = {}
+                self.outbox_bounce(oid, p, peer, now, f"{peer} refused it: {a['no']}")
+            else:
+                self.outbox_sent(oid)
+        return n
 
     def _outbox_open(self, oid, po, frm, text, sealed):
         if sealed:
@@ -795,12 +858,17 @@ class Bbs:
                 out.append({"id": n, "short": short})
         return out
 
-    def receive(self, po, body, now):
+    def receive(self, po, body, now, mid=None):
         """A frame's body from peer PO: ("ok", None) or ("no", why). Mail
-        lands in the recipient's box here; self.last_mail_to says whose."""
+        lands in the recipient's box here; self.last_mail_to says whose.
+        Mail for another post office (dest_po) is passed on, keeping its id
+        MID, when this is a relay and that post office is a peer of ours."""
         kind = body.get("kind")
-        if kind == "ping":                      # post-office check: the link works; nothing to do
+        if kind in ("ping", "poll"):            # a check, or a post office checking in: nothing to do here
             return "ok", None
+        dest = body.get("dest_po")
+        if kind == "mail" and dest and self.po and str(dest).lower() != self.po.lower():
+            return self._relay(po, body, now, mid)
         if kind == "dir":
             users = body.get("users")
             if not isinstance(users, list):
@@ -826,13 +894,59 @@ class Bbs:
         if len(subj.encode()) > SUBJECT_MAX or len(text.encode()) > MAIL_BODY_MAX:
             return "no", "too long"
         short = str(body.get("frm_short") or "")[:8]
+        origin = str(body.get("origin_po") or po)          # relayed: the post office it started at
+        if not bbs_fed_name(origin):
+            return "no", "bad mail"
         with self.db:
             if short:
                 self.db.execute("INSERT OR IGNORE INTO directory (po, node, short, t) VALUES (?, ?, ?, ?)",
-                                (po, frm, short, _t(now)))
-            self._insert_mail(f"{frm}@{po}", to, subj, text, _t(now), False)
+                                (origin, frm, short, _t(now)))
+            self._insert_mail(f"{frm}@{origin}", to, subj, text, _t(now), False)
         self.last_mail_to = to
         return "ok", None
+
+    def _relay(self, po, body, now, mid):
+        if not self.relay:
+            return "no", "this post office doesn't relay"
+        if int(body.get("hops") or 0) >= 1:
+            return "no", "relayed once already"
+        nxt = self.peers.get(str(body["dest_po"]).lower())
+        if nxt is None:
+            return "no", f"no post office {_cut(str(body['dest_po']), 16)} here"
+        if nxt.lower() == po.lower():
+            return "no", "that's where it came from"
+        if not (isinstance(mid, str) and re.fullmatch(r"[0-9a-f]{32}", mid)):
+            return "no", "bad mail"
+        fwd = {k: body[k] for k in ("kind", "frm", "frm_short", "to", "subject", "body", "t", "dest_po") if k in body}
+        if not (NODE_ID.match(str(fwd.get("frm", ""))) and NODE_ID.match(str(fwd.get("to", "")))):
+            return "no", "bad mail"
+        fwd.update(origin_po=body.get("origin_po") or po, hops=int(body.get("hops") or 0) + 1)
+        self._enqueue(nxt, f"{fwd['frm']}@{fwd['origin_po']}", fwd, now, oid=mid)   # the same id: kept once at the end
+        return "ok", None
+
+    def directory_all(self, but=None):
+        """{po: [{"id", "short"}]} this post office knows of, its own users
+        under its own name: what a hub hands a spoke. BUT is left out (the
+        spoke knows its own)."""
+        out = {self.po: self.directory_out()} if self.po else {}
+        n = sum(len(v) for v in out.values())
+        for po, node, short in self.db.execute("SELECT po, node, short FROM directory ORDER BY t DESC").fetchall():
+            if n >= DIRECTORY_SEND_MAX:
+                break
+            if short and (but is None or po.lower() != but.lower()) and po != self.po:
+                out.setdefault(po, []).append({"id": node, "short": short})
+                n += 1
+        return out
+
+    def receive_dirs(self, via, dirs, now):
+        """A hub's directory_all: each post office's entries replace that
+        post office's, except our own name's and VIA's own (it sends its own
+        users under its name, which is VIA)."""
+        if not isinstance(dirs, dict):
+            return
+        for po, users in list(dirs.items())[:50]:
+            if bbs_fed_name(po) and (not self.po or po.lower() != self.po.lower()):
+                self.receive(po, {"kind": "dir", "users": users}, now)
 
     def _bulletins(self):
         rows = self.db.execute("SELECT id, board, frm, text, t FROM bulletins ORDER BY id DESC").fetchall()

@@ -1,10 +1,17 @@
 """`ranch-radio post-office`: set up a BBS post office and link it to another,
 without hand-editing the host file or handling key files.
 
-    post-office setup NAME [--listen HOST:PORT]   name this BBS as a post office
+    post-office setup NAME [--listen HOST:PORT | --dial-only] [--relay]
     post-office invite --addr HOST:PORT           a one-time code for the other operator
     post-office join CODE [--addr HOST:PORT]      take an invite (prints a reply), or a reply
     post-office check                             try every link, live
+
+Production is a hub (SPEC 7.1): one post office with a public address
+(--relay) that the others join with --dial-only. A dial-only office opens
+no port: it dials the hub every minute, hands over its mail and takes what
+waits for it, and sends mail for any other post office through the hub. A
+private network (Tailscale, WireGuard) is an option, never a requirement:
+its name is just another --addr.
 
 The link between two post offices is a 32-byte key they share (bbs_fed.py
 seals every frame with it). `invite` makes it, keeps it in a pending file,
@@ -70,7 +77,7 @@ def decode(code):
 
 
 def _reply_tag(key, iid, name, addr):
-    return hmac.new(key, f"rrpo-reply|v1|{iid}|{name}|{addr}".encode(), hashlib.sha256).hexdigest()
+    return hmac.new(key, f"rrpo-reply|v1|{iid}|{name}|{addr or '-'}".encode(), hashlib.sha256).hexdigest()
 
 
 def _bbs(h):
@@ -93,16 +100,28 @@ def _plan(host, old, h):
                         diff=modules._diff(host, old, new), base_sha=modules.sha(old))
 
 
-def plan_setup(text, name, listen=None):
+def plan_setup(text, name, listen=None, dial_only=False, relay=False):
     """Name this BBS as post office NAME, listening on LISTEN (default all
-    addresses, port 7470). Peers already set up are kept."""
+    addresses, port 7470), or DIAL_ONLY: no listener, it checks in with the
+    post offices it joins. RELAY passes mail between the post offices that
+    join it (a hub). Peers already set up are kept."""
     h = json.loads(text)
     b = _bbs(h)
     if not bbs_fed.PO_NAME.match(name or ""):
         raise PoError("a post office's name: up to 16 letters, digits, - or _ (e.g. ranch)")
     po = dict(b.get("post_office") or {})
     po["name"] = name
-    po["listen"] = _addr(listen or "0.0.0.0:7470", "--listen")
+    if dial_only:
+        if listen or relay:
+            raise PoError("--dial-only opens no port, so it can't --listen or --relay; a hub needs an address")
+        po.pop("listen", None)
+        po.pop("relay", None)
+    else:
+        po["listen"] = _addr(listen or "0.0.0.0:7470", "--listen")
+        if relay:
+            po["relay"] = True
+        else:
+            po.pop("relay", None)
     po.setdefault("peers", [])
     b["post_office"] = po
     return _plan(h["host"], text, h)
@@ -119,6 +138,9 @@ def invite(text, addr, apply_it, kdir=None):
     """(None, None) on a dry run; with apply: (code, pending key path). The
     host file isn't changed: the peer entry is made when the reply comes."""
     po = _po(json.loads(text))
+    if not po.get("listen"):
+        raise PoError("this post office is dial-only: nobody can reach it, so it can't invite; "
+                      "ask the hub's operator for an invite")
     addr = _addr(addr, "--addr")
     if not apply_it:
         return None, None
@@ -159,10 +181,15 @@ def join(text, code, addr, apply_it, kdir=None):
             raise PoError("that code is damaged; copy it again, whole") from None
         if len(key) != bbs_seal.KEY_BYTES:
             raise PoError("that code is damaged; copy it again, whole")
-        addr = _addr(addr, "--addr")
+        if po.get("listen"):
+            addr = _addr(addr, "--addr")
+        elif addr:
+            raise PoError("this post office is dial-only: leave out --addr (the hub never dials it)")
         _addr(d.get("addr"), "the invite's address")
         path = kdir / f"{d['po']}.key"
         _add_peer(h, d["po"], d["addr"], path)
+        if not po.get("listen") and not po.get("route"):
+            po["route"] = d["po"]           # dial-only: mail for any other post office goes by the hub
         plan = _plan(h["host"], text, h)
         if not apply_it:
             return plan, None
@@ -174,7 +201,8 @@ def join(text, code, addr, apply_it, kdir=None):
         key, _ = bbs_seal.load_key(str(pending))
     except bbs_seal.SealError:
         raise PoError("no invite of ours matches that reply (made on another machine, or already used)") from None
-    _addr(d.get("addr"), "the reply's address")
+    if d.get("addr") is not None:          # None: a dial-only post office; it dials us
+        _addr(d.get("addr"), "the reply's address")
     if not hmac.compare_digest(str(d.get("tag", "")), _reply_tag(key, d["id"], d["po"], d["addr"])):
         raise PoError("that reply doesn't match our invite; ask them to run join again with the invite as sent")
     path = kdir / f"{d['po']}.key"
@@ -227,7 +255,7 @@ def _check_peer(me, p, now):
     except bbs_seal.SealError as e:
         return (name, False, f"{name}: the key file can't be used ({e})")
     if not p.get("addr"):
-        return (name, False, f"{name}: no address yet: they send you their reply code (join REPLY)")
+        return (name, True, f"{name}: dials in to us (dial-only; the station shows when it last checked in)")
     host, _, port = p["addr"].rpartition(":")
     sealer = bbs_seal.Sealer(key)
     try:

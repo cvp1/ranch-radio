@@ -261,7 +261,8 @@ async def run():
     check("go: connects as a peer at the sked", [c for c in ea.calls if c[0] == "connect"],
           [("connect", A_WL["url"], True)])
     await b.sked_tick(at(12, 20))
-    check("check: the listener heard the caller, archived it", (len(eb.archived), b.degraded()), (1, []))
+    check("check: the listener heard the caller, archived it",
+          (len(eb.archived), [x for x in b.degraded() if "sked" in x]), (1, []))
     check("go: the caller's sked is good", a.rf_state["town"].get("missed"), None)
 
     # release, 17:00 sked carries it

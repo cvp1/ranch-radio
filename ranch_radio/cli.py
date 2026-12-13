@@ -391,9 +391,10 @@ def cmd_post_office(a):
         if a.action == "setup":
             if not a.arg:
                 sys.exit("ranch-radio: post-office setup NAME (this post office's name, e.g. ranch)")
-            wrote = _show_plan(po.plan_setup(text, a.arg, a.listen), path, a.apply, hname)
+            wrote = _show_plan(po.plan_setup(text, a.arg, a.listen, a.dial_only, a.relay), path, a.apply, hname)
             if wrote:
-                print("\nNext: ranch-radio post-office invite --addr HOST:PORT --apply, then "
+                print("\nNext: ask the hub's operator for an invite, then ranch-radio post-office join CODE --apply"
+                      if a.dial_only else "\nNext: ranch-radio post-office invite --addr HOST:PORT --apply, then "
                       f"ranch-radio install {hname} --apply")
             return 0
         if a.action == "invite":
@@ -404,7 +405,8 @@ def cmd_post_office(a):
             print("Invite code (a secret: it holds the link's key). Give it to the other operator in person or by "
                   "a message app you trust; never by email or over the mesh:\n")
             print(code)
-            print(f"\nThey run: ranch-radio post-office join CODE --addr THEIR_HOST:PORT --apply\n"
+            print(f"\nThey run: ranch-radio post-office join CODE --addr THEIR_HOST:PORT --apply (or without "
+                  f"--addr if they're dial-only)\n"
                   f"and send you the reply code it prints; you run: ranch-radio post-office join REPLY --apply\n"
                   f"(The key waits in {paths.shown(pending)} until then.)")
             return 0
@@ -1132,7 +1134,12 @@ def main(argv=None):
     po.add_argument("action", choices=["setup", "invite", "join", "check"])
     po.add_argument("arg", nargs="?", help="setup: this post office's name; join: the code you were given")
     po.add_argument("--listen", help="setup: where this post office listens (default 0.0.0.0:7470)")
-    po.add_argument("--addr", help="invite/join: HOST:PORT the other post office reaches this one at")
+    po.add_argument("--addr", help="invite/join: HOST:PORT the other post office reaches this one at "
+                                   "(a public name, or a Tailscale/WireGuard name); a dial-only join leaves it out")
+    po.add_argument("--dial-only", action="store_true",
+                    help="setup: open no port; check in with the hub instead (the usual spoke)")
+    po.add_argument("--relay", action="store_true",
+                    help="setup: pass mail between the post offices that join this one (the hub)")
     po.add_argument("--host", help="default: this machine")
     po.add_argument("--apply", action="store_true")
     vb = sub.add_parser("vara-backend", help="switch the modem behind Pat's varahf, xara or Mercury HF "
