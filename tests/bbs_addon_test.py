@@ -95,7 +95,8 @@ for name, block, want in [
         ("bad boards", {**BLOCK, "boards": ["Has Space"]}, "boards"),
         ("bad keys", {**BLOCK, "keys": ["nofile"]}, "keys"),
         ("bad keep_read_days", {**BLOCK, "keep_read_days": 0}, "keep_read_days"),
-        ("bad key", {**BLOCK, "key": 7}, "key")]:
+        ("bad key", {**BLOCK, "key": 7}, "key"),
+        ("bad posting", {**BLOCK, "posting": {"general": "anyone"}}, "posting")]:
     reg = Addons(Host(), {"bbs": block}, state_path=None)
     err = reg.items["bbs"]["error"] or ""
     check(f"does not load: {name}, and says why", (err.startswith("not loaded"), want in err), (True, True))

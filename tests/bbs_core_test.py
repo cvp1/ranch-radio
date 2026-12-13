@@ -90,9 +90,10 @@ w.close()
 
 # --- help / info
 r, _ = b.handle(BASE, "?", t0)
-check("? lists commands, no P for a user", ("L list mail" in r, "P board" in r), (True, False))
+check("? for a user: P on the open boards only, no S!",
+      ("L list mail" in r, "P board text (general)" in r, "S!" in r), (True, True, False))
 r, _ = b.handle(OP, "HELP", t0)
-check("help for a sysop shows P", "P board" in r, True)
+check("help for a sysop: P on every board, and S!", ("P board text (general, urgent)" in r, "S!" in r), (True, True))
 check("I is the info text", b.handle(BASE, "i", t0)[0].startswith("Test BBS"), True)
 
 # --- send
@@ -128,11 +129,31 @@ check("D deletes", b.handle(OP, "D 1", t0)[0], "Deleted 1.")
 check("... and it is gone", b.handle(OP, "R 1", t0)[0].startswith("No mail 1"), True)
 
 # --- bulletins
-check("P by a non-sysop refused", b.handle(BASE, "P general hello", t0)[0], "Posting is for sysops.")
-check("P by a sysop", b.handle(OP, "P general Hay delivery Tuesday", t0)[0], "Posted 1 on general.")
+check("P by anyone on an open board", b.handle(BASE, "P general Lost dog near the wash", t0)[0],
+      "Posted 1 on general. X 1 takes it down.")
+check("P on urgent: sysops only, says where you can",
+      b.handle(BASE, "P urgent fire", t0)[0], "Posting on urgent is for sysops. You can post on general.")
+check("P by a sysop on urgent", b.handle(OP, "P urgent Road closed at the wash", t0)[0].startswith("Posted 2 on urgent"),
+      True)
 check("P to no such board", b.handle(OP, "P sales x", t0)[0].startswith("No board 'sales'"), True)
-check("B lists", b.handle(BASE, "B", t0)[0].split("\n"), ["Bulletins 1:", "1 general OPR Hay delivery Tuesday"])
-check("B n reads", b.handle(BASE, "B 1", t0)[0].split("\n")[1], "Hay delivery Tuesday")
+check("B lists", b.handle(BASE, "B", t0)[0].split("\n"),
+      ["Bulletins 2:", "2 urgent OPR Road closed at the wash", "1 general BASE Lost dog near the wash"])
+check("B n reads", b.handle(BASE, "B 1", t0)[0].split("\n")[1], "Lost dog near the wash")
+check("X: not someone else's", b.handle(RDG, "X 1", t0)[0], "No bulletin 1 of yours. B lists them.")
+check("X: your own", b.handle(BASE, "X 1", t0)[0], "Took down 1.")
+check("X: a sysop, anyone's", (b.handle(BASE, "P general again", t0)[0][:8], b.handle(OP, "X 3", t0)[0]),
+      ("Posted 3", "Took down 3."))
+for i in range(B.POST_DAY_MAX):
+    b.handle(RDG, f"P general note {i}", t0 + i)
+check("the daily limit", b.handle(RDG, "P general one more", t0 + 10)[0], "That's 5 posts today; try again tomorrow.")
+check("... a new day", b.handle(RDG, "P general next day", t0 + 86400 + 20)[0].startswith("Posted"), True)
+check("... a sysop has none", all(b.handle(OP, f"P general op {i}", t0 + i)[0].startswith("Posted") for i in range(7)),
+      True)
+for (bid,) in b.db.execute("SELECT id FROM bulletins WHERE board = 'general'").fetchall():
+    b.delete_bulletin(bid)
+p = greeted(B.Bbs(os.path.join(tmp, "closed.sqlite"), {**cfg, "posting": {"general": "sysops"}}))
+check("posting set to sysops: a user is told", p.handle(BASE, "P general x", t0)[0], "Posting on general is for sysops.")
+p.close()
 check("S! by a non-sysop refused", b.handle(BASE, "S! opr x / y", t0)[0], "Urgent mail is for sysops. Use S.")
 
 # --- W

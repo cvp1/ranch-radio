@@ -15,7 +15,8 @@ stands alone (no menus to be "in"), case doesn't matter:
     S! who subj / body the same, urgent (sysops only): noticed at once
     B                  the bulletins, newest first
     B 7                read bulletin 7
-    P board text       post a bulletin (sysops)
+    P board text       post a bulletin (who may, per board: "posting")
+    X 7                take down bulletin 7 (your own; a sysop, any)
     W                  who the node has heard in the last hour
     I                  the station's information
 
@@ -81,6 +82,8 @@ REPLY_PARTS_MAX = 5      # the most packets one reply may take (airtime, SPEC.md
 MAIL_BODY_MAX = 600      # bytes: a read mail stays within REPLY_PARTS_MAX with its header
 SUBJECT_MAX = 40
 BULLETIN_MAX = 400
+POST_DAY_MAX = 5         # bulletins a non-sysop may post in 24 h (posting is open, 2026-12-13)
+POSTERS = ("everyone", "members", "sysops")
 LIST_MAX = 8             # rows in L and B
 HEARD_RECENT_S = 900     # heard this recently: a new mail's notice goes now, not at the next hearing
 RETRY_S = 600            # a notice that wasn't acked goes again no sooner than this
@@ -110,7 +113,7 @@ CREATE TABLE IF NOT EXISTS users (node TEXT PRIMARY KEY, first_t REAL NOT NULL);
 OFFLINE = "BBS mail is offline just now. Bulletins (B) still work."
 UNREADABLE = "(can't be read)"
 KNOWN_TABLES = {"mail", "bulletins", "notices", "meta", "users", "sqlite_sequence"}
-COMMANDS = {"?", "h", "help", "i", "info", "w", "who", "b", "p", "l", "r", "d", "s", "s!"}
+COMMANDS = {"?", "h", "help", "i", "info", "w", "who", "b", "p", "x", "l", "r", "d", "s", "s!"}
 
 
 def mailbox_state(db_path):
@@ -220,8 +223,10 @@ class Bbs:
         name     the station's name, in the help line
         info     the I command's text
         boards   bulletin boards (default general, news, urgent)
+        posting  {"board": "everyone" | "members" | "sysops"}: who may post
+                 where (default: urgent sysops, every other board everyone)
         aliases  {"op": "!0000a11c"}: names S accepts besides short names
-        sysops   node ids that may post bulletins and send urgent mail
+        sysops   node ids that may post on every board, take down any post, and send urgent mail
         members  node ids that may use mail; absent: everyone may. A
                  non-member may still read bulletins and mail a sysop.
         keep_read_days  read mail kept this long (default 30)
@@ -238,6 +243,8 @@ class Bbs:
         self.welcome = (f"Welcome to {self.name}, mail for the mesh. S who subject / text sends mail; L lists yours, "
                         "R n reads, D n deletes. B bulletins, W who's around, I info, ? help.")
         self.boards = [b.lower() for b in (cfg.get("boards") or ["general", "news", "urgent"])]
+        posting = {k.lower(): v for k, v in (cfg.get("posting") or {}).items()}
+        self.posting = {b: posting.get(b, "sysops" if b == "urgent" else "everyone") for b in self.boards}
         self.aliases = {k.lower(): v.lower() for k, v in (cfg.get("aliases") or {}).items()}
         self.sysops = {s.lower() for s in (cfg.get("sysops") or [])}
         members = cfg.get("members")
@@ -407,6 +414,8 @@ class Bbs:
                 return (self._bulletin(rest) if rest else self._bulletins()), f"{self.label(frm)}: B {rest}".rstrip()
             if verb == "p":
                 return self._post(frm, rest, now)
+            if verb == "x":
+                return self._take_down(frm, rest)
             if verb in ("l", "r", "d", "s", "s!") and self.offline:
                 return OFFLINE, f"{self.label(frm)}: {verb.upper()} refused (mail offline: {self.offline})"
             if verb in ("l", "r", "d", "s", "s!") and not self.is_member(frm) and verb != "s":
@@ -436,9 +445,16 @@ class Bbs:
     def _help(self, frm):
         lines = [f"{self.name}", "L list mail, R n read, D n delete",
                  "S who subject / text", "B bulletins, B n read", "W who's around, I info"]
+        mine = [b for b in self.boards if self.may_post(frm, b)]
+        if mine:
+            lines.append(f"P board text ({', '.join(mine)}); X n takes yours down")
         if frm in self.sysops:
-            lines.append(f"P board text ({', '.join(self.boards)}); S! urgent mail")
+            lines.append("S! urgent mail")
         return "\n".join(lines)
+
+    def may_post(self, frm, board):
+        who = self.posting.get(board)
+        return frm in self.sysops or who == "everyone" or (who == "members" and self.is_member(frm))
 
     def _who(self, now):
         recent = sorted(((t, n) for n, t in self.heard.items() if t > now - WHO_WINDOW_S and n != self.me),
@@ -568,11 +584,26 @@ class Bbs:
         return f"#{bid} {board} from {self.label(sender)} {time.strftime('%m-%d %H:%M', time.localtime(t))}\n{text}"
 
     def _post(self, frm, rest, now):
+        board, text = (rest.split(None, 1) + ["", ""])[:2]
+        board = board.lower()
+        if board in self.boards and not self.may_post(frm, board):
+            open_ = [b for b in self.boards if self.may_post(frm, b)]
+            raise ValueError(f"Posting on {board} is for sysops." + (f" You can post on {', '.join(open_)}."
+                                                                      if open_ else ""))
         if frm not in self.sysops:
-            raise ValueError("Posting is for sysops.")
-        board, _, text = rest.partition(" ")
+            n = self.db.execute("SELECT COUNT(*) FROM bulletins WHERE frm = ? AND t > ?", (frm, now - 86400)).fetchone()[0]
+            if n >= POST_DAY_MAX:
+                raise ValueError(f"That's {POST_DAY_MAX} posts today; try again tomorrow.")
         bid = self.post(frm, board, text, now)
-        return f"Posted {bid} on {board.lower()}.", f"{self.label(frm)}: P {board.lower()} ({len(text.encode())} bytes)"
+        return f"Posted {bid} on {board}. X {bid} takes it down.", f"{self.label(frm)}: P {board} (bulletin {bid})"
+
+    def _take_down(self, frm, rest):
+        bid = self._number(rest)
+        row = self.db.execute("SELECT frm FROM bulletins WHERE id = ?", (bid,)).fetchone()
+        if row is None or (row[0] != frm and frm not in self.sysops):
+            raise ValueError(f"No bulletin {bid} of yours. B lists them.")
+        self.delete_bulletin(bid)
+        return f"Took down {bid}.", f"{self.label(frm)}: X {bid}"
 
     def post(self, frm, board, text, now):
         """A bulletin (from the mesh, or the page as "station"); its id."""

@@ -20,8 +20,10 @@ Config (the host file's addons block):
             "db": "~/.local/state/radio-remote/bbs.sqlite",
             "name": "Ranch Radio BBS", "info": "...",
             "boards": ["general", "news", "urgent"],
+            "posting": {"urgent": "sysops"},           who may post where: everyone, members or sysops
+                                                        (default: urgent sysops, the rest everyone)
             "aliases": {"base": "!0000beef"},
-            "sysops": ["!0000beef"],                   may post bulletins and send urgent mail
+            "sysops": ["!0000beef"],                   post anywhere, take down any post, urgent mail
             "members": ["!0000beef", "!0000cafe"],     absent: anyone may use mail
             "key": "~/.config/radio-remote/bbs-mail.key",   mail sealed with it (made on first start)
             "keep_read_days": 30}                       read mail kept this long
@@ -131,12 +133,16 @@ class Bbs(Addon):
         if boards is not None and not (isinstance(boards, list) and boards and all(
                 isinstance(b, str) and bbs_core.BOARD.match(b.lower()) for b in boards)):
             raise ValueError("bbs boards: a list of short lower-case names")
+        posting = opts.get("posting") or {}
+        if not isinstance(posting, dict) or not all(isinstance(k, str) and v in bbs_core.POSTERS
+                                                    for k, v in posting.items()):
+            raise ValueError("bbs posting: {\"board\": \"everyone\" | \"members\" | \"sysops\"}")
         aliases = opts.get("aliases") or {}
         if not isinstance(aliases, dict) or not all(isinstance(v, str) and NODE_ID.match(v.lower())
                                                     for v in aliases.values()):
             raise ValueError("bbs aliases: {\"name\": \"!nodeid\"}")
         self.cfg = {"name": opts.get("name"), "info": opts.get("info"), "boards": boards, "aliases": aliases,
-                    "sysops": _ids(opts, "sysops") or [], "members": _ids(opts, "members"),
+                    "sysops": _ids(opts, "sysops") or [], "members": _ids(opts, "members"), "posting": posting,
                     "keep_read_days": keep}
         self.core = None
         self.activity = deque(maxlen=ACTIVITY_KEEP)
