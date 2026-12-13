@@ -24,6 +24,7 @@ Per module:
     template  {os: block}; ASK marks a field the operator must give (--set)
     ask       {field: what to give}, shown when a field is missing
     with      {module: extra fields} merged in when that module is on the host
+              (a field set to None is taken out of the block)
     requires  modules that must be on the host first
     radios    {field: "free_port"}: each radio gets one if it has none
     needs     machine checks, each one of:
@@ -228,13 +229,17 @@ MANIFESTS = {
         "ask": {},
         "needs": [],
     },
-    # The BBS (bbs_core.py) on a Meshtastic node of its own, never one the Mesh block uses.
+    # The BBS (bbs_core.py) on a Meshtastic node of its own; with the Mesh add-on
+    # on the host it shares that node instead (addons/bbs.py "node": "mesh",
+    # commands only), so there is no port to ask. A node of its own beside Mesh
+    # is set by hand in the host file.
     "bbs": {
         "label": "BBS (mail and bulletins on a Meshtastic node)",
         "family": "addon",
         "block": ("addons", "bbs"),
         "os": ["macos", "linux"],
         "template": {"any": {"enabled": True, "port": ASK}},
+        "with": {"mesh": {"port": None, "node": "mesh", "commands_only": True}},
         "rules": {"port": "node_link"},
         "ask": {"port": "the BBS's own node, not one the Mesh block uses: a serial device, usb:SERIAL "
                         "(a USB board by its serial number), ble:NODE_NAME, or tcp:HOST"},
@@ -508,7 +513,11 @@ def template(name, os_name, present=()):
     block = _copy(t)
     for other, extra in (m.get("with") or {}).items():
         if other in present:
-            block.update(_copy(extra))
+            for k, v in extra.items():
+                if v is None:
+                    block.pop(k, None)
+                else:
+                    block[k] = _copy(v)
     return block
 
 
