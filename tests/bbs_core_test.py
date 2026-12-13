@@ -29,6 +29,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import bbs_core as B  # noqa: E402
 
+
+def greeted(bbs, *nodes):
+    """BBS with NODES already past their first message (the welcome has its own checks)."""
+    for n in nodes or ("!0000a11c", "!0000beef", "!0000cafe", "!0000dead", "!0000d00d", "!0badf00d"):
+        bbs._first_contact(n, 0.0)
+    return bbs
+
 fails = 0
 
 
@@ -59,10 +66,27 @@ check("multi-byte: never split inside a character", all(len(p.encode()) <= B.PAR
 tmp = tempfile.mkdtemp()
 db = os.path.join(tmp, "bbs.sqlite")
 cfg = {"name": "Test BBS", "aliases": {"op": OP}, "sysops": [OP], "boards": ["general", "urgent"]}
-b = B.Bbs(db, cfg)
+b = greeted(B.Bbs(db, cfg))
 b.set_nodes(NODES)
 check("set_nodes finds this node", b.me, ME)
 t0 = 1_800_000_000.0
+
+# --- the first message: the basics, once
+w = B.Bbs(os.path.join(tmp, "w.sqlite"), cfg)
+w.set_nodes(NODES)
+r, ev = w.handle(RDG, "hello?", 1_800_000_000.0)
+check("first message, not a command: the welcome", (r.startswith("Welcome to Test BBS"), "S who subject / text" in r),
+      (True, True))
+check("the welcome fits one packet", len(B.split_reply(r)), 1)
+check("... and the event says so", ev, "RDG: first message (welcome)")
+check("second message: no welcome", (w.handle(RDG, "L", 1_800_000_001.0)[0] or "").startswith("Welcome"), False)
+r, _ = w.handle(BASE, "W", 1_800_000_002.0)
+check("first message is a command: welcome, then its answer", (r.startswith("Welcome"), r.endswith("Nobody heard in the last hour.")),
+      (True, True))
+w.close()
+w = B.Bbs(os.path.join(tmp, "w.sqlite"), cfg)
+check("welcomed once ever: survives a restart", w.handle(RDG, "?", 1_800_000_003.0)[0].startswith("Welcome"), False)
+w.close()
 
 # --- help / info
 r, _ = b.handle(BASE, "?", t0)
@@ -116,7 +140,7 @@ b.heard.update({BASE: t0 - 60, RDG: t0 - 7200})
 check("W: heard in the last hour only", b.handle(TRK, "W", t0)[0], "Heard: BASE 1m")
 
 # --- notices
-b2 = B.Bbs(os.path.join(tmp, "n.sqlite"), cfg)
+b2 = greeted(B.Bbs(os.path.join(tmp, "n.sqlite"), cfg))
 b2.set_nodes(NODES)
 check("no mail: no notice", b2.on_heard(RDG, t0), None)
 b2.handle(BASE, "S rdg a / b", t0)
@@ -143,7 +167,7 @@ check("urgent read: quiet", b2.on_heard(BASE, t0 + 3 * B.RETRY_S), None)
 check("recently_heard", (b2.recently_heard(BASE, t0 + 3 * B.RETRY_S + 60), b2.recently_heard(TRK, t0)), (True, False))
 
 # --- members
-b3 = B.Bbs(os.path.join(tmp, "m.sqlite"), {**cfg, "members": [BASE]})
+b3 = greeted(B.Bbs(os.path.join(tmp, "m.sqlite"), {**cfg, "members": [BASE]}))
 b3.set_nodes(NODES)
 check("non-member: L refused", b3.handle(RDG, "L", t0)[0].startswith("Mail here is for members"), True)
 check("non-member: may mail a sysop", b3.handle(RDG, "S op hi / there", t0)[0].startswith("Mail 1 to OPR"), True)
@@ -153,7 +177,7 @@ check("member: L works", b3.handle(BASE, "L", t0)[0], "No mail.")
 check("non-member: bulletins still readable", b3.handle(RDG, "B", t0)[0], "No bulletins.")
 
 # --- rate limit and nonsense
-b4 = B.Bbs(os.path.join(tmp, "r.sqlite"), cfg)
+b4 = greeted(B.Bbs(os.path.join(tmp, "r.sqlite"), cfg))
 for i in range(B.RATE_N):
     b4.handle(RDG, "I", t0 + i)
 r1 = b4.handle(RDG, "I", t0 + B.RATE_N)
@@ -165,7 +189,7 @@ check("... then quiet within HELP_GAP_S", b4.handle(TRK, "hello again", t0 + 5)[
 check("empty text: nothing", b4.handle(TRK, "   ", t0), (None, None))
 
 # --- prune
-b5 = B.Bbs(os.path.join(tmp, "p.sqlite"), cfg)
+b5 = greeted(B.Bbs(os.path.join(tmp, "p.sqlite"), cfg))
 b5.set_nodes(NODES)
 b5.handle(BASE, "S rdg old / read", t0)
 b5.handle(RDG, "R 1", t0 + 1)
@@ -180,7 +204,7 @@ s = b.summary()
 check("summary: boxes with counts", s["boxes"][0]["name"] in ("OPR", "RDG"), True)
 check("summary: never a mail's words", "north gate" in repr(s) or "there" in repr(s["boxes"]), False)
 b.close()
-b6 = B.Bbs(db, cfg)
+b6 = greeted(B.Bbs(db, cfg))
 check("the DB survives a reopen", b6.db.execute("SELECT COUNT(*) FROM mail").fetchone()[0], 2)
 check("unknown sender id shows as itself", b6.label(OUT), OUT)
 

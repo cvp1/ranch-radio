@@ -131,16 +131,18 @@ async def run():
     check("started", reg.items["bbs"]["running"], True)
     check("bridge on the block's port", a.cmd[2], "usb:BBSNODE")
     check("connected, knows its node", await until(lambda: bool(a.me) and a.me["id"] == "!0000b055"), True)
-    check("DM answered to its sender",
-          await until(lambda: any(s["to"] == "!0000beef" and s["text"].startswith("Mail 1 to RDG") for s in sends())),
+    check("DM answered to its sender, welcomed (its first message)",
+          await until(lambda: any(s["to"] == "!0000beef" and "Mail 1 to RDG" in s["text"] for s in sends())
+                      and any(s["to"] == "!0000beef" and "Welcome to Test BBS" in s["text"] for s in sends())),
           True)
     check("recipient heard on the air: notice sent",
           await until(lambda: any(s["to"] == "!0000cafe" and "1 new mail" in s["text"] for s in sends())), True)
     check("the notice's ack is recorded", await until(lambda: a.core.db.execute(
         "SELECT acked_max_id FROM notices WHERE node='!0000cafe'").fetchone() == (1,)), True)
     await asyncio.sleep(0.3)
-    check("channel message and reaction not answered (one reply only)",
-          sum(1 for s in sends() if s["to"] == "!0000beef"), 1)
+    replies = [s["text"] for s in sends() if s["to"] == "!0000beef"]
+    check("channel message and reaction not answered (one reply, in its parts)",
+          (len(replies), all(r.startswith(f"[{i}/{len(replies)}]") for i, r in enumerate(replies, 1))), (2, True))
     check("one notice, not two (MQTT hearing doesn't count; acked)",
           sum(1 for s in sends() if s["to"] == "!0000cafe"), 1)
     check("activity says what was done", any("BASE: S to RDG" in r["line"] for r in a.activity), True)

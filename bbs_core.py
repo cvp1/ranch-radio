@@ -19,6 +19,10 @@ stands alone (no menus to be "in"), case doesn't matter:
     W                  who the node has heard in the last hour
     I                  the station's information
 
+A node's first message ever, whatever it says, is answered with the
+basics (self.welcome, one packet); a command sent first is answered too,
+after them. The users table remembers who has been welcomed.
+
 Why no menus (2026-12-12): TC2-BBS's nested menus keep per-user state in
 memory, so a lost packet or a restart leaves a user "in" a menu that
 answers the next message wrongly. A command that stands alone can't.
@@ -65,6 +69,7 @@ import os
 import re
 import secrets
 import sqlite3
+import stat
 import time
 from urllib.request import pathname2url
 
@@ -100,9 +105,12 @@ CREATE TABLE IF NOT EXISTS bulletins (
 CREATE TABLE IF NOT EXISTS notices (
     node TEXT PRIMARY KEY, acked_t REAL, acked_max_id INTEGER NOT NULL DEFAULT 0, tried_t REAL);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (node TEXT PRIMARY KEY, first_t REAL NOT NULL);
 """
 OFFLINE = "BBS mail is offline just now. Bulletins (B) still work."
 UNREADABLE = "(can't be read)"
+KNOWN_TABLES = {"mail", "bulletins", "notices", "meta", "users", "sqlite_sequence"}
+COMMANDS = {"?", "h", "help", "i", "info", "w", "who", "b", "p", "l", "r", "d", "s", "s!"}
 
 
 def mailbox_state(db_path):
@@ -110,20 +118,31 @@ def mailbox_state(db_path):
     "clear" (a mailbox never sealed), "sealed" (detail: its key id) or
     "unknown" (detail: why it couldn't be told). The add-on makes a new key
     only for "absent" or "clear": never because a read failed."""
-    if not os.path.exists(db_path):
+    try:
+        st = os.stat(db_path)
+    except FileNotFoundError:
         return "absent", None
+    except OSError as e:
+        return "unknown", f"can't see the mailbox: {e}"
+    if not stat.S_ISREG(st.st_mode):
+        return "unknown", "the mailbox isn't a regular file"
     try:
         db = sqlite3.connect(f"file:{pathname2url(os.path.abspath(db_path))}?mode=ro", uri=True)
     except sqlite3.Error as e:
         return "unknown", f"can't open the mailbox: {e}"
     try:
-        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        objs = db.execute("SELECT type, lower(name) FROM sqlite_master").fetchall()
+        if any(t in ("trigger", "view") for t, _ in objs):
+            return "unknown", "the mailbox has triggers or views it shouldn't"
+        tables = {n for t, n in objs if t == "table"}
+        if not tables <= KNOWN_TABLES or (tables and "mail" not in tables):
+            return "unknown", "not a BBS mailbox"
         if "meta" in tables:
             row = db.execute("SELECT v FROM meta WHERE k = 'key_id'").fetchone()
             if row:
                 return "sealed", row[0]
-        if "mail" in tables and "sealed" in {r[1] for r in db.execute("PRAGMA table_info(mail)")} \
-                and db.execute("SELECT 1 FROM mail WHERE sealed = 1 LIMIT 1").fetchone():
+        if "mail" in tables and "sealed" in {r[1].lower() for r in db.execute("PRAGMA table_info(mail)")} \
+                and db.execute("SELECT 1 FROM mail WHERE sealed != 0 LIMIT 1").fetchone():
             return "unknown", "the mailbox has sealed mail but no key id"
         return "clear", None
     except sqlite3.Error as e:
@@ -182,6 +201,15 @@ def _cut(s, nbytes):
     return s.encode()[:nbytes].decode(errors="ignore")
 
 
+def _date(t, fmt):
+    """T formatted, or "?" for a stored time that isn't one (a damaged row
+    must not stop the whole list)."""
+    try:
+        return time.strftime(fmt, time.localtime(float(t)))
+    except (ValueError, TypeError, OverflowError, OSError):
+        return "?"
+
+
 def _ago(s):
     s = max(0, int(s))
     return f"{s // 60}m" if s < 3600 else f"{s // 3600}h" if s < 86400 else f"{s // 86400}d"
@@ -202,17 +230,20 @@ class Bbs:
     the key, so a clear copy put in place of a sealed mailbox isn't adopted).
     """
 
-    def __init__(self, db_path, cfg=None, key=None, key_why=None, seal_clear=True):
+    def __init__(self, db_path, cfg=None, key=None, key_why=None, seal_clear=False):
         cfg = cfg or {}
         self.keep_read_s = int(cfg.get("keep_read_days") or MAIL_KEEP_READ_S // 86400) * 86400
         self.name = cfg.get("name") or "Ranch Radio BBS"
         self.info = cfg.get("info") or f"{self.name}: mail and bulletins over the mesh. Send ? for commands."
+        self.welcome = (f"Welcome to {self.name}, mail for the mesh. S who subject / text sends mail; L lists yours, "
+                        "R n reads, D n deletes. B bulletins, W who's around, I info, ? help.")
         self.boards = [b.lower() for b in (cfg.get("boards") or ["general", "news", "urgent"])]
         self.aliases = {k.lower(): v.lower() for k, v in (cfg.get("aliases") or {}).items()}
         self.sysops = {s.lower() for s in (cfg.get("sysops") or [])}
         members = cfg.get("members")
         self.members = None if members is None else {s.lower() for s in members}
         self.db = sqlite3.connect(db_path)
+        self.db.execute("PRAGMA trusted_schema = OFF")   # an edited file's schema runs no functions of ours
         self.db.execute("PRAGMA secure_delete = ON")    # a deleted or resealed mail's bytes are zeroed, not left
         journal = self.db.execute("PRAGMA journal_mode = DELETE").fetchone()[0]   # never WAL: its file keeps old pages
         self.db.executescript(SCHEMA)
@@ -236,11 +267,28 @@ class Bbs:
         self.last_mail_to = None   # the recipient of the mail handle() just kept (the add-on takes it)
 
     def _keyed(self, key, why, seal_clear):
+        self.db.execute("BEGIN IMMEDIATE")     # decide and migrate under one write lock: no stale snapshot
+        try:
+            self._keyed_locked(key, why, seal_clear)
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+        if self.sealer and self.db.execute("SELECT v FROM meta WHERE k = 'seal_state'").fetchone() != ("done",):
+            self.db.execute("VACUUM")   # every start until it is done: clear words out of free pages too
+            self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('seal_state', 'done')")
+            self.db.commit()
+
+    def _keyed_locked(self, key, why, seal_clear):
         meta = dict(self.db.execute("SELECT k, v FROM meta"))
         has_sealed = self.db.execute("SELECT 1 FROM mail WHERE sealed = 1 LIMIT 1").fetchone() is not None
+        odd = self.db.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger', 'view') LIMIT 1").fetchone()
         if key is None:
             if why or meta.get("key_id") or has_sealed:
                 self.offline = why or "no key for this mailbox"
+            return
+        if odd:
+            self.offline = "the mailbox has triggers or views it shouldn't"
             return
         try:
             sealer = bbs_seal.Sealer(key)
@@ -251,31 +299,37 @@ class Bbs:
         if kid and kid != sealer.key_id:
             self.offline = "the key isn't the one this mailbox was sealed with"
             return
+        if kid and not meta.get("mailbox"):
+            self.offline = "sealed by an older test build of the BBS, whose mail can't be read: start a new mailbox"
+            return
         if not kid and has_sealed:
             self.offline = "this mailbox has sealed mail but no key id"
             return
-        if not kid:                     # first keyed start: seal what was kept in clear, in one transaction
-            clear = self.db.execute("SELECT id FROM mail WHERE sealed = 0").fetchone() is not None
-            if clear and not seal_clear:
-                self.offline = "mail kept in clear but the key isn't new: not sealing a mailbox swapped in"
+        if not kid:                     # first keyed start: seal what was kept in clear (anything not sealed = 1)
+            rows = self.db.execute("SELECT id, frm, to_id, t, urgent, subject, body FROM mail").fetchall()
+            if rows and not seal_clear:
+                self.offline = ("mail kept in clear, but the key wasn't made by this start, so it isn't sealed "
+                                "(a clear copy swapped in looks the same). If the key file has never sealed this "
+                                "mailbox, move it aside and restart: a new key is made and the mail sealed")
                 return
             mailbox = secrets.token_hex(8)
-            rows = self.db.execute("SELECT id, frm, to_id, t, urgent, subject, body FROM mail").fetchall()
-            for mid, frm, to, t, urgent, subj, body in rows:
-                t = _t(t)
-                self.db.execute("UPDATE mail SET t = ?, subject = ?, body = ?, sealed = 1 WHERE id = ?",
-                                (t, sealer.seal(subj, _ad(mailbox, mid, "subject", frm, to, t, urgent)),
-                                 sealer.seal(body, _ad(mailbox, mid, "body", frm, to, t, urgent)), mid))
+            try:
+                for mid, frm, to, t, urgent, subj, body in rows:
+                    t = _t(t)
+                    self.db.execute("UPDATE mail SET t = ?, urgent = ?, subject = ?, body = ?, sealed = 1 WHERE id = ?",
+                                    (t, int(bool(urgent)),
+                                     sealer.seal(str(subj), _ad(mailbox, mid, "subject", frm, to, t, urgent)),
+                                     sealer.seal(str(body), _ad(mailbox, mid, "body", frm, to, t, urgent)), mid))
+            except (ValueError, TypeError, bbs_seal.SealError) as e:
+                self.db.rollback()
+                self.db.execute("BEGIN IMMEDIATE")
+                self.offline = f"mail kept in clear has a damaged row: {e}"
+                return
             self.db.executemany("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)",
                                 [("key_id", sealer.key_id), ("mailbox", mailbox), ("seal_state", "vacuum_pending")])
-            self.db.commit()
             self.sealed_now = len(rows)
             meta = dict(self.db.execute("SELECT k, v FROM meta"))
-        if meta.get("seal_state") != "done":
-            self.db.execute("VACUUM")   # every start until it is done: clear words out of free pages too
-            self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('seal_state', 'done')")
-            self.db.commit()
-        self.mailbox = meta.get("mailbox") or ""
+        self.mailbox = meta["mailbox"]
         self.sealer = sealer
         self.clear_refused = self.db.execute("SELECT COUNT(*) FROM mail WHERE sealed != 1").fetchone()[0]
 
@@ -288,7 +342,11 @@ class Bbs:
             return value
         if sealed != 1:
             raise bbs_seal.SealError("in clear in a sealed mailbox")
-        return self.sealer.open(value, _ad(self.mailbox, mid, field, frm, to, t, urgent))
+        try:
+            ad = _ad(self.mailbox, mid, field, frm, to, t, urgent)
+        except (ValueError, TypeError):
+            raise bbs_seal.SealError("damaged row") from None
+        return self.sealer.open(value, ad)
 
     # --- what the node tells us
 
@@ -324,6 +382,20 @@ class Bbs:
             return f"Too many commands; wait {RATE_S // 60} min.", f"{self.label(frm)}: over the rate limit"
         verb, _, rest = text.partition(" ")
         verb, rest = verb.lower(), rest.strip()
+        if self._first_contact(frm, now):       # whatever they sent first, they get the basics
+            if verb in ("?", "h", "help") or verb not in COMMANDS:
+                return self.welcome, f"{self.label(frm)}: first message (welcome)"
+            reply, event = self._command(frm, verb, rest, now)
+            return f"{self.welcome}\n\n{reply}" if reply else self.welcome, f"{event} (first message, welcome)"
+        return self._command(frm, verb, rest, now)
+
+    def _first_contact(self, frm, now):
+        """True once per node, ever: the first message it sends."""
+        with self.db:
+            return self.db.execute("INSERT OR IGNORE INTO users (node, first_t) VALUES (?, ?)",
+                                   (frm, _t(now))).rowcount == 1
+
+    def _command(self, frm, verb, rest, now):
         try:
             if verb in ("?", "h", "help"):
                 return self._help(frm), f"{self.label(frm)}: ?"
@@ -393,7 +465,7 @@ class Bbs:
             except bbs_seal.SealError:
                 subj = UNREADABLE
             mark = "!" if urgent and read_t is None else "*" if read_t is None else " "
-            out.append(f"{mark}{mid} {self.label(sender)} {time.strftime('%m-%d', time.localtime(t))} {subj}")
+            out.append(f"{mark}{mid} {self.label(sender)} {_date(t, '%m-%d')} {subj}")
         if len(rows) > LIST_MAX:
             out.append(f"+{len(rows) - LIST_MAX} older")
         return "\n".join(out)
@@ -416,7 +488,7 @@ class Bbs:
         self.db.execute("UPDATE mail SET read_t = ? WHERE id = ? AND read_t IS NULL", (now, mid))
         self.db.commit()
         head = f"#{mid} {'URGENT ' if urgent else ''}from {self.label(sender)} " \
-               f"{time.strftime('%m-%d %H:%M', time.localtime(t))}"
+               f"{_date(t, '%m-%d %H:%M')}"
         return f"{head}\n{subj}\n{body}"
 
     def _delete(self, frm, rest):
@@ -460,6 +532,13 @@ class Bbs:
         if len(body.encode()) > MAIL_BODY_MAX:
             raise ValueError(f"Too long: {len(body.encode())} bytes, the most is {MAIL_BODY_MAX}.")
         now = _t(now)
+        with self.db:          # the placeholder row, its seal and the update commit together or not at all
+            mid = self._insert_mail(frm, to, subj, body, now, urgent)
+        self.last_mail_to = to
+        return (f"Mail {mid} to {self.label(to)} kept; they'll be told when heard.",
+                f"{self.label(frm)}: S{'!' if urgent else ''} to {self.label(to)}")
+
+    def _insert_mail(self, frm, to, subj, body, now, urgent):
         cur = self.db.execute("INSERT INTO mail (frm, to_id, subject, body, t, urgent, sealed) "
                               "VALUES (?, ?, '', '', ?, ?, ?)", (frm, to, now, int(urgent),
                                                                  int(self.sealer is not None)))
@@ -467,11 +546,9 @@ class Bbs:
         if self.sealer:        # sealed with its own row id, in the same transaction as the insert
             subj = self.sealer.seal(subj, _ad(self.mailbox, mid, "subject", frm, to, now, urgent))
             body = self.sealer.seal(body, _ad(self.mailbox, mid, "body", frm, to, now, urgent))
-        self.db.execute("UPDATE mail SET subject = ?, body = ? WHERE id = ?", (subj, body, mid))
-        self.db.commit()
-        self.last_mail_to = to
-        return (f"Mail {mid} to {self.label(to)} kept; they'll be told when heard.",
-                f"{self.label(frm)}: S{'!' if urgent else ''} to {self.label(to)}")
+        if self.db.execute("UPDATE mail SET subject = ?, body = ? WHERE id = ?", (subj, body, mid)).rowcount != 1:
+            raise sqlite3.DatabaseError("the new mail's row went missing")
+        return mid
 
     def _bulletins(self):
         rows = self.db.execute("SELECT id, board, frm, text, t FROM bulletins ORDER BY id DESC").fetchall()
@@ -528,7 +605,9 @@ class Bbs:
     def notice_due(self, nid, now, force=False):
         if nid == self.me or self.offline:
             return None
-        rows = self.db.execute("SELECT id, urgent FROM mail WHERE to_id = ? AND read_t IS NULL", (nid,)).fetchall()
+        rows = self.db.execute("SELECT id, urgent, subject, sealed, frm, t FROM mail WHERE to_id = ? AND read_t IS NULL",
+                               (nid,)).fetchall()
+        rows = [r for r in rows if self._opens(r[0], r[2], r[3], r[4], nid, r[5], r[1])]
         if not rows:
             return None
         max_id = max(r[0] for r in rows)
@@ -548,6 +627,15 @@ class Bbs:
         word = "URGENT mail" if urgent else "new mail" if len(rows) == 1 else "new mails"
         return f"{self.name}: {len(rows)} {word} for you. Send L to list.", max_id
 
+    def _opens(self, mid, subj, sealed, frm, to, t, urgent):
+        """Whether a mail is real mail here (with a key: it opens for its row,
+        so its urgency and recipient are as sealed). Notices count only these."""
+        try:
+            self._open(mid, "subject", subj, sealed, frm, to, t, urgent)
+            return True
+        except bbs_seal.SealError:
+            return False
+
     def recently_heard(self, nid, now):
         t = self.heard.get(nid.lower())
         return t is not None and t > now - HEARD_RECENT_S
@@ -562,8 +650,10 @@ class Bbs:
 
     def prune(self, now):
         """Old mail and bulletins out (Principle 23: what accretes needs a way out)."""
-        c = self.db.execute("DELETE FROM mail WHERE (read_t IS NOT NULL AND read_t < ?) OR t < ?",
-                            (now - self.keep_read_s, now - MAIL_KEEP_S)).rowcount
+        c = 0
+        if not self.offline:   # offline: keep every mail while the key is being put back
+            c = self.db.execute("DELETE FROM mail WHERE (read_t IS NOT NULL AND read_t < ?) OR t < ?",
+                                (now - self.keep_read_s, now - MAIL_KEEP_S)).rowcount
         c += self.db.execute("DELETE FROM bulletins WHERE t < ?", (now - BULLETIN_KEEP_S,)).rowcount
         self.db.commit()
         return c

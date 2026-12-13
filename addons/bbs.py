@@ -56,6 +56,7 @@ import json
 import logging
 import os
 import re
+import stat
 import sys
 import time
 from collections import deque
@@ -88,6 +89,12 @@ def _ids(opts, key):
     if not isinstance(v, list) or not all(isinstance(x, str) and NODE_ID.match(x.lower()) for x in v):
         raise ValueError(f"bbs {key}: a list of node ids like \"!0000beef\"")
     return [x.lower() for x in v]
+
+
+def _short(err):
+    """A bridge error for the page and log: one line, bounded (it never
+    needs a DM's words to say what went wrong)."""
+    return " ".join(str(err or "error").split())[:60]
 
 
 def _ports(spec):
@@ -169,16 +176,11 @@ class Bbs(Addon):
             raise RuntimeError(why)
         self._reset()
         os.makedirs(os.path.dirname(self.db_path), mode=0o700, exist_ok=True)
-        try:      # private from the first byte; and an older file made private too (who mailed whom is in clear)
-            os.close(os.open(self.db_path, os.O_WRONLY | os.O_CREAT, 0o600))
-            os.chmod(self.db_path, 0o600)
-        except OSError as e:
-            log.warning("BBS mailbox %s: %s", self.db_path, e)
+        self._private_db()
         state, detail = bbs_core.mailbox_state(self.db_path)
         key, why, made = None, None, False
         try:      # a new key only for a mailbox never sealed: never a quiet swap for a lost one, nor on a read error
-            made = state in ("absent", "clear") and not os.path.lexists(self.key_path)
-            key = bbs_seal.load_key(self.key_path, create=state in ("absent", "clear"))
+            key, made = bbs_seal.load_key(self.key_path, create=state in ("absent", "clear"))
         except bbs_seal.SealError as e:
             why = str(e)
         if state == "unknown" and key is None:
@@ -195,6 +197,21 @@ class Bbs(Addon):
         self.core.prune(time.time())
         self._task = asyncio.create_task(self._supervise(), name="bbs-bridge")
         self._sender = asyncio.create_task(self._send_loop(), name="bbs-send")
+
+    def _private_db(self):
+        """The mailbox file: a regular file only its owner may read, from its
+        first byte (who mailed whom is in clear). Can't be made so: no start."""
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        try:
+            fd = os.open(self.db_path, flags, 0o600)
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise OSError("not a regular file")
+                os.fchmod(fd, 0o600)
+            finally:
+                os.close(fd)
+        except OSError as e:
+            raise RuntimeError(f"the BBS mailbox {self.db_path} can't be made private: {e}") from None
 
     async def stop(self):
         self._closing = True
@@ -291,7 +308,7 @@ class Bbs(Addon):
         elif ev == "send_failed":
             item = self._by_ref.pop(m.get("ref"), None)
             if item is not None:
-                self._note(f"send to {self.core.label(item['to'])} failed: {m.get('error')}")
+                self._note(f"send to {self.core.label(item['to'])} failed: {_short(m.get('error'))}")
         elif ev == "ack":
             item = self._by_id.pop(m.get("id"), None)
             if item is not None and item.get("notice"):

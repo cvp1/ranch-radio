@@ -100,13 +100,13 @@ tmp = tempfile.mkdtemp()
 kd = os.path.join(tmp, "keys")
 kp = os.path.join(kd, "bbs-mail.key")
 check("missing, no create: refused", refused(lambda: S.load_key(kp)), True)
-k = S.load_key(kp, create=True)
-check("created: 32 bytes", len(k), 32)
+k, made = S.load_key(kp, create=True)
+check("created: 32 bytes, made here", (len(k), made), (32, True))
 check("created: mode 600", stat.S_IMODE(os.stat(kp).st_mode), 0o600)
 check("created: 64 hex digits", len(open(kp).read().strip()), 64)
 check("created: no temp file left", sorted(os.listdir(kd)), ["bbs-mail.key"])
-check("loads back the same", S.load_key(kp), k)
-check("create never overwrites", S.load_key(kp, create=True), k)
+check("loads back the same, not made", S.load_key(kp), (k, False))
+check("create never overwrites", S.load_key(kp, create=True), (k, False))
 os.chmod(kp, 0o644)
 check("readable by others: refused", refused(lambda: S.load_key(kp)), True)
 os.chmod(kp, 0o600)
@@ -116,6 +116,13 @@ os.chmod(bad, 0o600)
 check("garbage refused", refused(lambda: S.load_key(bad)), True)
 open(bad, "w").write("ab" * 16)
 check("short key refused", refused(lambda: S.load_key(bad)), True)
+kp2 = os.path.join(tmp, "keys3", "k.key")                           # review 2.3: a failed write publishes nothing
+real_fsync = S.os.fsync
+S.os.fsync = lambda fd: (_ for _ in ()).throw(OSError("disk full"))
+check("a failed write: refused", refused(lambda: S.load_key(kp2, create=True)), True)
+S.os.fsync = real_fsync
+check("... and no key, no temp file", os.listdir(os.path.dirname(kp2)), [])
+check("an oversized stored value refused", refused(lambda: s1.open("v1." + "A" * 10000, AD)), True)
 
 # --- a sealed mailbox
 OP, BASE, RDG, ME = "!0000a11c", "!0000beef", "!0000cafe", "!0000b055"
@@ -170,6 +177,7 @@ CREATE TABLE notices (node TEXT PRIMARY KEY, acked_t REAL, acked_max_id INTEGER 
 def legacy(name, rows, deleted=(), wal=False):
     p = os.path.join(tmp, name)
     con = sqlite3.connect(p)
+    con.execute("PRAGMA secure_delete = OFF")        # as the old code left it, whatever this build's default
     if wal:
         con.execute("PRAGMA journal_mode = WAL")
     con.executescript(LEGACY)
@@ -187,12 +195,12 @@ def legacy(name, rows, deleted=(), wal=False):
 p = legacy("deleted-only.sqlite", [], deleted=[("Gone", "deleted words linger")])     # review 1
 check("previous schema: deleted words are in the file", has(p, "deleted words linger"), True)
 check("state: clear", B.mailbox_state(p), ("clear", None))
-c = B.Bbs(p, {}, key=K1)
+c = B.Bbs(p, {}, key=K1, seal_clear=True)
 c.close()
 check("sealed with no live rows: deleted words gone", has(p, "deleted words linger"), False)
 
 p = legacy("live.sqlite", [("Hay", "twenty bales at the feed store")])
-c = B.Bbs(p, {}, key=K1)
+c = B.Bbs(p, {}, key=K1, seal_clear=True)
 c.set_nodes(NODES)
 check("sealed on start: count", c.sealed_now, 1)
 check("still reads", "twenty bales" in c.handle(RDG, "R 1", T0 + 5)[0], True)
@@ -200,7 +208,7 @@ c.close()
 check("clear words gone from the file", has(p, "twenty bales", "Hay"), False)
 
 p = legacy("crash.sqlite", [("Hay", "x")])                                # a crash before VACUUM finished
-c = B.Bbs(p, {}, key=K1)
+c = B.Bbs(p, {}, key=K1, seal_clear=True)
 c.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('seal_state', 'vacuum_pending')")
 c.db.commit()
 c.close()
@@ -218,7 +226,7 @@ check("next start finishes the VACUUM", (has(p, "left behind by the crash"),
 c.close()
 
 p = legacy("wal.sqlite", [("Wal", "wal words")], wal=True)                # review 2
-c = B.Bbs(p, {}, key=K1)
+c = B.Bbs(p, {}, key=K1, seal_clear=True)
 check("WAL mailbox: back to DELETE journaling", c.db.execute("PRAGMA journal_mode").fetchone()[0], "delete")
 c.close()
 check("WAL mailbox: no -wal file, no clear words", (os.path.exists(p + "-wal"), has(p, "wal words")), (False, False))
@@ -227,6 +235,56 @@ p = legacy("swapped.sqlite", [("Swap", "kept in clear")])
 c = B.Bbs(p, {}, key=K1, seal_clear=False)
 check("clear mail, key not new: offline, not sealed", (bool(c.offline), c.sealed_now), (True, 0))
 c.close()
+
+p = legacy("odd-state.sqlite", [("Odd", "unauthenticated words")])       # review 2.1: sealed = 2 isn't "sealed"
+con = sqlite3.connect(p)
+con.execute("ALTER TABLE mail ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0")
+con.execute("UPDATE mail SET sealed = 2")
+con.commit()
+con.close()
+c = B.Bbs(p, {}, key=K1)
+check("sealed = 2, key not new: offline, not adopted", (bool(c.offline), c.sealed_now), (True, 0))
+c.close()
+
+p = legacy("old-build.sqlite", [])                                        # review 2.2: ccb189d's format
+c = B.Bbs(p, {}, key=K1, seal_clear=True)
+c.db.execute("DELETE FROM meta WHERE k = 'mailbox'")
+c.db.commit()
+c.close()
+c = B.Bbs(p, {}, key=K1)
+check("sealed by the older test build: offline, says so", "older test build" in (c.offline or ""), True)
+c.close()
+
+p = legacy("trigger.sqlite", [])
+con = sqlite3.connect(p)
+con.execute("CREATE TRIGGER t AFTER INSERT ON mail BEGIN SELECT 1; END")
+con.commit()
+con.close()
+check("a trigger: state unknown", B.mailbox_state(p)[0], "unknown")
+c = B.Bbs(p, {}, key=K1, seal_clear=True)
+check("a trigger: offline", bool(c.offline), True)
+c.close()
+
+other = os.path.join(tmp, "other.sqlite")
+sqlite3.connect(other).execute("CREATE TABLE photos (id INTEGER)").connection.commit()
+check("someone else's database: state unknown", B.mailbox_state(other)[0], "unknown")
+
+f = B.Bbs(os.path.join(tmp, "rollback.sqlite"), {}, key=K1)               # review 2: a failed send leaves nothing
+f.set_nodes(NODES)
+real_seal = f.sealer.seal
+f.sealer.seal = lambda *a: (_ for _ in ()).throw(S.SealError("boom"))
+try:
+    f.handle(BASE, "S RDG a / b", T0)
+except S.SealError:
+    pass
+f.sealer.seal = real_seal
+f.post("station", "general", "an unrelated commit", T0)
+check("a failed send: no half-made mail kept", f.db.execute("SELECT COUNT(*) FROM mail").fetchone()[0], 0)
+f.db.execute("INSERT INTO mail (frm, to_id, subject, body, t, urgent, sealed) VALUES (?, ?, 'x', 'y', ?, 1, 1)",
+             (BASE, RDG, T0))
+f.db.commit()
+check("a forged urgent row: no notice", f.notice_due(RDG, T0 + 1, force=True), None)
+f.close()
 
 junk = os.path.join(tmp, "junk.sqlite")                                  # review 4
 open(junk, "wb").write(b"this is not a database at all, not even close" * 20)

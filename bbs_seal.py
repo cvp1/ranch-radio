@@ -35,6 +35,7 @@ NONCE_BYTES = 16
 TAG_BYTES = 32
 PAD = 32
 PREFIX = "v1."
+MAX_SEALED = 4096        # base64 chars: the largest field (600 bytes, padded) seals to under 900
 
 
 class SealError(Exception):
@@ -77,13 +78,15 @@ class Sealer:
         if not isinstance(sealed, str) or not sealed.startswith(PREFIX):
             raise SealError("not sealed")
         text = sealed[len(PREFIX):]
+        if len(text) > MAX_SEALED:            # bounded before decoding: a huge stored value is refused, not allocated
+            raise SealError("damaged")
         try:
             raw = base64.b64decode(text, validate=True)
         except (ValueError, binascii.Error):
             raise SealError("damaged") from None
         if base64.b64encode(raw).decode() != text:        # one value, one spelling
             raise SealError("damaged")
-        if len(raw) < NONCE_BYTES + TAG_BYTES + 2:
+        if len(raw) < NONCE_BYTES + TAG_BYTES + PAD or (len(raw) - NONCE_BYTES - TAG_BYTES) % PAD:
             raise SealError("damaged")
         nonce, ct, tag = raw[:NONCE_BYTES], raw[NONCE_BYTES:-TAG_BYTES], raw[-TAG_BYTES:]
         if not hmac.compare_digest(tag, self._tag(ad, nonce, ct)):
@@ -99,13 +102,14 @@ class Sealer:
 
 
 def load_key(path, create=False):
-    """The key in PATH (64 hex digits), from a regular file only its owner
-    may read. Missing and CREATE: a new one is published there whole (never
-    over an existing file; a creator that loses a race loads the winner's).
-    SealError saying why there is no key, never a guess."""
+    """(key, made): the key in PATH (64 hex digits), from a regular file only
+    its owner may read; made is True only when this call published it.
+    Missing and CREATE: a new one is published there whole (never over an
+    existing file; a creator that loses a race loads the winner's, made
+    False). SealError saying why there is no key, never a guess."""
     path = os.path.expanduser(path)
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     except FileNotFoundError:
         if not create:
             raise SealError(f"key file {path} is missing") from None
@@ -131,7 +135,7 @@ def load_key(path, create=False):
         key = b""
     if len(key) != KEY_BYTES:
         raise SealError(f"key file {path} isn't {KEY_BYTES * 2} hex digits")
-    return key
+    return key, False
 
 
 def _create(path):
@@ -143,15 +147,16 @@ def _create(path):
     try:
         os.makedirs(d, mode=0o700, exist_ok=True)
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            os.write(fd, (key.hex() + "\n").encode())
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        with os.fdopen(fd, "wb") as f:          # a buffered write: all of it or an error, never a short key
+            f.write((key.hex() + "\n").encode())
+            f.flush()
+            os.fsync(f.fileno())
+        if len(open(tmp, "rb").read().strip()) != KEY_BYTES * 2:
+            raise OSError("the key didn't write whole")
         try:
             os.link(tmp, path)                  # atomic, and never replaces an existing name
         except FileExistsError:
-            return load_key(path)               # another start won the race: use its key
+            return load_key(path)               # another start won the race: its key, not made here
         dfd = os.open(d, os.O_RDONLY)
         try:
             os.fsync(dfd)
@@ -164,4 +169,4 @@ def _create(path):
             os.unlink(tmp)
         except OSError:
             pass
-    return key
+    return key, True
