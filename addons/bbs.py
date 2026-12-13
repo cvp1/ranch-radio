@@ -464,12 +464,22 @@ class Bbs(Addon):
         """The mailbox file: a regular file only its owner may read, from its
         first byte (who mailed whom is in clear). Can't be made so: no start."""
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        if bbs_seal.WINDOWS:            # no mode to set there: private only inside the profile, as the key
+            try:
+                bbs_seal.under_profile(self.db_path)
+            except bbs_seal.SealError:
+                raise RuntimeError(f"the BBS mailbox {self.db_path} must be under the user's profile on Windows "
+                                   "(fail closed)") from None
         try:
             fd = os.open(self.db_path, flags, 0o600)
             try:
                 if not stat.S_ISREG(os.fstat(fd).st_mode):
                     raise OSError("not a regular file")
-                os.fchmod(fd, 0o600)
+                # Windows (2026-12-13, Mesh Station): no Unix mode to set, and no
+                # os.fchmod before Python 3.13; the mailbox sits in the user's
+                # profile (%LOCALAPPDATA%), which Windows keeps other users out of.
+                if not bbs_seal.WINDOWS:
+                    os.fchmod(fd, 0o600)
             finally:
                 os.close(fd)
         except OSError as e:
