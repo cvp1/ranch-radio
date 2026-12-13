@@ -31,7 +31,7 @@ FRAME_MAX = 64 * 1024        # bytes: a mail is under 1 KB; a directory of a few
 SKEW_S = 300                 # a frame's time may be this far from ours
 SEEN_KEEP_S = 86400          # ids remembered this long (well past SKEW_S)
 PO_NAME = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
-KINDS = ("mail", "dir", "ok", "no")
+KINDS = ("mail", "dir", "ping", "ok", "no")   # ping: `ranch-radio post-office check`
 
 
 class FedError(Exception):

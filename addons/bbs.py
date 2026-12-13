@@ -180,7 +180,7 @@ class Bbs(Addon):
     @staticmethod
     def _fed_opts(po):
         """The "post_office" block, checked: {"name", "listen": (host, port) or None,
-        "peers": [{"name", "addr": (host, port), "key"}]}, or None."""
+        "peers": [{"name", "addr": (host, port) or None (invited, no reply yet), "key"}]}, or None."""
         if po is None:
             return None
         def hostport(v, what):
@@ -200,7 +200,7 @@ class Bbs(Addon):
                 raise ValueError("bbs post_office peers: [{\"name\", \"addr\": \"HOST:PORT\", \"key\": FILE}]")
             if p["name"].lower() == po["name"].lower() or p["name"].lower() in {x["name"].lower() for x in out}:
                 raise ValueError(f"bbs post_office peers: {p['name']} twice, or our own name")
-            out.append({"name": p["name"], "addr": hostport(p.get("addr"), "peers addr"),
+            out.append({"name": p["name"], "addr": hostport(p["addr"], "peers addr") if p.get("addr") else None,
                         "key": os.path.expanduser(p["key"])})
         listen = hostport(po["listen"], "listen") if po.get("listen") else None
         wl = Bbs._rf_opts(po.get("winlink") or {})
@@ -467,7 +467,10 @@ class Bbs(Addon):
         sealer = self.peer_keys.get(peer.lower())
         if sealer is None:
             raise bbs_fed.FedError(self.peer_errors.get(peer, "no key"))
-        host, port = next(p["addr"] for p in self.fed["peers"] if p["name"] == peer)
+        addr = next(p["addr"] for p in self.fed["peers"] if p["name"] == peer)
+        if addr is None:            # invited, reply not in yet: they can reach us, we can't reach them
+            raise bbs_fed.FedError("no address yet (post-office join with their reply)")
+        host, port = addr
         frame = bbs_fed.make(sealer, self.fed["name"], peer, body, now, mid=mid)
         mid = bbs_fed.head(frame[4:])["id"]
         reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port, limit=bbs_fed.FRAME_MAX + 8),
@@ -515,7 +518,7 @@ class Bbs(Addon):
             await asyncio.sleep(0.5)
         while not self._closing:
             for p in self.fed["peers"]:
-                if self.core is None or p["name"].lower() not in self.peer_keys:
+                if self.core is None or p["name"].lower() not in self.peer_keys or p["addr"] is None:
                     continue
                 try:
                     await self._exchange(p["name"], {"kind": "dir", "users": self.core.directory_out()}, time.time())

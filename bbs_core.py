@@ -799,6 +799,8 @@ class Bbs:
         """A frame's body from peer PO: ("ok", None) or ("no", why). Mail
         lands in the recipient's box here; self.last_mail_to says whose."""
         kind = body.get("kind")
+        if kind == "ping":                      # post-office check: the link works; nothing to do
+            return "ok", None
         if kind == "dir":
             users = body.get("users")
             if not isinstance(users, list):

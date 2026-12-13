@@ -138,11 +138,20 @@ def load_key(path, create=False):
     return key, False
 
 
-def _create(path):
+def store_key(path, key):
+    """Publish KEY (bytes, given: a post office's pair key from an invite) at
+    PATH as _create does: (key, made). An existing file is never replaced:
+    made is False and the key returned is the file's, so the caller compares."""
+    if not isinstance(key, bytes) or len(key) != KEY_BYTES:
+        raise SealError("a key is 32 bytes")
+    return _create(os.path.expanduser(path), key)
+
+
+def _create(path, key=None):
     """Write a new key to a private temp file, sync it, then link it into
     place: the name either doesn't exist or names a whole, synced key."""
     d = os.path.dirname(path) or "."
-    key = secrets.token_bytes(KEY_BYTES)
+    key = key or secrets.token_bytes(KEY_BYTES)
     tmp = os.path.join(d, f".{os.path.basename(path)}.{secrets.token_hex(6)}.tmp")
     try:
         os.makedirs(d, mode=0o700, exist_ok=True)
