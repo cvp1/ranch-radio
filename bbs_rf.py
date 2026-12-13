@@ -34,7 +34,7 @@ LINE = "RRBBS1 "
 ID = re.compile(r"^[0-9a-f]{32}$")
 BATCH_MAX = 50                       # mails in one Winlink message
 SUBJECT = re.compile(r"^RRBBS v1 ([A-Za-z0-9_-]{1,16})>([A-Za-z0-9_-]{1,16}) (\d{1,3})$")
-FIELDS = ("id", "frm", "frm_short", "to", "subject", "body", "t")
+FIELDS = ("id", "frm", "frm_short", "to", "dest_po", "subject", "body", "t")   # dest_po "": for the receiver
 
 
 class RfError(Exception):
@@ -65,8 +65,9 @@ def render(key, frm_po, to_po, mails, now=None):
     for m in mails:
         when = time.strftime("%m-%d %H:%M", time.localtime(m["t"]))
         who = f"{m['frm_short']} ({m['frm']})" if m.get("frm_short") else m["frm"]
-        lines.append(f"From {who} at {frm_po} to {m['to']}, {when}: {m['subject']}")
-        rec = {k: m[k] for k in FIELDS}
+        to = f"{m['to']}@{m['dest_po']}" if m.get("dest_po") else m["to"]
+        lines.append(f"From {who} at {frm_po} to {to}, {when}: {m['subject']}")
+        rec = {k: m.get(k, "") for k in FIELDS}
         rec["tag"] = _tag(key, frm_po, to_po, rec)
         lines.append(LINE + json.dumps(rec, ensure_ascii=False, separators=(",", ":")))
         lines.append("")

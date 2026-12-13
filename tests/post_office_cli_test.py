@@ -198,6 +198,12 @@ fpo = json.loads(farm_text)["addons"]["bbs"]["post_office"]
 check("dial-only join: the hub's address, and mail routed by it",
       ([(p["name"], p["addr"]) for p in fpo["peers"]], fpo["route"]), ([("hub", "hub.example:7470")], "hub"))
 check("dial-only join: the reply has no address", po.decode(freply)["addr"], None)
+lis_text = apply(po.plan_setup(host("mill"), "mill", "127.0.0.1:7472"))
+mcode, _ = po.invite(hub_text, "hub.example:7470", True, KH)
+check("a hub's invite says it relays", po.decode(mcode)["relay"], True)
+plan, _ = po.join(lis_text, mcode, "mill.example:7472", True, tmp / "km")
+check("a listening post office joining a hub routes by it (only its hub passes on others' mail)",
+      json.loads(apply(plan))["addons"]["bbs"]["post_office"].get("route"), "hub")
 forged = po._encode({**po.decode(freply), "addr": "evil.example:7470"})
 check("hub: a reply with an address added is refused", "doesn't match" in
       (refused(lambda: po.join(hub_text, forged, None, True, KH)) or ""), True)

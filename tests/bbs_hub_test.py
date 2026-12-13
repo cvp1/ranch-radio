@@ -17,6 +17,12 @@ mailbox; nothing on air.
   - relayed mail is never relayed twice (hops)
   - a spoke that hasn't checked in, with mail waiting: degraded() says so
   - the help line names the hub
+  - review 2026-12-13: a peer that isn't our hub can't speak for another
+    post office (origin_po, directories); negative hops refused; mail the
+    hub took but couldn't deliver goes back to where it started; mail
+    refused while the receiver's mail is offline is taken on the retry,
+    not acked as a repeat; one address can't hold every listener slot; a
+    federation loop's unexpected error is shown, and the loop goes on
 
     python3 tests/bbs_hub_test.py
 """
@@ -181,6 +187,51 @@ async def run():
     check("relayed mail is never relayed twice", hub.core.receive(
         "ranch", {"kind": "mail", "frm": "!0000beef", "to": "!0000cafe", "subject": "x", "body": "y",
                   "dest_po": "town", "hops": 1}, time.time(), mid="e" * 32), ("no", "relayed once already"))
+
+    # review 2026-12-13
+    now = time.time()
+    m = {"kind": "mail", "frm": "!0000beef", "to": "!0000cafe", "subject": "x", "body": "y", "t": now}
+    check("only our hub speaks for another post office: origin_po from a plain peer refused",
+          hub.core.receive("ranch", {**m, "origin_po": "town"}, now, mid="1" * 32),
+          ("no", "only our hub passes on other post offices' mail"))
+    check("negative hops refused", hub.core.receive("ranch", {**m, "dest_po": "town", "hops": -3}, now, mid="2" * 32),
+          ("no", "bad mail"))
+    hub._take_reply("ranch", {"dirs": {"farm": [{"id": "!0000aaaa", "short": "EVIL"}]}}, now)
+    check("directories from a peer that isn't our hub: ignored",
+          hub.core.db.execute("SELECT COUNT(*) FROM directory WHERE po = 'farm'").fetchone()[0], 0)
+    check("relayed for town", hub.core.receive("ranch", {**m, "dest_po": "town"}, now, mid="3" * 32), ("ok", None))
+    oid, payload = next(x for x in hub.core.outbox_for("town", 50) if x[0] == "3" * 32)
+    hub.core.outbox_bounce(oid, payload, "town", now, "town is gone")
+    await ranch.check_in("hub")
+    check("mail the hub couldn't deliver goes back to where it started",
+          f"{hub.core.me}@hub" in mail_in(ranch, "!0000beef"), True)
+    check("the relayed one is out of the hub's outbox", "3" * 32 in [x[0] for x in hub.core.outbox_for("town", 50)], False)
+    n0 = len(mail_in(hub, "!0000cafe"))
+    hub.core.offline = "a test"
+    r1 = await ranch._exchange("hub", m, time.time(), mid="4" * 32)
+    hub.core.offline = None
+    r2 = await ranch._exchange("hub", m, time.time(), mid="4" * 32)
+    check("refused while offline, then taken on the retry (not acked as a repeat)",
+          (r1["kind"], r1.get("final"), r2["kind"], r2.get("again"), len(mail_in(hub, "!0000cafe")) - n0),
+          ("no", False, "ok", None, 1))
+    hogs = [await asyncio.open_connection("127.0.0.1", HUB) for _ in range(bbs_mod.FED_CONNS_PER_IP)]
+    await asyncio.sleep(0.1)
+    rd, wr = await asyncio.open_connection("127.0.0.1", HUB)
+    check("one address can't take more than its share of the listener",
+          await asyncio.wait_for(rd.read(1), 2), b"")
+    wr.close()
+    for _, w in hogs:
+        w.close()
+    await until(lambda: not hub._conn_ip)
+    check("... and its slots come back", (await ranch.check_in("hub"), hub._conn_ip), (True, {}))
+    real = hub.core.outbox_due
+    hub.core.outbox_due = lambda *a, **k: 1 / 0
+    hub._fwd_wake.set()
+    check("a forward loop error is shown", await until(lambda: any("forward failing" in x for x in hub.degraded())),
+          True)
+    hub.core.outbox_due = real
+    hub._fwd_wake.set()
+    check("... and the loop goes on", await until(lambda: not hub.loop_errors), True)
 
     # a spoke silent with mail waiting
     bbs_mod.DIALIN_LATE_S = 0

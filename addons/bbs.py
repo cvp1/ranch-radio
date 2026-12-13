@@ -63,7 +63,7 @@ import sys
 import time
 from collections import deque
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from . import Addon
 
@@ -74,6 +74,7 @@ import bbs_core  # noqa: E402
 import bbs_fed  # noqa: E402
 import bbs_rf  # noqa: E402
 import bbs_seal  # noqa: E402
+import listen_plan  # noqa: E402
 
 log = logging.getLogger("addons.bbs")
 
@@ -87,7 +88,9 @@ PRUNE_EVERY_S = 3600
 FWD_EVERY_S = 5.0               # look at the outbox this often (and at once when mail is queued)
 FWD_IO_S = 10.0                 # connect, send, and read the reply within this
 DIR_EVERY_S = 6 * 3600          # tell peers who our users are this often
-FED_CONNS_MAX = 4               # peer connections taken at once
+FED_CONNS_MAX = 32              # peer connections taken at once
+FED_CONNS_PER_IP = 4            # ... from one address (a hub is public: one host can't take every slot)
+FED_HELLO_S = 5.0               # a connection's first frame within this (before it proves who it is)
 FED_IN_HOUR_MAX = 200           # frames taken from one peer an hour
 POLL_S = 60.0                   # a post office that only dials out checks in this often
 POLL_ROUNDS = 10                # check-ins back to back while the other side has more for us
@@ -280,7 +283,17 @@ class Bbs(Addon):
         # Unattended only where the rules and this tree allow it: VHF/UHF packet (automatic control
         # of data, 47 CFR 97.221(b), 6 m and up; listen_plan.py fences the frequencies), and telnet
         # (no transmitter). Everything else is HF or not fenced here: someone at the radio starts it.
-        unattended = scheme.startswith("ax25") or scheme == "telnet"
+        # Review 2026-12-13: the scheme alone let ax25 on 20 m (or wherever the radio sat, with no freq) run
+        # at 03:00; winlink.check_url fences ax25 only at 144 MHz and up. An unattended ax25 sked
+        # needs a freq, inside listen_plan's packet sub-bands; anything else is attended.
+        # A listener's window is listen_plan's (fenced there), not the URL's.
+        unattended = scheme == "telnet" or (scheme.startswith("ax25") and role == "listen")
+        if scheme.startswith("ax25") and role == "call":
+            try:
+                khz = float((parse_qs(urlsplit(url).query).get("freq") or ["x"])[0])
+            except ValueError:
+                khz = 0.0
+            unattended = listen_plan.packet_band_of(khz * 1000) is not None and abs(khz - 144390) > 5
         if not unattended:
             a, b = wl["attended"]
             for x in mins:
@@ -319,6 +332,10 @@ class Bbs(Addon):
         self._acks = {}                 # peer name -> acks for mail it handed us, sent with our next check-in
         self.last_seen = {}             # peer name -> when it last reached us
         self._conns = asyncio.Semaphore(FED_CONNS_MAX)
+        self._conn_ip = {}              # remote address -> connections open now (FED_CONNS_PER_IP)
+        self._sked_tasks = set()        # sked sessions running (a long one holds no other peer's sked)
+        self.loop_errors = {}           # federation loop -> its last unexpected error (degraded until it runs clean)
+        self._last_prune = time.time()
 
     # --- lifecycle
 
@@ -406,7 +423,7 @@ class Bbs(Addon):
 
     async def stop(self):
         self._closing = True
-        for t in (self._task, self._sender, *self._fed_tasks):
+        for t in (self._task, self._sender, *self._fed_tasks, *self._sked_tasks):
             if t:
                 t.cancel()
         if self._server:
@@ -428,8 +445,8 @@ class Bbs(Addon):
 
     # --- other post offices (bbs_fed.py; SPEC.md section 7)
 
-    async def _read_frame(self, reader):
-        n = int.from_bytes(await asyncio.wait_for(reader.readexactly(4), FWD_IO_S), "big")
+    async def _read_frame(self, reader, first_s=FWD_IO_S):
+        n = int.from_bytes(await asyncio.wait_for(reader.readexactly(4), first_s), "big")
         if not 0 < n <= bbs_fed.FRAME_MAX:
             raise bbs_fed.FedError("frame size")
         return await asyncio.wait_for(reader.readexactly(n), FWD_IO_S)
@@ -437,12 +454,14 @@ class Bbs(Addon):
     async def _fed_conn(self, reader, writer):
         """One peer's connection: one frame in, one reply out. Anything that
         isn't a frame from a known peer that opens is dropped unanswered."""
-        if self._conns.locked():
+        ip = (writer.get_extra_info("peername") or ("?",))[0]
+        if self._conns.locked() or self._conn_ip.get(ip, 0) >= FED_CONNS_PER_IP:
             writer.close()
             return
+        self._conn_ip[ip] = self._conn_ip.get(ip, 0) + 1
         async with self._conns:
             try:
-                env = bbs_fed.head(await self._read_frame(reader))
+                env = bbs_fed.head(await self._read_frame(reader, FED_HELLO_S))
                 peer = self.core.peers.get(env["from"].lower()) if self.core else None
                 sealer = self.peer_keys.get(env["from"].lower())
                 if peer is None or sealer is None:
@@ -464,7 +483,13 @@ class Bbs(Addon):
                 else:
                     if body.get("kind") != "poll":
                         seen.append(now)                           # check-ins don't count against the cap
-                    verdict, why = self.core.receive(peer, body, now, mid=env["id"])
+                    try:
+                        verdict, why = self.core.receive(peer, body, now, mid=env["id"])
+                    except Exception:
+                        self.core.fed_unseen(env["id"])            # not taken: the retry must be acted on
+                        raise
+                    if verdict != "ok" and why == "mail offline here":
+                        self.core.fed_unseen(env["id"])            # review 2026-12-13: else the retry was acked unread
                     reply = {"kind": "ok"} if verdict == "ok" else {"kind": "no", "why": why,
                                                                     "final": why != "mail offline here"}
                     if body.get("kind") == "mail":
@@ -485,7 +510,12 @@ class Bbs(Addon):
             except (bbs_fed.FedError, asyncio.IncompleteReadError, TimeoutError, OSError, ValueError) as e:
                 log.info("BBS post office: a connection dropped (%s)", type(e).__name__ if not
                          isinstance(e, bbs_fed.FedError) else e)
+            except Exception:                   # noqa: BLE001 - one bad frame never stops the listener
+                log.exception("BBS post office: a frame failed")
             finally:
+                self._conn_ip[ip] -= 1
+                if not self._conn_ip[ip]:
+                    del self._conn_ip[ip]
                 writer.close()
 
     def _after_inbound(self, now):
@@ -525,8 +555,8 @@ class Bbs(Addon):
     def _take_reply(self, peer, reply, now):
         """Mail and directories a post office that we dial handed back:
         taken (or refused), and acked with our next check-in. True if mail came."""
-        if isinstance(reply.get("dirs"), dict):
-            self.core.receive_dirs(peer, reply["dirs"], now)
+        if isinstance(reply.get("dirs"), dict) and peer.lower() == (self.core.route or ""):
+            self.core.receive_dirs(peer, reply["dirs"], now)      # only the hub speaks for other post offices
         items = reply.get("mail") if isinstance(reply.get("mail"), list) else []
         for it in items[:bbs_core.FED_TAKE_MAX]:
             mid = it.get("id") if isinstance(it, dict) else None
@@ -534,7 +564,12 @@ class Bbs(Addon):
                 continue
             ack = {"id": mid}
             if not self.core.fed_seen(mid, now):
-                verdict, why = self.core.receive(peer, {**it, "kind": "mail"}, now, mid=mid)
+                try:
+                    verdict, why = self.core.receive(peer, {**it, "kind": "mail"}, now, mid=mid)
+                except Exception:                # noqa: BLE001 - not acked: it comes again
+                    log.exception("BBS post office: mail from %s", peer)
+                    self.core.fed_unseen(mid)
+                    continue
                 self._note(f"{peer}: mail in for {self.core.label(str(it.get('to', '')))}"
                            + ("" if verdict == "ok" else f" refused ({why})"))
                 if verdict == "ok":
@@ -548,13 +583,23 @@ class Bbs(Addon):
             self._acks.setdefault(peer, []).append(ack)
         return bool(items)
 
+    def _loop_failed(self, name, e):
+        """An unexpected error in a federation loop: logged and shown, and
+        the loop goes on (review 2026-12-13: it ended the task, silently)."""
+        log.exception("BBS post office: %s", name)
+        self.loop_errors[name] = f"{type(e).__name__}: {_short(e)}"
+
     async def _poll_loop(self):
         """Check in with every peer we dial and that can't reach us: hand
         over the acks, take what it has for us, again while there's more."""
         while not self._closing:
-            for p in (self.fed or {}).get("peers", []):
-                if p.get("poll") and self.core is not None and p["name"].lower() in self.peer_keys:
-                    await self.check_in(p["name"])
+            try:
+                for p in (self.fed or {}).get("peers", []):
+                    if p.get("poll") and self.core is not None and p["name"].lower() in self.peer_keys:
+                        await self.check_in(p["name"])
+                self.loop_errors.pop("check-in", None)
+            except Exception as e:              # noqa: BLE001
+                self._loop_failed("check-in", e)
             await asyncio.sleep(POLL_S)
 
     async def check_in(self, peer):
@@ -582,32 +627,44 @@ class Bbs(Addon):
             self._fwd_wake.clear()
             if self.core is None:
                 continue
-            for oid, peer, payload in self.core.outbox_due(time.time()):
-                now = time.time()
-                if self._peer(peer).get("addr") is None:     # it dials us: this waits for its check-in
-                    if now - float(payload.get("t") or now) >= bbs_core.FWD_GIVE_UP_S:
-                        self.core.outbox_bounce(oid, payload, peer, now, f"{peer} didn't check in for "
-                                                f"{bbs_core.FWD_GIVE_UP_S // 86400} days")
+            try:
+                await self._forward()
+                self.loop_errors.pop("forward", None)
+            except Exception as e:              # noqa: BLE001
+                self._loop_failed("forward", e)
+
+    async def _forward(self):
+        if time.time() - self._last_prune > PRUNE_EVERY_S:     # here too: the bridge loop prunes only while the
+            self._last_prune = time.time()                     # node talks (review 2026-12-13)
+            self.core.prune(self._last_prune)
+        for oid, peer, payload in self.core.outbox_due(time.time()):
+            now = time.time()
+            if self._peer(peer).get("addr") is None:     # it dials us: this waits for its check-in
+                if now - float(payload.get("t") or now) >= bbs_core.FWD_GIVE_UP_S:
+                    self.core.outbox_bounce(oid, payload, peer, now, f"{peer} didn't check in for "
+                                            f"{bbs_core.FWD_GIVE_UP_S // 86400} days")
+                continue
+            try:
+                reply = await self._exchange(peer, payload, now, mid=oid)   # the mail's id: a retry
+                # whose reply was lost, or the same mail by radio, is kept once (fed_seen)
+                if reply.get("kind") != "ok" and reply.get("final"):
+                    self.core.outbox_bounce(oid, payload, peer, now, f"{peer} refused it: {_short(reply.get('why'))}")
+                    self._note(f"mail to {peer} refused ({_short(reply.get('why'))}); back to its sender")
                     continue
-                try:
-                    reply = await self._exchange(peer, payload, now, mid=oid)   # the mail's id: a retry
-                    # whose reply was lost, or the same mail by radio, is kept once (fed_seen)
-                    if reply.get("kind") != "ok" and reply.get("final"):
-                        self.core.outbox_bounce(oid, payload, peer, now, f"{peer} refused it: {_short(reply.get('why'))}")
-                        self._note(f"mail to {peer} refused ({_short(reply.get('why'))}); back to its sender")
-                        continue
-                    if reply.get("kind") != "ok":
-                        raise bbs_fed.FedError(f"refused: {_short(reply.get('why'))}")
-                    self.core.outbox_sent(oid)
-                    self._take_reply(peer, reply, now)
-                    self.peer_errors.pop(peer, None)
-                    self._note(f"mail to {self.core.label(payload.get('to', '') + '@' + peer)} delivered to {peer}")
-                except (bbs_fed.FedError, OSError, TimeoutError, asyncio.IncompleteReadError) as e:
-                    why = str(e) if isinstance(e, bbs_fed.FedError) else type(e).__name__
-                    self.peer_errors[peer] = why
-                    if self.core.outbox_retry(oid, payload, now, why) == "bounced":
-                        self._note(f"mail to {peer} bounced after {bbs_core.FWD_GIVE_UP_S // 86400} days ({why})")
-            self.emit({"summary": self.core.summary()})
+                if reply.get("kind") != "ok":
+                    raise bbs_fed.FedError(f"refused: {_short(reply.get('why'))}")
+                self.core.outbox_sent(oid)
+                self._take_reply(peer, reply, now)
+                self.peer_errors.pop(peer, None)
+                self._note(f"mail to {self.core.label(payload.get('to', '') + '@' + peer)} delivered to {peer}")
+            except Exception as e:          # noqa: BLE001 - one mail's failure is its own, retried then bounced
+                if not isinstance(e, (bbs_fed.FedError, OSError, TimeoutError, asyncio.IncompleteReadError)):
+                    log.exception("BBS post office: mail %s to %s", oid, peer)
+                why = str(e) if isinstance(e, bbs_fed.FedError) else type(e).__name__
+                self.peer_errors[peer] = why
+                if self.core.outbox_retry(oid, payload, now, why) == "bounced":
+                    self._note(f"mail to {peer} bounced after {bbs_core.FWD_GIVE_UP_S // 86400} days ({why})")
+        self.emit({"summary": self.core.summary()})
 
     async def _dir_loop(self):
         for _ in range(120):                        # first, the node list (names), up to a minute
@@ -624,6 +681,8 @@ class Bbs(Addon):
                     self._take_reply(p["name"], reply, time.time())
                 except (bbs_fed.FedError, OSError, TimeoutError, asyncio.IncompleteReadError) as e:
                     log.info("BBS post office %s: directory not sent (%s)", p["name"], e)
+                except Exception as e:          # noqa: BLE001
+                    self._loop_failed("directory", e)
             await asyncio.sleep(DIR_EVERY_S)
 
     # --- Winlink skeds (bbs_rf.py; SPEC section 8). The BBS never keys a radio itself:
@@ -673,15 +732,44 @@ class Bbs(Addon):
                 if at > now or key in self._sked_done:
                     continue
                 self._sked_done.add(key)
-                if now - at > SKED_LATE_S:
-                    continue                    # e.g. started at 12:30: the 12:00 sked's steps are past
-                try:
-                    await getattr(self, f"_sked_{step}")(p, self._hm(m), now)
-                except Exception as e:          # noqa: BLE001 - one peer's sked never stops the rest
-                    log.exception("BBS sked %s with %s", step, p["name"])
-                    self._sked_missed(p, self._hm(m), f"{type(e).__name__}: {_short(e)}")
+                if now - at > SKED_LATE_S:      # e.g. started at 12:30: the 12:00 sked's steps are past
+                    if step == "prep" and now - at < 3600:
+                        self._sked_missed(p, self._hm(m), "the station wasn't running at its time")
+                    continue
+                if step == "go":                # a session runs for minutes: never hold another peer's sked
+                    t = asyncio.create_task(self._sked_step(p, step, m, now))
+                    self._sked_tasks.add(t)
+                    t.add_done_callback(self._sked_tasks.discard)
+                else:
+                    await self._sked_step(p, step, m, now)
         old = self.clock() - 3 * 86400
         self._sked_done = {k for k in self._sked_done if k[1] > old}
+
+    async def _sked_step(self, p, step, m, now):
+        try:
+            await getattr(self, f"_sked_{step}")(p, self._hm(m), now)
+        except Exception as e:                  # noqa: BLE001 - one peer's sked never stops the rest
+            log.exception("BBS sked %s with %s", step, p["name"])
+            self._sked_missed(p, self._hm(m), f"{type(e).__name__}: {_short(e)}")
+
+    async def sked_idle(self):
+        """Wait for the sked sessions running now (tests; stop)."""
+        while self._sked_tasks:
+            await asyncio.gather(*list(self._sked_tasks), return_exceptions=True)
+
+    async def _rf_settle(self, p, eng):
+        """Batches of ours that left Pat's outbox: sent (in Pat's sent box)
+        and out of ours, or deleted unsent and back for the next sked."""
+        queued = self.core.rf_queued(p["name"]) if self.core else {}
+        if not queued:
+            return
+        out, sent = await eng.read_box("out"), await eng.read_box("sent")
+        if out is None or sent is None:
+            return                              # Pat unreadable: settle next time
+        out_ids, sent_ids = {m.get("MID") for m in out}, {m.get("MID") for m in sent}
+        for mid in queued:
+            if mid not in out_ids:
+                self.core.rf_settle(mid, mid in sent_ids)
 
     def _sked_missed(self, p, hm, why):
         st = self.rf_state.setdefault(p["name"], {})
@@ -704,6 +792,7 @@ class Bbs(Addon):
         st["prep_t"] = now
         if eng is None:
             return self._sked_missed(p, hm, "the Winlink add-on is off")
+        await self._rf_settle(p, eng)
         mails = self.core.rf_batch(p["name"]) if self.core else []
         waiting = None
         if not mails and w["role"] == "call":   # a "still here" already waiting for them: not another
@@ -716,7 +805,7 @@ class Bbs(Addon):
             if mid is None:
                 return self._sked_missed(p, hm, f"the batch didn't reach Pat's outbox ({why})")
             st["batch_mid"] = mid
-            self.core.rf_done([m["id"] for m in mails])
+            self.core.rf_done([m["id"] for m in mails], mid)
             self._note(f"sked {hm} with {p['name']}: {len(mails)} mail(s) in Pat's outbox for {w['call']}")
             self.emit({"summary": self.core.summary()})
         if not w["unattended"]:
@@ -749,6 +838,7 @@ class Bbs(Addon):
             return self._sked_missed(p, hm, "the session didn't end in its limit")
         if left is None or (mid and any(m.get("MID") == mid for m in left)):
             return self._sked_missed(p, hm, "the batch is still in Pat's outbox (no contact, or cut short)")
+        await self._rf_settle(p, eng)
         self._sked_ok(p, now)
         self._note(f"sked {hm} with {p['name']}: done")
 
@@ -763,6 +853,7 @@ class Bbs(Addon):
             left = await eng.read_box("out")
             if left is None or (mid and any(m.get("MID") == mid for m in left)):
                 return self._sked_missed(p, hm, "the batch is still in Pat's outbox (no session to them yet)")
+            await self._rf_settle(p, eng)
             return self._sked_ok(p, now)
         await self._rf_poll(now)
         st = self.rf_state.setdefault(p["name"], {})
@@ -783,8 +874,8 @@ class Bbs(Addon):
         checks out lands here like an internet one; the message goes to the
         archive. Anything else in the inbox is the operator's and untouched."""
         eng = self._engine()
-        if eng is None or self.core is None:
-            return
+        if eng is None or self.core is None or self.core.offline:
+            return                              # mail offline: the batches wait in Pat's inbox (review 2026-12-13)
         listing = await eng.read_box("in")
         by_call = {p["winlink"]["call"]: p for p in self._rf_peers()}
         at = now
@@ -806,11 +897,22 @@ class Bbs(Addon):
                 self._note(f"Winlink from {frm}: not taken ({e})")
                 continue
             self.rf_state.setdefault(p["name"], {})["last_rx"] = now
-            took = 0
+            took, stale, keep = 0, 0, False
             for mail in mails:
+                if now - mail["t"] > bbs_core.RF_STALE_S:
+                    stale += 1                      # older than fed_seen remembers: a replay could pass it
+                    continue
                 if self.core.fed_seen(mail["id"], now):
                     continue                        # it came over the internet already
-                verdict, why = self.core.receive(p["name"], {"kind": "mail", **mail}, now)
+                try:
+                    verdict, why = self.core.receive(p["name"], {"kind": "mail", **mail}, now)
+                except Exception:                   # noqa: BLE001 - kept in Pat's inbox, read again next poll
+                    log.exception("BBS: a mail by radio from %s", p["name"])
+                    verdict, why = "no", "mail offline here"
+                if verdict != "ok" and why == "mail offline here":
+                    self.core.fed_unseen(mail["id"])
+                    keep = True
+                    continue
                 if verdict == "ok":
                     took += 1
                     self._after_inbound(now)
@@ -819,7 +921,12 @@ class Bbs(Addon):
             if bad:
                 self._note(f"Winlink from {frm}: {bad} mail line(s) didn't check out (wrong key, or changed); not taken")
                 self.notice(f"BBS: a Winlink batch from {frm} had {bad} mail(s) that didn't check out.", "warn")
+            if stale:
+                self._note(f"Winlink from {frm}: {stale} mail(s) older than {bbs_core.RF_STALE_S // 86400} days; not taken")
             self._note(f"{p['name']} by radio ({frm}): {took} mail(s) in")
+            if keep:                                # not all taken: the message stays for the next poll
+                self.core.fed_unseen("pat:" + m["MID"])
+                continue
             await eng.archive("in", m["MID"])
 
     async def _supervise(self):
@@ -1068,6 +1175,7 @@ class Bbs(Addon):
                 if waiting:
                     out.append(f"bbs: post office {p['name']} hasn't checked in for {int((now - seen) // 60)} min "
                                f"({waiting} mail waiting for it)")
+        out += [f"bbs: post office {what} failing ({why})" for what, why in sorted(self.loop_errors.items())]
         if self.core and self.core.offline:
             out.append(f"bbs: mail offline ({self.core.offline})")
         if not self.connected and time.time() - self.down_t > DOWN_GRACE_S:

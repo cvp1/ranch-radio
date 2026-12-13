@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS directory (po TEXT NOT NULL, node TEXT NOT NULL, shor
     PRIMARY KEY (po, node));
 CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, po TEXT NOT NULL, frm TEXT NOT NULL, payload TEXT NOT NULL,
     sealed INTEGER NOT NULL, t REAL NOT NULL, tries INTEGER NOT NULL DEFAULT 0, next_t REAL NOT NULL,
-    rf INTEGER NOT NULL DEFAULT 0);
+    rf INTEGER NOT NULL DEFAULT 0, rf_mid TEXT);
 CREATE TABLE IF NOT EXISTS fed_seen (id TEXT PRIMARY KEY, t REAL NOT NULL);
 """
 OFFLINE = "BBS mail is offline just now. Bulletins (B) still work."
@@ -135,6 +135,8 @@ def bbs_fed_name(v):
     return isinstance(v, str) and bool(PO_NAME.match(v))
             # mail ids remembered: past the 3-day retries and a sked's wait
 RF_NONE, RF_HELD, RF_RELEASED = 0, 1, 2   # outbox.rf: internet only; by radio too, held / released
+RF_QUEUED = 3                             # in a batch in Pat's outbox (rf_mid): out only once Pat has sent it
+RF_STALE_S = 6 * 86400                    # radio mail older than this is refused (fed_seen keeps ids 7 days)
 POSTMASTER = "postmaster"
 COMMANDS = {"?", "h", "help", "i", "info", "w", "who", "b", "p", "x", "l", "r", "d", "s", "s!", "sr"}
 
@@ -287,6 +289,9 @@ class Bbs:
         self.db.executescript(SCHEMA)
         if "rf" not in {r[1] for r in self.db.execute("PRAGMA table_info(outbox)")}:
             self.db.execute("ALTER TABLE outbox ADD COLUMN rf INTEGER NOT NULL DEFAULT 0")   # a bbs-federation outbox
+            self.db.commit()
+        if "rf_mid" not in {r[1] for r in self.db.execute("PRAGMA table_info(outbox)")}:
+            self.db.execute("ALTER TABLE outbox ADD COLUMN rf_mid TEXT")   # a bbs-winlink outbox (2026-12-13)
             self.db.commit()
         if "sealed" not in {r[1] for r in self.db.execute("PRAGMA table_info(mail)")}:
             self.db.execute("ALTER TABLE mail ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0")   # a 2026-12-12 mailbox
@@ -723,14 +728,27 @@ class Bbs:
         return None
 
     def outbox_bounce(self, oid, payload, po, now, why):
-        """Out of the outbox, and back to its sender from postmaster when the
-        sender is ours (mail a hub relays for another post office is dropped:
-        its sender isn't here). Returns True if a bounce was written."""
+        """Out of the outbox, and back to its sender: from postmaster when the
+        sender is ours; mail a hub relayed for another post office goes back
+        to the post office it came from, as mail from this BBS (review
+        2026-12-13: it was dropped, after the hub had said ok). A bounce
+        that can't be delivered is dropped, never bounced again. Returns
+        True if a bounce was written."""
         with self.db:
             self.db.execute("DELETE FROM outbox WHERE id = ?", (oid,))
-            if payload.get("kind") != "mail" or self.offline or payload.get("origin_po"):
+            if payload.get("kind") != "mail" or self.offline or payload.get("bounce"):
                 return False
             where = payload.get("dest_po") or po
+            if payload.get("origin_po"):
+                back = self.peers.get(str(payload["origin_po"]).lower())
+                if back is None or not self.me or not NODE_ID.match(str(payload.get("frm", ""))):
+                    return False
+                self._enqueue(back, self.me, {
+                    "kind": "mail", "frm": self.me, "frm_short": "PM", "to": payload["frm"], "subject": "Undelivered",
+                    "body": f"Your mail \"{_cut(str(payload.get('subject', '')), 60)}\" to "
+                            f"{payload.get('to', '?')}@{where} couldn't be delivered ({_cut(str(why), 100)}).",
+                    "t": now, "bounce": True}, now)
+                return True
             self._insert_mail(POSTMASTER, payload["frm"], "Undelivered",
                               f"Your mail \"{payload.get('subject', '')}\" to {self.label(payload['to'] + '@' + where)} "
                               f"couldn't be delivered ({_cut(str(why), 100)}).", _t(now), False)
@@ -828,16 +846,39 @@ class Bbs:
                 continue
             if p is not None:
                 out.append({"id": oid, "frm": p["frm"], "frm_short": p.get("frm_short", ""), "to": p["to"],
+                            "dest_po": p.get("dest_po") or "",   # through a hub: where it's going (review 2026-12-13)
                             "subject": p["subject"], "body": p["body"], "t": float(p["t"])})
         return out
 
-    def rf_done(self, oids):
-        """Mail handed to Winlink: out of the outbox (the internet lane stops)."""
+    def rf_done(self, oids, mid):
+        """Mail in a batch in Pat's outbox as message MID: kept (the internet
+        lane may still take it; the receiver keeps one) until rf_settle sees
+        Pat sent it. Deleting it here lost mail when a sked never happened
+        (review 2026-12-13)."""
         with self.db:
-            self.db.executemany("DELETE FROM outbox WHERE id = ?", [(o,) for o in oids])
+            self.db.executemany("UPDATE outbox SET rf = ?, rf_mid = ? WHERE id = ?", [(RF_QUEUED, mid, o) for o in oids])
+
+    def rf_queued(self, peer):
+        """{Pat MID: count} of batches for PEER waiting on Pat."""
+        return dict(self.db.execute("SELECT rf_mid, COUNT(*) FROM outbox WHERE po = ? AND rf = ? GROUP BY rf_mid",
+                                    (peer, RF_QUEUED)).fetchall())
+
+    def rf_settle(self, mid, sent):
+        """Pat's batch MID left its outbox: SENT, out of ours; not sent (the
+        operator deleted it), back to released for the next sked."""
+        with self.db:
+            if sent:
+                return self.db.execute("DELETE FROM outbox WHERE rf = ? AND rf_mid = ?", (RF_QUEUED, mid)).rowcount
+            return self.db.execute("UPDATE outbox SET rf = ?, rf_mid = NULL WHERE rf = ? AND rf_mid = ?",
+                                   (RF_RELEASED, RF_QUEUED, mid)).rowcount
 
     def outbox_count(self):
         return self.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
+
+    def fed_unseen(self, mid):
+        """MID wasn't taken after all (mail offline, an error): let it come again."""
+        with self.db:
+            self.db.execute("DELETE FROM fed_seen WHERE id = ?", (mid,))
 
     def fed_seen(self, mid, now):
         """True if frame MID was already taken (ack it again, don't act)."""
@@ -897,6 +938,10 @@ class Bbs:
         origin = str(body.get("origin_po") or po)          # relayed: the post office it started at
         if not bbs_fed_name(origin):
             return "no", "bad mail"
+        if body.get("origin_po") is not None and po.lower() != (self.route or ""):
+            # Only the hub we route through passes on others' mail: any other peer naming an
+            # origin would be speaking for a post office it isn't (review 2026-12-13).
+            return "no", "only our hub passes on other post offices' mail"
         with self.db:
             if short:
                 self.db.execute("INSERT OR IGNORE INTO directory (po, node, short, t) VALUES (?, ?, ?, ?)",
@@ -908,7 +953,10 @@ class Bbs:
     def _relay(self, po, body, now, mid):
         if not self.relay:
             return "no", "this post office doesn't relay"
-        if int(body.get("hops") or 0) >= 1:
+        hops = body.get("hops") or 0
+        if not isinstance(hops, int) or isinstance(hops, bool) or hops < 0:
+            return "no", "bad mail"
+        if hops >= 1:
             return "no", "relayed once already"
         nxt = self.peers.get(str(body["dest_po"]).lower())
         if nxt is None:
@@ -920,7 +968,7 @@ class Bbs:
         fwd = {k: body[k] for k in ("kind", "frm", "frm_short", "to", "subject", "body", "t", "dest_po") if k in body}
         if not (NODE_ID.match(str(fwd.get("frm", ""))) and NODE_ID.match(str(fwd.get("to", "")))):
             return "no", "bad mail"
-        fwd.update(origin_po=body.get("origin_po") or po, hops=int(body.get("hops") or 0) + 1)
+        fwd.update(origin_po=body.get("origin_po") or po, hops=hops + 1)
         self._enqueue(nxt, f"{fwd['frm']}@{fwd['origin_po']}", fwd, now, oid=mid)   # the same id: kept once at the end
         return "ok", None
 

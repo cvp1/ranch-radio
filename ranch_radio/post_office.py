@@ -148,7 +148,7 @@ def invite(text, addr, apply_it, kdir=None):
     iid = secrets.token_hex(4)
     path = kdir / f"pending-{iid}.key"
     key, _ = bbs_seal.load_key(str(path), create=True)
-    return _encode({"v": 1, "kind": "invite", "id": iid, "po": po["name"], "addr": addr,
+    return _encode({"v": 1, "kind": "invite", "id": iid, "po": po["name"], "addr": addr, "relay": bool(po.get("relay")),
                     "key": base64.b64encode(key).decode()}), path
 
 
@@ -188,8 +188,10 @@ def join(text, code, addr, apply_it, kdir=None):
         _addr(d.get("addr"), "the invite's address")
         path = kdir / f"{d['po']}.key"
         _add_peer(h, d["po"], d["addr"], path)
-        if not po.get("listen") and not po.get("route"):
-            po["route"] = d["po"]           # dial-only: mail for any other post office goes by the hub
+        if (not po.get("listen") or d.get("relay") is True) and not po.get("route"):
+            # mail for any other post office goes by the hub; and only the post office we route through
+            # may pass on others' mail to us (bbs_core.receive), so a hub's invite sets it
+            po["route"] = d["po"]
         plan = _plan(h["host"], text, h)
         if not apply_it:
             return plan, None

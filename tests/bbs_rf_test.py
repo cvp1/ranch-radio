@@ -65,7 +65,13 @@ check("format: subject", subj, "RRBBS v1 ranch>town 1")
 check("format: the words are in the clear", ("Truck comes Tuesday" in body, "From BASE (!0000beef) at ranch" in body),
       (True, True))
 check("format: says it's in the clear", "anyone listening can read it" in body, True)
-check("format: parses back", bbs_rf.parse(K, subj, body, "ranch", "town"), ([M], 0))
+check("format: parses back", bbs_rf.parse(K, subj, body, "ranch", "town"), ([{**M, "dest_po": ""}], 0))
+Mh = {**M, "dest_po": "farm"}
+subj_h, body_h = bbs_rf.render(K, "ranch", "town", [Mh], 1765650100)
+check("format: mail for a post office past the hub keeps where it's going (review 2026-12-13)",
+      (bbs_rf.parse(K, subj_h, body_h, "ranch", "town")[0][0]["dest_po"], "!0000cafe@farm" in body_h), ("farm", True))
+check("format: dest_po is under the tag", bbs_rf.parse(K, subj_h, body_h.replace('"dest_po":"farm"', '"dest_po":""'),
+                                                       "ranch", "town")[1], 1)
 check("format: another key: not taken", bbs_rf.parse(K2, subj, body, "ranch", "town"), ([], 1))
 check("format: an edited body: not taken", bbs_rf.parse(K, subj, body.replace("Tuesday", "Monday"), "ranch", "town"),
       ([], 1))
@@ -133,6 +139,10 @@ for name, wl, po_wl, want in [
     check(f"winlink block does not load: {name}, and says why", (err.startswith("not loaded"), want in err), (True, True))
 check("an HF sked inside attended hours loads", loads({**A_WL, "url": "varahf:///N9ABC?freq=7101.2"}), "")
 check("a VHF sked at night loads (unattended)", loads({**A_WL, "skeds": ["02:00"]}), "")
+for name, url in (("on 20 m", "ax25:///N9ABC?freq=14105"), ("with no freq", "ax25:///N9ABC"),
+                  ("on the APRS channel", "ax25:///N9ABC?freq=144390")):
+    check(f"an ax25 caller {name} at night: refused, it isn't unattended (review 2026-12-13)",
+          "attended_hours" in loads({**A_WL, "url": url, "skeds": ["03:00"]}), True)
 
 
 # --- fake engines on a shared "air"
@@ -145,7 +155,7 @@ class FakeEngine:
     def __init__(self, air, call):
         self.air, self.call = air, call
         air.stations[call] = self
-        self.out, self.inbox, self.archived, self.calls = {}, {}, [], []
+        self.out, self.inbox, self.sent, self.archived, self.calls = {}, {}, {}, [], []
         self.session, self.session_max, self.listening = None, 600, None
         self.refuse = False
         self.n = 0
@@ -165,12 +175,14 @@ class FakeEngine:
         self.inbox[mid] = {"MID": mid, "From": {"Addr": frm_call}, "Subject": subject, "Body": body}
         return mid
 
+    def _box(self, box):
+        return {"out": self.out, "in": self.inbox, "sent": self.sent}[box]
+
     async def read_box(self, box):
-        src = self.out if box == "out" else self.inbox
-        return [{k: v for k, v in m.items() if k != "Body"} for m in src.values()]
+        return [{k: v for k, v in m.items() if k != "Body"} for m in self._box(box).values()]
 
     async def read_message(self, box, mid):
-        return (self.out if box == "out" else self.inbox).get(mid)
+        return self._box(box).get(mid)
 
     async def archive(self, box, mid):
         self.archived.append(self.inbox.pop(mid, None) and mid)
@@ -190,11 +202,11 @@ class FakeEngine:
         for mid, m in list(self.out.items()):         # P2P: what's addressed to them goes, both ways
             if m["To"] == them.call:
                 them.deliver(self.call, m["Subject"], m["Body"])
-                del self.out[mid]
+                self.sent[mid] = self.out.pop(mid)
         for mid, m in list(them.out.items()):
             if m["To"] == self.call:
                 self.deliver(them.call, m["Subject"], m["Body"])
-                del them.out[mid]
+                them.sent[mid] = them.out.pop(mid)
 
     async def listen_start(self, ws, hours=None):
         self.calls.append(("listen", hours))
@@ -249,18 +261,24 @@ async def run():
 
     # 12:00 sked, nothing released: the caller still sends its "still here"
     await a.sked_tick(at(11, 49))
+    await a.sked_idle()
     check("prep: not before its time (lead 10 min)", ea.calls, [])
     await a.sked_tick(at(11, 50))
+    await a.sked_idle()
     await b.sked_tick(at(11, 50))
+    await b.sked_idle()
     check("prep: the caller's empty batch, P2P only, to the peer's call", ea.calls,
           [("post", "N9ABC", "RRBBS v1 ranch>town 0", True)])
     check("prep: the listener opens a window for lead+tail", eb.calls, [("listen", 0.5)])
     await a.sked_tick(at(11, 59))
+    await a.sked_idle()
     check("go: not before the sked", [c for c in ea.calls if c[0] == "connect"], [])
     await a.sked_tick(at(12, 0))
+    await a.sked_idle()
     check("go: connects as a peer at the sked", [c for c in ea.calls if c[0] == "connect"],
           [("connect", A_WL["url"], True)])
     await b.sked_tick(at(12, 20))
+    await b.sked_idle()
     check("check: the listener heard the caller, archived it",
           (len(eb.archived), [x for x in b.degraded() if "sked" in x]), (1, []))
     check("go: the caller's sked is good", a.rf_state["town"].get("missed"), None)
@@ -269,10 +287,16 @@ async def run():
     await a.command(None, "release", {"id": "all"})
     check("release: nothing held, one released", a.core.rf_counts("town"), (0, 1))
     await a.sked_tick(at(16, 50))
-    check("prep: the released mail leaves the internet outbox (the S one stays)", a.core.outbox_count(), 1)
+    await a.sked_idle()
+    check("prep: the released mail stays in the outbox until Pat has sent it (review 2026-12-13)",
+          (a.core.outbox_count(), list(a.core.rf_queued("town").values())), (2, [1]))
     await b.sked_tick(at(16, 50))
+    await b.sked_idle()
     await a.sked_tick(at(17, 0))
+    await a.sked_idle()
     await b.sked_tick(at(17, 20))
+    await b.sked_idle()
+    check("go: Pat sent the batch, so it's out of the outbox (the S one stays)", a.core.outbox_count(), 1)
     check("delivered by radio: in town's mailbox from !0000beef@ranch",
           ("!0000beef@ranch",) in mail_in(b, "!0000cafe"), True)
     r = b.core.handle("!0000cafe", "L", at(17, 21))[0]
@@ -300,35 +324,94 @@ async def run():
     # missed: a refused connect, then cleared by a good sked
     ea.refuse = True
     await a.sked_tick(at(11, 50, 1))
+    await a.sked_idle()
     await a.sked_tick(at(12, 0, 1))
+    await a.sked_idle()
     check("missed: refused connect, degraded names it",
           any("Winlink sked with town: missed 12:00" in x for x in a.degraded()), True)
     ea.refuse = False
     await a.sked_tick(at(16, 50, 1))
+    await a.sked_idle()
     await a.sked_tick(at(17, 0, 1))
+    await a.sked_idle()
     check("missed: cleared by the next good sked", [x for x in a.degraded() if "sked" in x], [])
     await b._rf_poll(at(17, 1, 1))            # town's every-minute poll takes it
     # no session limit
     ea.session_max = None
     n_conn = len([c for c in ea.calls if c[0] == "connect"])
     await a.sked_tick(at(11, 50, 2))
+    await a.sked_idle()
     await a.sked_tick(at(12, 0, 2))
+    await a.sked_idle()
     check("no session limit: no connect, said",
           (len([c for c in ea.calls if c[0] == "connect"]), "session limit" in (a.rf_state["town"]["missed"] or "")),
           (n_conn, True))
     ea.session_max = 600
     await a.sked_tick(at(16, 50, 2))
+    await a.sked_idle()
     check("peer unreachable: no second empty batch piles up in Pat's outbox",
           len([m for m in ea.out.values() if m["To"] == "N9ABC"]), 1)
     # listener heard nothing
     await b.sked_tick(at(11, 50, 3))
+    await b.sked_idle()
     await b.sked_tick(at(12, 20, 3))
+    await b.sked_idle()
     check("listener heard nothing: missed", "nothing from N0CALL" in (b.rf_state["ranch"]["missed"] or ""), True)
     # late: a restart at 12:30 doesn't run the 12:00 sked
     a._sked_done.clear()
     n_conn = len([c for c in ea.calls if c[0] == "connect"])
     await a.sked_tick(at(12, 30, 4))
+    await a.sked_idle()
     check("a step more than 5 min late is skipped", len([c for c in ea.calls if c[0] == "connect"]), n_conn)
+    check("... and said, not silent (review 2026-12-13)", "wasn't running" in (a.rf_state["town"]["missed"] or ""), True)
+
+    # review 2026-12-13: radio intake
+    count = b.core.db.execute("SELECT COUNT(*) FROM mail").fetchone()[0]
+    old = [{**mails[0], "id": "e" * 32, "t": at(12, 0) - 8 * 86400}]
+    s4, bd4 = bbs_rf.render(a.rf_keys["town"], "ranch", "town", old)
+    eb.deliver("N0CALL", s4, bd4)
+    await b._rf_poll(at(12, 0))
+    check("a radio mail older than 6 days (a replay past fed_seen): not taken",
+          b.core.db.execute("SELECT COUNT(*) FROM mail").fetchone()[0], count)
+    s5, bd5 = bbs_rf.render(a.rf_keys["town"], "ranch", "town", [{**mails[0], "id": "f" * 32, "t": at(12, 0)}])
+    mid5 = eb.deliver("N0CALL", s5, bd5)
+    b.core.offline = "a test"
+    await b._rf_poll(at(12, 1))
+    check("mail offline: the batch waits in Pat's inbox", mid5 in eb.inbox, True)
+    b.core.offline = None
+    real_receive = b.core.receive
+    b.core.receive = lambda *a_, **k: ("no", "mail offline here")
+    await b._rf_poll(at(12, 2))
+    b.core.receive = real_receive
+    check("offline as it was read: kept, not archived", mid5 in eb.inbox, True)
+    await b._rf_poll(at(12, 3))
+    check("... and taken next time", (mid5 in eb.inbox, b.core.db.execute("SELECT COUNT(*) FROM mail").fetchone()[0]),
+          (False, count + 1))
+
+    # review 2026-12-13: a batch the operator deleted from Pat unsent comes back for the next sked
+    a.core.handle("!0000beef", "SR !0000cafe@town Back / again", at(13, 0))
+    a.core.rf_release("all")
+    for mid_ in [m for m in ea.out]:
+        del ea.out[mid_]
+    a._sked_done.clear()
+    await a.sked_tick(at(16, 50, 5))
+    queued = a.core.rf_queued("town")
+    check("queued in Pat", sum(queued.values()), 1)
+    del ea.out[next(iter(queued))]             # deleted, never sent
+    await a._rf_settle(a._peer("town"), ea)
+    check("deleted unsent: released again, not lost", (a.core.rf_counts("town"), a.core.rf_queued("town")), ((0, 1), {}))
+    slow = ea._exchange
+
+    async def hang(url):
+        await asyncio.sleep(2)
+    ea._exchange = hang
+    await a.sked_tick(at(11, 50, 6))
+    t0 = time.monotonic()
+    await a.sked_tick(at(12, 0, 6))
+    check("a session under way holds no other sked: the tick returns at once (review 2026-12-13)",
+          (time.monotonic() - t0 < 1, len(a._sked_tasks)), (True, 1))
+    await a.sked_idle()
+    ea._exchange = slow
     await ra.stop()
     await rb.stop()
 
@@ -341,12 +424,15 @@ async def run():
     out, _ = h.core.handle("!0000beef", "SR !0000cafe@town Hay / bales", at(11, 0))
     check("auto_release: SR mail released at once", (h.core.rf_counts("town"), "releases it" in out), ((0, 1), False))
     await h.sked_tick(at(11, 50))
+    await h.sked_idle()
     await h.sked_tick(at(12, 0))
+    await h.sked_idle()
     check("HF: prep posts the batch and asks the operator",
           (ea is not eh and eh.calls[0][:3] == ("post", "N9ABC", "RRBBS v1 ranch>town 1"),
            any("call them from the Winlink page" in n for n in getattr(hh, "notices", []))), (True, True))
     check("HF: go never connects", [c for c in eh.calls if c[0] == "connect"], [])
     await h.sked_tick(at(12, 20))
+    await h.sked_idle()
     check("HF: still in Pat's outbox after the sked: missed, said",
           "still in Pat's outbox" in (h.rf_state["town"]["missed"] or ""), True)
     await rh.stop()
