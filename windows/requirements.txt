@@ -1,0 +1,5 @@
+# The Windows client's packages (windows/install.ps1 installs them with
+# -c constraints.txt, so the same pins as the hosts: aiohttp and
+# sounddevice, which bundles PortAudio on Windows).
+aiohttp>=3.14.4
+sounddevice>=0.4
