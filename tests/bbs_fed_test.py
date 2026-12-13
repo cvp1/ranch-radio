@@ -206,6 +206,9 @@ async def run():
     check("town back: degraded clears", await until(lambda: not any("town" in x for x in a.degraded())), True)
 
     # wrong key: no answer, nothing lands
+    # Town's fake node DMs "S rdg Gate" 0.2 s into each start: both starts' mail in before counting (CI 2026-12-13,
+    # Windows: it landed after the count, so "delivered once" saw 5 for 4)
+    check("town's own startup mail in, both starts'", await until(lambda: mail_in(b, "!0000cafe").count(("!0000beef",)) == 2), True)
     before = b.core.db.execute("SELECT COUNT(*) FROM mail").fetchone()[0]
     bad = bbs_fed.make(K2, "ranch", "town", {"kind": "mail", "frm": "!0000beef", "to": "!0000cafe",
                                              "subject": "x", "body": "y"}, time.time())
