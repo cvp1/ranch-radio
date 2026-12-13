@@ -24,6 +24,11 @@ A node's first message ever, whatever it says, is answered with the
 basics (self.welcome, one packet); a command sent first is answered too,
 after them. The users table remembers who has been welcomed.
 
+Commands only (cfg "commands_only", 2026-12-13): on someone's personal node
+(the add-on's shared node) a DM is answered only when the whole of it is a
+command (is_command); anything else is the owner's friend talking, and gets
+no reply, no welcome, no "send ?" and no count against the rate limit.
+
 Why no menus (2026-12-12): TC2-BBS's nested menus keep per-user state in
 memory, so a lost packet or a restart leaves a user "in" a menu that
 answers the next message wrongly. A command that stands alone can't.
@@ -282,6 +287,7 @@ class Bbs:
         self.sysops = {s.lower() for s in (cfg.get("sysops") or [])}
         members = cfg.get("members")
         self.members = None if members is None else {s.lower() for s in members}
+        self.commands_only = bool(cfg.get("commands_only"))   # a personal node: answer commands, nothing else
         self.db = sqlite3.connect(db_path)
         self.db.execute("PRAGMA trusted_schema = OFF")   # an edited file's schema runs no functions of ours
         self.db.execute("PRAGMA secure_delete = ON")    # a deleted or resealed mail's bytes are zeroed, not left
@@ -425,6 +431,8 @@ class Bbs:
         text = (text or "").strip()
         if not text:
             return None, None
+        if self.commands_only and not self.is_command(text):
+            return None, None                   # a friend's DM on a personal node: not ours, not counted
         if self._limited(frm, now):
             if self._warned.get(frm, 0) > now - RATE_S:
                 return None, f"{self.label(frm)}: over the rate limit (quiet)"
@@ -432,12 +440,46 @@ class Bbs:
             return f"Too many commands; wait {RATE_S // 60} min.", f"{self.label(frm)}: over the rate limit"
         verb, _, rest = text.partition(" ")
         verb, rest = verb.lower(), rest.strip()
+        if self.commands_only:                  # no welcome: they asked for something; the users table still counts them
+            self._first_contact(frm, now)
+            return self._command(frm, verb, rest, now)
         if self._first_contact(frm, now):       # whatever they sent first, they get the basics
             if verb in ("?", "h", "help") or verb not in COMMANDS:
                 return self.welcome, f"{self.label(frm)}: first message (welcome)"
             reply, event = self._command(frm, verb, rest, now)
             return f"{self.welcome}\n\n{reply}" if reply else self.welcome, f"{event} (first message, welcome)"
         return self._command(frm, verb, rest, now)
+
+    def is_command(self, text):
+        """True when TEXT is a whole BBS command (commands-only mode, on a
+        personal node, 2026-12-13). The first word alone isn't enough: "I
+        think so" would get the info and "R u there" a refusal. So the verb's
+        own shape must hold: ?, L, W, I and B alone; R, D, X and B with a
+        number; S, S! and SR with an address first (an alias, a !nodeid, a
+        short name heard here, or who@PO) and words after; P with one of the
+        boards and words after. The long forms (help, info, who) don't count:
+        "help" from a friend is theirs, not a request for the menu."""
+        verb, _, rest = " ".join(str(text or "").split()).partition(" ")
+        verb = verb.lower()
+        if not rest:
+            return verb in ("?", "l", "w", "i", "b")
+        if verb in ("r", "d", "x", "b"):
+            return rest.isdigit()
+        word, _, more = rest.partition(" ")
+        if not more:
+            return False
+        if verb == "p":
+            return word.lower() in self.boards
+        if verb in ("s", "s!", "sr"):
+            node, at, po = word.lower().lstrip("@").partition("@")
+            if at:
+                return bool(node) and bool(PO_NAME.match(po))
+            try:
+                self.resolve(word)
+            except ValueError:
+                return False
+            return True
+        return False
 
     def _first_contact(self, frm, now):
         """True once per node, ever: the first message it sends."""

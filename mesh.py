@@ -45,6 +45,9 @@ package. This side:
   - adds up what the node hears for the Health view (mesh_stats.py: traffic
     per node and per minute, this node's channel load over 24 h, findings),
     in memory, sent to the pages at most every HEALTH_EVERY_S
+  - lets another part of the station share the node (taps, send_raw: the
+    BBS add-on's "node": "mesh"): it sees every bridge event, may claim a
+    DM (then it is not the chat's), and sends DMs outside the chat
 
 Channel keys stay with the bridge (--mesh-key NAME=PATH): only "the node's
 key matches" (key_ok) comes back here and goes to the pages.
@@ -384,6 +387,14 @@ class MeshEngine:
         self._closing = False
         self._reached = False         # this run of the bridge got through to the node
         self._task = None
+        # Taps (2026-12-13, the BBS on a shared node): callables handed every bridge
+        # event after the engine has. A DM is the exception: it goes to the taps
+        # first, and one that returns True has claimed it (a BBS command), so it
+        # never enters the chat or its log. A tap's sends go through send_raw:
+        # outside the chat, no record, no resend. A tap that raises is logged and
+        # skipped; it never stops the engine.
+        self.taps = []
+        self._raw = set()             # refs of send_raw sends whose "sent" hasn't come yet
 
     # --- lifecycle
 
@@ -480,6 +491,8 @@ class MeshEngine:
             if self._closing:
                 return
             self._fail_pending("the mesh node went away before sending")
+            self._raw.clear()
+            self._tap({"ev": "gone"})     # a tap's sends in flight won't be answered now
             self._stop_resends("the mesh node went away")
             for ws, what in self._writes.values():
                 self.station.notice(f"Mesh: the node went away; {what} may not be saved.", "warn", ws)
@@ -503,6 +516,27 @@ class MeshEngine:
     # --- bridge -> pages
 
     def _on_bridge(self, m):
+        ev = m["ev"]
+        if ev == "msg" and m.get("dm") and self._tap(m):
+            return                    # a tap's (a BBS command): not the operator's chat
+        if ev in ("sent", "send_failed") and m.get("ref") in self._raw:
+            self._raw.discard(m["ref"])     # a send_raw: no chat record to settle
+        else:
+            self._handle(m)
+        if ev != "msg" or not m.get("dm"):
+            self._tap(m)
+
+    def _tap(self, m):
+        """Hand M to every tap; True if one claimed it."""
+        claimed = False
+        for tap in list(self.taps):
+            try:
+                claimed = bool(tap(m)) or claimed
+            except Exception:         # noqa: BLE001 - a tap never stops the engine
+                log.exception("mesh: a tap failed on %s", m.get("ev"))
+        return claimed
+
+    def _handle(self, m):
         ev = m["ev"]
         if ev == "status":
             self._status(m["connected"], m.get("error"))
@@ -947,6 +981,29 @@ class MeshEngine:
 
     def _live(self):
         return self.connected and self.proc is not None and self.proc.returncode is None
+
+    def raw_ref(self):
+        """A ref for one send_raw, taken before the send so a tap can file it
+        first: the bridge's "sent" may come back before the send returns."""
+        self._ref += 1
+        self._raw.add(self._ref)
+        return self._ref
+
+    async def send_raw(self, ref, text, ch, to):
+        """A tap's packet (the BBS's reply or notice on a shared node): one
+        message, never split, outside the chat (no record, no page event, no
+        resend). Its "sent", "send_failed" and "ack" reach the taps under
+        REF (from raw_ref). ValueError when it can't go: the caller says why."""
+        if not self._live():
+            self._raw.discard(ref)
+            raise ValueError("the mesh node is not connected")
+        if len(str(text).encode()) > TEXT_MAX_BYTES or not NODE_ID.match(str(to or "")):
+            self._raw.discard(ref)          # a DM only: a tap never broadcasts on the operator's channels
+            raise ValueError("not one mesh message to a node")
+        self.proc.stdin.write((json.dumps({"cmd": "send", "ref": ref, "text": str(text), "ch": int(ch),
+                                           "to": to}) + "\n").encode())
+        await self.proc.stdin.drain()
+        log.info("mesh: sending %d bytes outside the chat%s", len(str(text).encode()), f" to {to}" if to else "")
 
     async def _transmit(self, rec):
         """Hand REC to the bridge (a first send, a resend, the next part)."""

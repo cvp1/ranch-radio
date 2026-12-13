@@ -28,6 +28,21 @@ Config (the host file's addons block):
             "key": "~/.config/radio-remote/bbs-mail.key",   mail sealed with it (made on first start)
             "keep_read_days": 30}                       read mail kept this long
 
+A shared node (2026-12-13, for Mesh Station): "node": "mesh" in place of
+"port" (and no "keys") runs the BBS on the Mesh add-on's node (its first)
+instead of a node of its own. It taps that engine (mesh.py taps): it hears
+what the node hears, and a DM that is a whole BBS command (bbs_core
+is_command) is the BBS's: answered, and kept out of the owner's chat and
+its log (mail words in a command never land there in clear). Any other DM
+is the owner's, untouched and unanswered: a shared node is always
+"commands_only" (also settable on a node of its own), with no welcome on
+first contact. Replies and notices go through mesh.py send_raw: DMs
+only, outside the chat, under the same airtime caps as below. It follows
+the Mesh switch: off, the BBS says the node isn't connected; on again, it
+takes the new engine. Refused at start: no Mesh add-on, or a Mesh node
+with an MQTT "feed" (the bridge publishes every decoded packet, and the
+commands' words would go to the broker).
+
 On the air, it only ever answers: a reply to a DM, and a new-mail notice to
 a node that has mail waiting. It never broadcasts. Airtime (SPEC P4): one
 packet every SEND_GAP_S, at most HOUR_MAX an hour (urgent notices aside),
@@ -79,6 +94,7 @@ import listen_plan  # noqa: E402
 log = logging.getLogger("addons.bbs")
 
 RESTART_S = (5.0, 15.0, 60.0)   # wait before restarting the bridge, growing while the node stays away
+SHARE_TICK_S = 1.0              # a shared node: how often the Mesh engine is looked for (a switch-on makes a new one)
 SEND_GAP_S = 3.0                # between packets we send: give the channel room
 HOUR_MAX = 120                  # packets an hour, urgent notices aside
 QUEUE_MAX = 50
@@ -142,13 +158,28 @@ class Bbs(Addon):
 
     def __init__(self, host, opts):
         super().__init__(host, opts)
-        if not opts.get("port"):
-            raise ValueError("bbs needs a \"port\": the BBS's own node (as the Mesh block's port)")
+        node = opts.get("node")
+        if node is not None and node != "mesh":
+            raise ValueError("bbs node: \"mesh\" (share the Mesh add-on's node), or leave it out and give a \"port\"")
+        self.shared = node == "mesh"
+        if self.shared and opts.get("port"):
+            raise ValueError("bbs: a \"port\" (a node of its own) or \"node\": \"mesh\" (the Mesh node), not both")
+        if not self.shared and not opts.get("port"):
+            raise ValueError("bbs needs a \"port\": the BBS's own node (as the Mesh block's port), "
+                             "or \"node\": \"mesh\" to share the Mesh add-on's node")
+        commands_only = opts.get("commands_only", self.shared)
+        if not isinstance(commands_only, bool):
+            raise ValueError("bbs commands_only: true or false")
+        if self.shared and not commands_only:      # someone's own node: their friends' DMs are never the BBS's
+            raise ValueError("bbs: a shared node answers commands only (commands_only can't be false)")
         keys = opts.get("keys") or []
         if not isinstance(keys, list) or not all(isinstance(k, str) and "=" in k for k in keys):
             raise ValueError("bbs keys: a list of \"NAME=FILE\"")
-        self.cmd = [os.path.expanduser(opts.get("python", "~/.local/share/venvs/meshtastic/bin/python")),
-                    os.path.expanduser(opts.get("bridge", str(HERE / "mesh_bridge.py"))), opts["port"]]
+        if self.shared and keys:
+            raise ValueError("bbs keys: the Mesh node's own; a shared node takes none here")
+        self.cmd = None if self.shared else [
+            os.path.expanduser(opts.get("python", "~/.local/share/venvs/meshtastic/bin/python")),
+            os.path.expanduser(opts.get("bridge", str(HERE / "mesh_bridge.py"))), opts["port"]]
         for k in keys:
             self.cmd += ["--key", os.path.expanduser(k)]
         self.db_path = os.path.expanduser(opts.get("db", "~/.local/state/radio-remote/bbs.sqlite"))
@@ -173,7 +204,7 @@ class Bbs(Addon):
             raise ValueError("bbs aliases: {\"name\": \"!nodeid\"}")
         self.cfg = {"name": opts.get("name"), "info": opts.get("info"), "boards": boards, "aliases": aliases,
                     "sysops": _ids(opts, "sysops") or [], "members": _ids(opts, "members"), "posting": posting,
-                    "keep_read_days": keep}
+                    "keep_read_days": keep, "commands_only": commands_only}
         self.fed = self._fed_opts(opts.get("post_office"))
         if self.fed:
             self.cfg.update(po=self.fed["name"], peers=[p["name"] for p in self.fed["peers"]],
@@ -308,6 +339,7 @@ class Bbs(Addon):
 
     def _reset(self):
         self.proc = None
+        self._eng = None                # shared: the Mesh engine our tap is on (a new one each Mesh switch-on)
         self.connected, self.error = False, None
         self.down_t = time.time()
         self.me = None
@@ -351,8 +383,23 @@ class Bbs(Addon):
         both = _ports(self.opts["port"]) & theirs
         return f"the Mesh add-on uses {', '.join(sorted(both))} too" if both else None
 
+    def _mesh(self):
+        addons = getattr(self.host, "addons", None)
+        return addons.get("mesh") if addons else None
+
+    def _share_refused(self):
+        """Why the Mesh node can't be shared, or None. A node whose traffic goes
+        to an MQTT feed would hand the broker every command's words, mail
+        included (mesh_bridge publishes each decoded packet): refused."""
+        mesh = self._mesh()
+        if mesh is None:
+            return "no Mesh add-on on this station to share a node with"
+        if (mesh.opts or {}).get("feed"):
+            return "the Mesh node publishes what it hears to an MQTT feed, and BBS mail must not go there"
+        return None
+
     async def start(self):
-        why = self._clash()
+        why = self._share_refused() if self.shared else self._clash()
         if why:
             raise RuntimeError(why)
         self._reset()
@@ -376,7 +423,8 @@ class Bbs(Addon):
             log.warning("BBS mailbox: %d mail in clear in a sealed mailbox, not read as mail", self.core.clear_refused)
             self._note(f"{self.core.clear_refused} mail in clear in a sealed mailbox: not read as mail")
         self.core.prune(time.time())
-        self._task = asyncio.create_task(self._supervise(), name="bbs-bridge")
+        self._task = asyncio.create_task(self._share_loop() if self.shared else self._supervise(),
+                                         name="bbs-share" if self.shared else "bbs-bridge")
         self._sender = asyncio.create_task(self._send_loop(), name="bbs-send")
         if self.fed:
             await self._fed_start()
@@ -438,6 +486,7 @@ class Bbs(Addon):
                 await asyncio.wait_for(self.proc.wait(), 5)
             except (TimeoutError, OSError):
                 self.proc.kill()
+        self._detach()
         self.connected = False
         if self.core:
             self.core.close()
@@ -976,6 +1025,79 @@ class Bbs(Addon):
         async for raw in stream:
             log.info("bridge: %s", raw.decode(errors="replace").rstrip())
 
+    # --- a shared node: the Mesh add-on's (mesh.py taps; "node": "mesh")
+
+    async def _share_loop(self):
+        """Keep our tap on the Mesh add-on's engine (its first node): a new
+        one comes with every switch-on, and none while it is off."""
+        last_prune = time.time()
+        while not self._closing:
+            try:
+                self._share_tick()
+                if time.time() - last_prune > PRUNE_EVERY_S and self.core:
+                    last_prune = time.time()
+                    n = self.core.prune(last_prune)
+                    if n:
+                        self._note(f"pruned {n} old mail and bulletins")
+            except Exception:                   # noqa: BLE001 - next tick tries again
+                log.exception("BBS: sharing the Mesh node")
+            await asyncio.sleep(SHARE_TICK_S)
+
+    def _share_tick(self):
+        addons = getattr(self.host, "addons", None)
+        eng = addons.engine("mesh") if addons else None     # as the station's winlink: off reads as none
+        if eng is not self._eng:
+            self._detach()
+            if eng is not None:
+                self._eng = eng
+                eng.taps.append(self._tap)
+                me = ((eng.info or {}).get("me") or {})
+                if me.get("id"):
+                    self._on_bridge({"ev": "info", "me": me})
+                if eng.nodes:
+                    self.core.set_nodes(eng.nodes)
+                log.info("BBS on the Mesh node %s", eng.cmd[2] if getattr(eng, "cmd", None) else "")
+        if eng is None:
+            state = (False, "the Mesh add-on is off")
+        else:
+            state = (bool(eng.connected), None if eng.connected else (eng.error or "the Mesh node is not connected"))
+        if state != (self.connected, self.error):
+            self._status(*state)
+
+    def _detach(self):
+        if self._eng is not None:
+            try:
+                self._eng.taps.remove(self._tap)
+            except ValueError:
+                pass
+            self._eng = None
+        self._by_ref.clear()
+        self._by_id.clear()
+
+    def _tap(self, m):
+        """Every event of the Mesh node's bridge, after the engine's; a DM
+        before it: True claims it (a BBS command, kept out of the owner's chat
+        and its log, as the BBS's mail stays sealed). Not a command: the
+        owner's, untouched, and no reply (bbs_core commands_only)."""
+        if self.core is None:
+            return False
+        ev = m.get("ev")
+        if ev == "gone":                        # the bridge restarted: our sends in flight are lost
+            self._by_ref.clear()
+            self._by_id.clear()
+            return False
+        if ev == "msg":
+            frm = str(m.get("from") or "").lower()
+            if (not m.get("dm") or m.get("emoji") or m.get("via") == "feed" or not NODE_ID.match(frm)
+                    or frm == (self.me or {}).get("id") or not self.core.is_command(m.get("text") or "")):
+                return False
+            self._on_dm(frm, m.get("text") or "", int(m.get("ch") or 0), time.time())
+            return True
+        if ev == "status":
+            return False                        # _share_tick reads the engine's own
+        self._on_bridge(m)
+        return False
+
     # --- bridge -> BBS
 
     def _status(self, connected, error):
@@ -1081,14 +1203,22 @@ class Bbs(Addon):
             if not item["urgent"] and self._hour_used(now) >= HOUR_MAX:
                 self._note(f"to {self.core.label(item['to'])} dropped: {HOUR_MAX} packets this hour already")
                 continue
-            self._ref += 1
-            self._by_ref[self._ref] = item
+            eng = self._eng if self.shared else None
+            if eng is not None:                 # the Mesh node's: outside its chat (mesh.py send_raw)
+                ref = eng.raw_ref()
+            else:
+                self._ref += 1
+                ref = self._ref
+            self._by_ref[ref] = item            # before the write: its "sent" may come back first
             try:
-                self.proc.stdin.write((json.dumps({"cmd": "send", "ref": self._ref, "text": item["text"],
-                                                   "ch": item["ch"], "to": item["to"]}) + "\n").encode())
-                await self.proc.stdin.drain()
-            except (OSError, ConnectionError) as e:
-                self._by_ref.pop(self._ref, None)
+                if eng is not None:
+                    await eng.send_raw(ref, item["text"], item["ch"], item["to"])
+                else:
+                    self.proc.stdin.write((json.dumps({"cmd": "send", "ref": ref, "text": item["text"],
+                                                       "ch": item["ch"], "to": item["to"]}) + "\n").encode())
+                    await self.proc.stdin.drain()
+            except (OSError, ConnectionError, ValueError) as e:
+                self._by_ref.pop(ref, None)
                 self._note(f"send to {self.core.label(item['to'])} failed: {e}")
                 continue
             self.sent_t.append(now)
@@ -1096,6 +1226,8 @@ class Bbs(Addon):
             await asyncio.sleep(SEND_GAP_S)
 
     def _live(self):
+        if self.shared:
+            return self._eng is not None and self._eng._live()
         return self.connected and self.proc is not None and self.proc.returncode is None
 
     # --- pages
@@ -1107,7 +1239,9 @@ class Bbs(Addon):
         self.emit({"activity": rec})
 
     def snapshot(self):
-        return {"connected": self.connected, "error": self.error, "me": self.me, "port": self.opts["port"],
+        return {"connected": self.connected, "error": self.error, "me": self.me,
+                "port": "the Mesh node (shared)" if self.shared else self.opts["port"],
+                "commands_only": self.cfg["commands_only"],
                 "queue": len(self.queue), "hour": self._hour_used(time.time()), "hour_max": HOUR_MAX,
                 "activity": list(self.activity)[:40],
                 "skeds": self._sked_view(),
