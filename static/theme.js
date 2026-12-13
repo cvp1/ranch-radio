@@ -16,6 +16,8 @@ const theme = (() => {
     ["amber", "Amber", "#0c0905", "#ffb547"],
     ["sandstone", "Sandstone", "#120b09", "#e8875b"],
     ["aurora", "Aurora", "#0b0816", "#b18cff"],
+    ["forest", "Forest", "#070d0a", "#a6e05c"],
+    ["rose", "Rose", "#110811", "#f472d0"],
     ["contrast", "High contrast", "#000000", "#ffd60a"],
     ["x6200", "X6200 (OpenX6X00)", "#08090c", "#e5a823"],
   ];

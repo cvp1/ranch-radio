@@ -93,6 +93,55 @@
   --on-accent: #0b0816;
 }
 
+/* Forest and Rose (2026-12-13): the two hues the set lacked, green and pink.
+   Forest's accent is a leaf green leaning yellow (hue ~90), so it stays apart
+   from --ok's emerald (~160), which still means "working". Rose's is a fuchsia
+   pink (~315), away from body.tx's red (~355), so going on the air still reads
+   as a change of colour. */
+:root[data-theme="forest"] {
+  --bg: #070d0a;
+  --panel: rgba(170, 230, 190, 0.035);
+  --panel-hi: rgba(170, 230, 190, 0.065);
+  --line: rgba(170, 230, 190, 0.095);
+  --line-hi: rgba(170, 230, 190, 0.19);
+  --text: #e6f2ea;
+  --muted: #93ab9c;
+  --dim: #4f6457;
+  --ghost: rgba(170, 230, 190, 0.05);
+  --accent: #a6e05c;
+  --accent-rgb: 166, 224, 92;
+  --accent-hi: #c4ee8f;
+  --warm: #f2b84e;
+  --warm-rgb: 242, 184, 78;
+  --ok: #34d399;
+  --ok-rgb: 52, 211, 153;
+  --deep: #040805;
+  --well: #0c1510;
+  --on-accent: #070d0a;
+}
+
+:root[data-theme="rose"] {
+  --bg: #110811;
+  --panel: rgba(255, 170, 225, 0.035);
+  --panel-hi: rgba(255, 170, 225, 0.065);
+  --line: rgba(255, 170, 225, 0.095);
+  --line-hi: rgba(255, 170, 225, 0.19);
+  --text: #f6e9f2;
+  --muted: #b39aac;
+  --dim: #67505f;
+  --ghost: rgba(255, 170, 225, 0.05);
+  --accent: #f472d0;
+  --accent-rgb: 244, 114, 208;
+  --accent-hi: #f8a5e2;
+  --warm: #ffb36b;
+  --warm-rgb: 255, 179, 107;
+  --ok: #4ade80;
+  --ok-rgb: 74, 222, 128;
+  --deep: #0a040a;
+  --well: #1a0d18;
+  --on-accent: #110811;
+}
+
 /* For the bright room and tired eyes: black, white, bold lines, yellow. */
 :root[data-theme="contrast"] {
   --bg: #000;
@@ -201,6 +250,27 @@
   --need-unconf-rgb: 220, 160, 255;
   --need-call-rgb: 100, 230, 255;
   --need-none-rgb: 157, 149, 189;
+  --spot-pota-rgb: 74, 222, 128;
+}
+:root[data-theme="forest"] {
+  --need-dxcc-rgb: 255, 99, 99;
+  --need-band-rgb: 255, 150, 70;
+  --need-mode-rgb: 250, 215, 100;
+  --need-grid-rgb: 120, 160, 255;
+  --need-unconf-rgb: 200, 145, 240;
+  --need-call-rgb: 90, 225, 245;
+  --need-none-rgb: 147, 171, 156;
+  --spot-pota-rgb: 52, 211, 153;
+}
+/* Rose: DXCC leans orange-red and unconfirmed violet, both away from the pink accent. */
+:root[data-theme="rose"] {
+  --need-dxcc-rgb: 255, 90, 80;
+  --need-band-rgb: 255, 155, 70;
+  --need-mode-rgb: 255, 220, 110;
+  --need-grid-rgb: 125, 165, 255;
+  --need-unconf-rgb: 190, 150, 255;
+  --need-call-rgb: 95, 225, 250;
+  --need-none-rgb: 179, 154, 172;
   --spot-pota-rgb: 74, 222, 128;
 }
 /* X6200: bright enough over the gauss waterfall's blues and greens. */

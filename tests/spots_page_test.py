@@ -313,7 +313,7 @@ try:
 
     # ---- every theme sets the need colours (no fallback)
     VARS = ["dxcc", "band", "mode", "grid", "unconf", "call", "none"]
-    th = json.loads(F("""JSON.stringify(['classic', 'midnight', 'amber', 'sandstone', 'aurora', 'contrast', 'x6200'].map((t) => {
+    th = json.loads(F("""JSON.stringify(['classic', 'midnight', 'amber', 'sandstone', 'aurora', 'forest', 'rose', 'contrast', 'x6200'].map((t) => {
         document.documentElement.dataset.theme = t;
         const cs = getComputedStyle(document.documentElement);
         return [t, [...%s.map((v) => '--need-' + v + '-rgb'), '--spot-pota-rgb']
@@ -321,7 +321,7 @@ try:
           cs.getPropertyValue('--need-dxcc-rgb').trim()];
       }))""" % json.dumps(VARS)))
     check("themes: every theme sets all eight spot colours", [t[:2] for t in th], [[t[0], True] for t in th])
-    check("  and they differ by theme", len({t[2] for t in th}), 7)
+    check("  and they differ by theme", len({t[2] for t in th}), len(th))
 finally:
     if b:
         b.close()
