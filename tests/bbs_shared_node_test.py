@@ -111,7 +111,7 @@ for text, want in [("?", True), ("L", True), ("l", True), ("W", True), ("I", Tru
                    ("S nobody hi", False), ("P nosuchboard hi", False), ("P general", False),
                    ("B there soon", False), ("L8r", False), ("", False), ("S @x@ y", False),
                    ("R ²", False), ("R \u0662", False), ("R\n2", True), ("R\u00a02", True)]:
-    check(f"is_command {text!r}", core.is_command(text), want)
+    check(f"is_command {ascii(text)}", core.is_command(text), want)   # ascii: a Windows console can't print every digit
 
 now = 1_800_000_000.0
 check("commands-only: a friend's DM, no reply", core.handle("!0000cafe", "I think so", now), (None, None))
@@ -124,7 +124,7 @@ check("commands-only: a chatty friend's ? still answered (chat isn't counted)", 
 check("commands-only: no welcome on a first command", "Welcome" in reply, False)
 for text in ("R\n2", "R\u00a02"):    # review 2026-12-13: claimed by is_command, read as no command by handle
     reply, _ = core.handle("!0000cafe", text, now + 40)
-    check(f"handle reads {text!r} as is_command does (an answer, not silence)", reply, "No mail 2 for you. L lists yours.")
+    check(f"handle reads {ascii(text)} as is_command does (an answer, not silence)", reply, "No mail 2 for you. L lists yours.")
 core.close()
 
 
