@@ -861,6 +861,13 @@ class LogSync:
         log.info("logsync: Wavelog pull: %d record(s), %d matched, %d new%s%s", len(recs), len(found), added,
                  " (backfill: held)" if first and added else "",
                  f", {skipped} not ours (adopt_wavelog off)" if skipped else "")
+        if added:
+            # The needs index counts what the ledger holds; a QSO taken in
+            # from Wavelog (the first-start backfill too) must reach it now,
+            # not at the daily rebuild. cvptp 2026-12-01: the start-up build
+            # read the ledger before the backfill's 8037 QSOs landed, and
+            # the Roster called every station new for a day.
+            self._needs_dirty = True
         if added and not first:
             for e in self.wake.values():
                 e.set()
@@ -923,9 +930,10 @@ class LogSync:
             else:
                 for qid, f in found.items():
                     if (f.get("QSL_RCVD") or "Y").upper() == "Y":
-                        self.ledger.set(qid, "lotw", "confirmed",
-                                        only_from=("submitted", "unknown", "pending", "held_backfill", "held",
-                                                   "accepted"))
+                        if self.ledger.set(qid, "lotw", "confirmed",
+                                           only_from=("submitted", "unknown", "pending", "held_backfill", "held",
+                                                      "accepted")):
+                            self._needs_dirty = True     # a new confirmation: the needs index counts it
             last = head.get(last_field)
             if last:
                 self.ledger.set_cursor(cur_name, last.strip())
@@ -966,7 +974,9 @@ class LogSync:
             found = self._matches(recs)
             for qid, rec in found.items():
                 st = "confirmed" if (rec.get("APP_QRZLOG_STATUS") or "").upper() == "C" else "sent"
-                self.ledger.set(qid, "qrz", st, only_from=("pending", "unknown", "held_backfill", "held", "sent"))
+                if self.ledger.set(qid, "qrz", st, only_from=("pending", "unknown", "held_backfill", "held", "sent")) \
+                        and st == "confirmed":
+                    self._needs_dirty = True         # a new confirmation: the needs index counts it
             total += len(recs)
             matched += len(found)
             ids = [int(r["APP_QRZLOG_LOGID"]) for r in recs if (r.get("APP_QRZLOG_LOGID") or "").isdigit()]
