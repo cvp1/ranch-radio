@@ -147,8 +147,14 @@ try:
     print("\n# the station page at 390x844", flush=True)
     b.goto(f"http://127.0.0.1:{ST}/")
     b.wait("document.querySelector('#conn b')?.textContent === 'Connected' && matchMedia('(width: 390px)').matches", 20)
-    bar = b.wait("(() => { const n = document.querySelector('#st-bottom'); if (!n || getComputedStyle(n).display === 'none') return null; "
-                 "return [...n.querySelectorAll('.st-btab')].map((a) => a.firstChild.textContent.trim()); })()", 10)
+    tabs = ("(() => { const n = document.querySelector('#st-bottom'); if (!n || getComputedStyle(n).display === 'none') return null; "
+            "return [...n.querySelectorAll('.st-btab')].map((a) => a.firstChild.textContent.trim()); })()")
+    # The bar draws before the station has heard from its radio, so its first
+    # form has no Radio button: wait for the one with it, then read whatever
+    # is there (a bar that never gets it still fails below). Taking the first
+    # bar drawn failed on CI's slower shards (2026-12-14, PR 298 shard 1, twice).
+    b.wait(f"({tabs} || []).includes('Radio')", 15)
+    bar = b.js(tabs)
     # No Winlink or packet here, so no Messages button (2026-12-12, UX build
     # PR 6a: it was an empty, dimmed slot).
     check("a bottom tab bar: Shack, Radio, Mesh, More", bar, ["Shack", "Radio", "Mesh", "More"])
