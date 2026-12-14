@@ -1907,6 +1907,9 @@ def make_app(station, args, rigctl_sock=None, rigctl_adopted=()):
         facts = {"rig_connected": bool(st.get("connected")), "tx": bool(st.get("tx")),
                  "tx_stopped": station.tx_stopped is not None, "winlink_armed": bool(station.winlink_armed),
                  "rigctl_clients": int(station.rigctl_clients or 0)}
+        for k in ("reopens", "collisions"):   # CI-V: port reopens for silence, collisions seen
+            if isinstance(getattr(station.radio, k, None), int):
+                facts[f"civ_{k}"] = getattr(station.radio, k)
         return facts, ([] if facts["rig_connected"] else ["rig not connected"])
     app.router.add_get("/healthz", webguard.healthz("radio", health, authorised))
     if station.addons is not None:
