@@ -1952,8 +1952,8 @@ rafLoop(() => {
 // of the station page, the station calls it directly (same origin, /r/<id>/).
 // A direct call, not postMessage: the bar's click activates this same-origin
 // frame too, and a synchronous call keeps the AudioContext inside that click
-// on stricter browsers. Receive only: nothing here sends the radio server a
-// message, so it never keys, retunes, or claims PTT or a Winlink session.
+// on stricter browsers. Receive only, but for ptt(): nothing else here sends
+// the radio server a message, so it never retunes or claims a Winlink session.
 function frameChanged() {
   const f = window.rrFrame;
   if (!f || typeof f.onchange !== "function") return;
@@ -2062,6 +2062,16 @@ if (document.documentElement.classList.contains("embedded")) {
     },
     listen,
     listening: running,
+    // Space held on the station page, outside this frame (2026-12-14): the
+    // radio pane keys exactly as a press of its own PTT would, and only when
+    // that button is enabled (armed, connected, no STOP TX, no Winlink, in
+    // band); pttDown keeps every one of its own refusals. The station can't
+    // arm: nothing keys unless the operator armed TX on this page.
+    // The one exception to "receive only" above.
+    ptt(down) {
+      if (!down) { pttUp(); return; }
+      if (!$("#ptt").disabled) pttDown();
+    },
     // PR 4a (2026-11-19): the station's spots for this radio, drawn as labels
     // on the scope. Nothing goes to the radio server from here.
     spots(list) { scope.setSpots(list); },
