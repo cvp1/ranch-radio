@@ -77,6 +77,7 @@ class FakeCiv:
         self._capture = None            # the worker's replies, held back to apply the ack delay
         self.tune_s = tune_s            # None = the tune never finishes
         self.mute = False               # True = reads frames, answers none (radio switched off)
+        self.jam_ptt = 0                # the next N PTT frames collide: jammer sent, frame dropped
         self.ignore = set()             # cmd bytes or (cmd, sub) whose sets are acked but not applied
         # As a real G90 does: a 1A 06 set is acked but not applied, and a
         # 1A 06 read then echoes the value set.
@@ -264,6 +265,15 @@ class FakeCiv:
             if self.mute:
                 with self.lock:
                     self._pending -= 1
+                continue
+            if self.jam_ptt and f.is_ptt():
+                # A CI-V collision: the radio jams the bus (FC FC ...) and
+                # drops the frame, unapplied and unanswered.
+                with self.lock:
+                    self.jam_ptt -= 1
+                    self._pending -= 1
+                    self.answered.append((time.monotonic(), f))
+                self._write_frame(b"\xfc\xfc\xfc\xfd")
                 continue
             replies = self._capture = []
             computed = time.monotonic()     # the reply describes the state as of now

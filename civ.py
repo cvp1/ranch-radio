@@ -151,6 +151,43 @@ TUNE_OURS_S = 30.0   # a tune we started counts as ours this long at most
 # Frames that must keep strict order: they start or stop a transmission.
 ORDERED_KEYS = {"tx", "tuner", "cw"}
 
+# --- A port that stays open while the radio goes quiet (2026-12-14) ----------
+# A Mac station's IC-7300 stopped sending at 07:37:27 with the USB port still open:
+# every frame we wrote still reached it (JTDX kept keying and QSYing through
+# rigctl for 12 minutes), not one byte came back, and the page said "Radio not
+# responding" until the server restarted. Only an OSError reopened the port, so
+# nothing else ever would. A reopen cleared it at once (the cause, the radio's
+# USB bridge or the host driver, is not known). Now a radio silent this long
+# with the port open gets the port reopened, the wait doubling up to the cap
+# while it stays silent (a G90 switched off behind a USB adapter that stays
+# plugged in). Never while a transmission of ours is on the air or queued, or
+# while an ATU tune of ours may still run (the IC-7300 goes quiet ~1 s to tune).
+REOPEN_AFTER_S = 10.0
+REOPEN_MAX_S = 60.0
+
+# --- CI-V collisions ----------------------------------------------------------
+# CI-V is one half-duplex bus: a frame we write while the radio is sending
+# collides with it (on the IC-7300's USB port when it is linked to the REMOTE
+# jack, and on any radio behind a CI-V cable). The radio answers a collision
+# with its jammer code, FC FC, and drops the frame. Only the jammer counts:
+# a garbled frame can't be told from another device's traffic on a shared
+# bus. Three things here: don't start a frame while one of the radio's is
+# still arriving (waiting at most BUS_IDLE_MAX_S, since the scope stream can
+# keep the bus busy); count collisions and say so, once a minute at most;
+# and send a PTT frame again, once, when a collision hit it, so a jammed unkey
+# can't leave the radio keyed. A key-down is resent only if STOP TX hasn't run
+# since it went out and nothing else is queued behind it.
+JAMMER = b"\xfc\xfc"
+BUS_IDLE_S = 0.005       # a radio frame still arriving: bytes this recent
+BUS_IDLE_MAX_S = 0.02    # wait at most this long for the radio's frame to end
+ACK_WAIT_S = 0.08        # the pump's wait for an answer to each frame
+COLLISION_LOG_S = 60.0
+
+
+class _Reopen(Exception):
+    """The watchdog asked the pump to close and reopen the port."""
+
+
 # --- CW messages (CI-V 17), 2026-11-29 ----------------------------------------
 # From Hamlib's icom.c (icom_send_morse / icom_stop_morse, read 2026-11-29):
 # 17 <ASCII text>, at most 30 characters a frame; 17 FF stops the keyer. Key
@@ -248,6 +285,19 @@ class CivRadio(Radio):
         self._tasks = []
         self._last_rx = 0.0
         self._was_silent = False   # the watchdog saw the radio go quiet
+        self._opened_at = 0.0      # monotonic time the port was last opened
+        self.reopen_after_s = REOPEN_AFTER_S   # silence before the first reopen
+        self.reopen_max_s = REOPEN_MAX_S
+        self._reopen_backoff = 0.0  # 0 = no reopen yet this silence; then doubles to the cap
+        self._reopen = False       # the watchdog asks the pump to reopen the port
+        self.reopens = 0           # reopens for silence (status and tests)
+        self._rx_at = 0.0          # monotonic time bytes last arrived
+        self._ack = asyncio.Event()            # an OK/NG arrived
+        self._collided_at = 0.0    # monotonic time of the last collision seen
+        self.collisions = 0        # collisions seen since start
+        self._collisions_logged = 0
+        self._collision_log_at = 0.0
+        self._stop_gen = 0         # bumped by drop_pending_keys (STOP TX)
         self._slow_i = 0
         self._meter_i = 0
         if caps.get("data_off_mod"):
@@ -278,6 +328,7 @@ class CivRadio(Radio):
         disconnect, a limit; panel pb34973ec68 F6): drop only a trailing
         key-down with no unkey queued after it, the one being released.
         Another client's completed ON/OFF pair stays, in order."""
+        self._stop_gen += 1   # a collided key-down is never resent after this
         if unpaired_only:
             for i in range(len(self._ordered) - 1, -1, -1):
                 key, frame = self._ordered[i]
@@ -451,6 +502,8 @@ class CivRadio(Radio):
                 await asyncio.sleep(3)
                 continue
             log.info("opened %s at %d baud", self.port, self.baud)
+            self._opened_at = time.monotonic()
+            self._rx.clear()
             loop.add_reader(self.fd, self._on_readable)
             if self.caps["scope"]:
                 # Scope on, and stream waveform data over CI-V.
@@ -464,6 +517,8 @@ class CivRadio(Radio):
                 self._was_silent = True
             try:
                 await self._pump()
+            except _Reopen:
+                pass    # the watchdog said why
             except OSError as e:
                 log.warning("serial error: %s", e)
             self._close()
@@ -474,19 +529,35 @@ class CivRadio(Radio):
         while True:
             if self.fd is None:
                 raise OSError("port closed")
+            if self._reopen:
+                self._reopen = False
+                raise _Reopen()
+            # Wait for the bus BEFORE taking a frame off the queues: STOP TX
+            # drops a queued key-down, and one already taken would go out
+            # after the latch (the 2026-11-23 blip). Nothing awaits between
+            # taking the frame and writing it.
+            await self._wait_bus_idle()
+            if self.fd is None:
+                raise OSError("port closed")
+            key = None
             if self._ordered:
-                _, frame = self._ordered.popleft()
+                key, frame = self._ordered.popleft()
             elif self._cmds:
                 _, frame = self._cmds.popitem(last=False)
             else:
                 frame = self._next_poll()
+            gen = self._stop_gen
             self._reply.clear()
+            self._ack.clear()
+            sent_at = time.monotonic()
             self._write(frame)
             # Half-duplex courtesy: wait for the radio to answer (or give up).
             try:
-                await asyncio.wait_for(self._reply.wait(), 0.08)
+                await asyncio.wait_for(self._reply.wait(), ACK_WAIT_S)
             except TimeoutError:
                 pass
+            if key == "tx" and is_ptt_frame(frame):
+                await self._resend_if_collided(frame, sent_at, gen)
             if not self.state["connected"]:
                 # Radio silent (off?): poll gently instead of hammering it.
                 self._wake.clear()
@@ -494,6 +565,50 @@ class CivRadio(Radio):
                     await asyncio.wait_for(self._wake.wait(), 0.5)
                 except TimeoutError:
                     pass
+
+    async def _wait_bus_idle(self):
+        """Don't start a frame into one the radio is still sending (a
+        collision): wait while a partial frame sits in the parser and its
+        bytes are recent, at most BUS_IDLE_MAX_S."""
+        end = time.monotonic() + BUS_IDLE_MAX_S
+        while (PREAMBLE in self._rx and time.monotonic() - self._rx_at < BUS_IDLE_S
+               and time.monotonic() < end):
+            await asyncio.sleep(0.002)
+
+    async def _resend_if_collided(self, frame, sent_at, gen):
+        """A PTT frame a collision hit (the radio's jammer after it went out,
+        and no OK/NG for it) goes out once more. An unkey always; a
+        key-down only if no STOP TX / release ran since it was written and
+        nothing is queued behind it (that next frame decides instead)."""
+        if self._ack.is_set() or self._collided_at < sent_at:
+            return
+        if frame[6] == 1 and (gen != self._stop_gen or self._ordered):
+            log.warning("CI-V collision hit a key-down; not resent (released or superseded)")
+            return
+        log.warning("CI-V collision hit %s; sending it again",
+                    "the key-down" if frame[6] else "the unkey")
+        await self._wait_bus_idle()
+        if self.fd is None:
+            raise OSError("port closed")
+        if frame[6] == 1 and (gen != self._stop_gen or self._ordered):
+            return   # STOP TX or a new frame arrived during the wait
+        self._reply.clear()
+        self._ack.clear()
+        self._write(frame)
+        try:
+            await asyncio.wait_for(self._reply.wait(), ACK_WAIT_S)
+        except TimeoutError:
+            pass
+
+    def _collision(self):
+        self.collisions += 1
+        self._collided_at = time.monotonic()
+        now = self._collided_at
+        if now - self._collision_log_at >= COLLISION_LOG_S:
+            # Edge-triggered: the first one says so, then once a minute at most.
+            log.warning("CI-V collisions: %d since the last report (%d in all)",
+                        self.collisions - self._collisions_logged, self.collisions)
+            self._collision_log_at, self._collisions_logged = now, self.collisions
 
     def _next_poll(self):
         self._tick += 1
@@ -513,6 +628,28 @@ class CivRadio(Radio):
                 log.warning("radio stopped answering")
                 self._was_silent = True
                 self._update(connected=False)
+            if self._reopen_due(time.monotonic()):
+                silent = time.monotonic() - max(self._last_rx, self._opened_at)
+                # Edge-triggered: the first reopen of a silence says so.
+                (log.debug if self._reopen_backoff else log.warning)(
+                    "radio silent %.0f s with %s open: reopening the port", silent, self.port)
+                self.reopens += 1
+                self._reopen_backoff = min(
+                    (self._reopen_backoff or self.reopen_after_s) * 2, self.reopen_max_s)
+                self._reopen = True
+                self._wake.set()
+
+    def _reopen_due(self, now):
+        """Silent this long with the port open, and nothing of ours on the air."""
+        if self.fd is None or self._reopen or self.state["connected"]:
+            return False
+        if now - max(self._last_rx, self._opened_at) < (self._reopen_backoff or self.reopen_after_s):
+            return False
+        if self._ours_on_air() or any(k in ("tx", "tuner") for k, _ in self._ordered):
+            return False   # a reopen mid-transmission: wait for the unkey (TX limit bounds it)
+        if self._tune_sent_at is not None and now - self._tune_sent_at < TUNE_OURS_S:
+            return False   # the radio goes quiet while it tunes
+        return True
 
     # -- receive --
 
@@ -527,6 +664,9 @@ class CivRadio(Radio):
             return
         if not chunk:
             return
+        self._rx_at = time.monotonic()
+        if JAMMER in chunk:
+            self._collision()
         self._rx += chunk
         while True:
             start = self._rx.find(PREAMBLE)
@@ -553,6 +693,7 @@ class CivRadio(Radio):
         if frm != self.addr or to not in (self.ctrl, 0x00):
             return  # our own echo, or traffic for someone else
         self._last_rx = time.monotonic()
+        self._reopen_backoff = 0.0
         if not self.state["connected"]:
             self._update(connected=True)
             if self.caps["scope"] and self._was_silent:
@@ -567,6 +708,8 @@ class CivRadio(Radio):
             self._handle_scope(body)
             return
         self._reply.set()
+        if cmd in (OK, NG):
+            self._ack.set()
 
         if cmd == NG:
             last = self._last_written
