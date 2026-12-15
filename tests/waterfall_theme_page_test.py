@@ -13,6 +13,7 @@ browser as "rr.wf". Against a simulated IC-7300's page, with real clicks:
       fixed "X6200 (gauss)" palette is the same 256 colours (the copy in
       theme.js has not drifted from themes.css)
   W5. the pick survives a reload
+  W8. a Nexus theme's Match theme is its paired Nexus palette (Console: Blue)
   W6. a pick repaints the whole waterfall already drawn, not only new rows:
       every pixel of the history is its level's colour in the new palette,
       read at once after the click (operator report, 2026-12-15: "it just
@@ -108,9 +109,9 @@ try:
 
     # W1. Both lists; Match theme by default; the page's own palette.
     menu_open()
-    check("W1. the menu has a Theme and a Waterfall list",
-          b.js("[...document.querySelectorAll('.theme-menu .theme-head')].map((e) => e.textContent)"), ["Theme", "Waterfall"])
-    check("W1. seven waterfall palettes", b.js("document.querySelectorAll('.theme-menu [data-wf-id]').length"), 7)
+    check("W1. the menu has Theme, Nexus and Waterfall lists",
+          b.js("[...document.querySelectorAll('.theme-menu .theme-head')].map((e) => e.textContent)"), ["Theme", "Nexus", "Waterfall"])
+    check("W1. eleven waterfall palettes", b.js("document.querySelectorAll('.theme-menu [data-wf-id]').length"), 11)
     check("W1. Match theme is checked by default", b.js(CHECKED), "theme")
     check("W1. the scope draws the page's own palette", b.js(FIRST), [4, 6, 10])
     shot("menu")
@@ -137,6 +138,19 @@ try:
     theme_lut = b.js("Array.from(theme.wfLut())")
     pick("data-wf-id", "x6200")
     check("W4. the fixed X6200 palette is the theme's, all 256 colours", b.js("Array.from(theme.wfLut())") == theme_lut, True)
+
+    # W8. A Nexus theme's Match theme is its paired Nexus palette: Console -> Blue.
+    pick("data-theme-id", "nx-console")
+    check("W8. the theme changed", b.js("document.documentElement.dataset.theme"), "nx-console")
+    pick("data-wf-id", "theme")        # W4 left the fixed X6200 palette picked
+    check("W8. Match theme under Console: Nexus's Blue", b.js(FIRST), [0, 0, 16])
+    blue_lut = b.js("Array.from(theme.wfLut())")
+    pick("data-wf-id", "blue")
+    check("W8. the fixed Blue palette is Console's, all 256 colours", b.js("Array.from(theme.wfLut())") == blue_lut, True)
+    pick("data-wf-id", "theme")
+    click(".theme-pick > button")       # close
+    time.sleep(1)
+    shot("nexus-console")
 
     # W6. A pick repaints the history at once.
     b.wait(DEEP, 40)                    # rows 20..100 hold real lines, not the blank

@@ -9,7 +9,9 @@
 const theme = (() => {
   const KEY = "rr.theme";
   const DEFAULT = "midnight";
-  // [id, label, background, accent]: the swatch in the menu.
+  // [id, label, background, accent, group]: the swatch in the menu. Group
+  // "nexus" (2026-12-15): Nexus's dark themes (themes.css), under their own
+  // heading so the radio pages can match the Nexus app beside them.
   const THEMES = [
     ["midnight", "Midnight blue", "#060a18", "#6ea8ff"],
     ["classic", "Mint (classic)", "#07090d", "#39e1c6"],
@@ -20,6 +22,15 @@ const theme = (() => {
     ["rose", "Rose", "#110811", "#f472d0"],
     ["contrast", "High contrast", "#000000", "#ffd60a"],
     ["x6200", "X6200 (OpenX6X00)", "#08090c", "#e5a823"],
+    ["nx-amber-lcd", "Amber LCD", "#0c0a07", "#e9dcc3", "nexus"],
+    ["nx-green-lcd", "Green LCD", "#070a08", "#cfe3d1", "nexus"],
+    ["nx-blue-vfd", "Blue VFD", "#06090f", "#7fb6ff", "nexus"],
+    ["nx-midnight", "Midnight", "#000000", "#4cc9f0", "nexus"],
+    ["nx-slate", "Slate", "#14181f", "#88c4d6", "nexus"],
+    ["nx-lagoon", "Lagoon", "#001a20", "#66d1d6", "nexus"],
+    ["nx-ember", "Ember", "#1a1613", "#89c4c0", "nexus"],
+    ["nx-nebula", "Nebula", "#16151e", "#b79bfa", "nexus"],
+    ["nx-console", "Console", "#050709", "#6cb4c8", "nexus"],
   ];
   const known = (id) => THEMES.some((t) => t[0] === id);
 
@@ -96,6 +107,9 @@ const theme = (() => {
   // The waterfall's own palette (2026-12-15), chosen apart from the page's
   // theme and kept in "rr.wf": "theme" follows the theme (its --wf-stops, or
   // the page's own), the rest are fixed. [id, label, stops or null].
+  // Blue, Viridis, Inferno, Cividis, SDR green and Amber CRT are Nexus's
+  // (colormaps.ts, v1.26.1), sampled in linear light as Nexus draws them; each
+  // Nexus theme's Match theme is one of them (2026-12-15).
   // x6200 is the X6200 theme's --wf-stops (themes.css), copied:
   // tests/waterfall_theme_page_test.py fails when the two differ.
   const WF_KEY = "rr.wf";
@@ -107,8 +121,12 @@ const theme = (() => {
       "0.314 10 125 94, 0.376 26 161 63, 0.439 53 177 41, 0.502 95 169 29, 0.565 145 146 29, " +
       "0.627 195 119 38, 0.69 228 104 54, 0.753 242 104 77, 0.816 241 120 108, 0.878 235 153 148, " +
       "0.941 237 197 196, 1 255 255 255")],
-    ["viridis", "Viridis", [[0, [68, 1, 84]], [0.25, [59, 82, 139]], [0.5, [33, 145, 140]], [0.75, [94, 201, 98]], [1, [253, 231, 37]]]],
-    ["inferno", "Inferno", [[0, [0, 0, 4]], [0.25, [87, 16, 110]], [0.5, [188, 55, 84]], [0.75, [249, 142, 9]], [1, [252, 255, 164]]]],
+    ["blue", "Blue (Nexus)", [[0, [0, 0, 16]], [0.0625, [0, 9, 41]], [0.125, [0, 16, 56]], [0.1875, [0, 25, 74]], [0.25, [0, 37, 97]], [0.3125, [0, 45, 115]], [0.375, [0, 61, 137]], [0.4375, [0, 76, 158]], [0.5, [0, 88, 176]], [0.5625, [17, 113, 196]], [0.625, [27, 133, 213]], [0.6875, [56, 152, 228]], [0.75, [95, 175, 240]], [0.8125, [121, 194, 251]], [0.875, [172, 216, 255]], [0.9375, [219, 236, 255]], [1, [255, 255, 255]]]],
+    ["viridis", "Viridis", [[0, [68, 1, 84]], [0.0625, [70, 30, 106]], [0.125, [71, 45, 123]], [0.1875, [65, 67, 131]], [0.25, [59, 82, 139]], [0.3125, [52, 100, 141]], [0.375, [44, 114, 142]], [0.4375, [39, 131, 141]], [0.5, [33, 145, 140]], [0.5625, [37, 160, 134]], [0.625, [40, 174, 128]], [0.6875, [73, 188, 114]], [0.75, [94, 201, 98]], [0.8125, [141, 211, 78]], [0.875, [173, 220, 48]], [0.9375, [218, 226, 43]], [1, [253, 231, 37]]]],
+    ["cividis", "Cividis", [[0, [0, 34, 78]], [0.0625, [10, 45, 97]], [0.125, [18, 53, 112]], [0.1875, [44, 64, 110]], [0.25, [59, 73, 108]], [0.3125, [75, 84, 109]], [0.375, [87, 93, 109]], [0.4375, [100, 104, 112]], [0.5, [112, 113, 115]], [0.5625, [126, 125, 118]], [0.625, [138, 135, 121]], [0.6875, [152, 146, 119]], [0.75, [165, 156, 116]], [0.8125, [181, 168, 111]], [0.875, [195, 179, 105]], [0.9375, [227, 208, 85]], [1, [254, 232, 56]]]],
+    ["inferno", "Inferno", [[0, [0, 0, 4]], [0.0625, [17, 6, 46]], [0.125, [27, 12, 65]], [0.1875, [56, 12, 89]], [0.25, [74, 12, 107]], [0.3125, [100, 21, 108]], [0.375, [120, 28, 109]], [0.4375, [145, 37, 103]], [0.5, [165, 44, 96]], [0.5625, [188, 57, 84]], [0.625, [207, 68, 70]], [0.6875, [223, 89, 56]], [0.75, [237, 105, 37]], [0.8125, [244, 132, 26]], [0.875, [251, 154, 6]], [0.9375, [252, 212, 120]], [1, [252, 255, 164]]]],
+    ["sdr-green", "SDR green", [[0, [0, 0, 0]], [0.0625, [0, 19, 0]], [0.125, [0, 30, 0]], [0.1875, [0, 39, 0]], [0.25, [0, 57, 0]], [0.3125, [0, 72, 0]], [0.375, [0, 84, 0]], [0.4375, [0, 102, 0]], [0.5, [0, 120, 0]], [0.5625, [0, 136, 0]], [0.625, [12, 154, 12]], [0.6875, [30, 176, 30]], [0.75, [41, 195, 41]], [0.8125, [68, 211, 68]], [0.875, [123, 227, 123]], [0.9375, [157, 242, 157]], [1, [184, 255, 184]]]],
+    ["amber-crt", "Amber CRT", [[0, [0, 0, 0]], [0.0625, [13, 5, 0]], [0.125, [21, 11, 0]], [0.1875, [36, 20, 0]], [0.25, [56, 32, 0]], [0.3125, [70, 41, 0]], [0.375, [95, 59, 0]], [0.4375, [119, 77, 0]], [0.5, [138, 90, 0]], [0.5625, [169, 114, 0]], [0.625, [194, 133, 0]], [0.6875, [215, 151, 13]], [0.75, [233, 171, 35]], [0.8125, [250, 189, 47]], [0.875, [255, 207, 114]], [0.9375, [255, 224, 164]], [1, [255, 240, 200]]]],
     ["rainbow", "Rainbow", [[0, [0, 0, 40]], [0.2, [0, 60, 255]], [0.4, [0, 220, 220]], [0.6, [60, 230, 40]], [0.8, [255, 200, 0]], [1, [255, 30, 0]]]],
     ["gray", "Grayscale", [[0, [0, 0, 0]], [1, [255, 255, 255]]]],
   ];
@@ -160,7 +178,8 @@ const theme = (() => {
     el.innerHTML = `<button type="button" title="Theme" aria-label="Theme" aria-haspopup="true" aria-expanded="${open}">${ICON}</button>` +
       (open ? `<div class="theme-menu" role="menu">` +
         `<div class="theme-head" role="presentation">Theme</div>` +
-        THEMES.map(([id, label, bg, ac]) =>
+        THEMES.map(([id, label, bg, ac, group], i) =>
+          (group && group !== THEMES[i - 1]?.[4] ? `<div class="theme-head" role="presentation">Nexus</div>` : "") +
           `<button type="button" role="menuitemradio" aria-checked="${id === cur}" data-theme-id="${id}" class="${id === cur ? "on" : ""}">` +
           `<span class="theme-sw" style="background:linear-gradient(90deg,${bg} 50%,${ac} 50%)"></span>${label}</button>`).join("") +
         `<div class="theme-head" role="presentation">Waterfall</div>` +
