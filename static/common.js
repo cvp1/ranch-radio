@@ -118,7 +118,9 @@ function scopeFloor(data, group) {
 }
 const store = {
   get(k, d) { try { const v = localStorage.getItem("ic7300." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { localStorage.setItem("ic7300." + k, JSON.stringify(v)); },
+  // Blocked storage throws on every call: a set that threw at load (setLocked)
+  // stopped app.js before the scope existed (2026-12-15). The page goes on unsaved.
+  set(k, v) { try { localStorage.setItem("ic7300." + k, JSON.stringify(v)); } catch { /* not kept */ } },
 };
 
 // action: {label, fn, ms} adds a button (Undo) and keeps the toast up ms.

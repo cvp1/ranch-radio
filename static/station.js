@@ -2110,6 +2110,45 @@ const station = (() => {
     if (href) { location.hash = href; e.preventDefault(); }
   }
 
+  // Space = PTT on the radio on screen (2026-12-14). The radio page binds
+  // Space to PTT, but in a frame it hears keys only while it has the focus;
+  // a click anywhere on this page took Space away. So Space held here keys
+  // the visible radio pane (its own route, or Operate's radio pane) through
+  // rrFrame.ptt, which keys only when that page's PTT button is enabled.
+  // Release goes to the frame that keyed, on keyup, blur, a hidden tab or a
+  // route change. Text entry keeps Space, and so does a control the keyboard
+  // put the focus on (Space activates it); a control a click left focused
+  // does not, the rule app.js uses for the same reason.
+  const CTRL = "button, a[href], summary, [role=switch], [role=tab]";
+  let pointerCtrl = null, pttApi = null;
+  function pttTarget() {
+    if (route() === "wall" || $("#view-radio").hidden) return null;
+    const id = laid ? laid.radio : route();
+    return id && frames[id] && !frames[id].hidden ? api(id) : null;
+  }
+  function spaceUp() {
+    const a = pttApi;
+    pttApi = null;
+    if (a) { try { a.ptt(false); } catch { /* the frame went away with its PTT */ } }
+  }
+  function spaceKey(e) {
+    if (e.code !== "Space") return;
+    if (e.type === "keyup") { if (pttApi) { e.preventDefault(); spaceUp(); } return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t instanceof Element) {
+      if (t.closest("input, textarea, select, [contenteditable]")) return;
+      const c = t.closest(CTRL);
+      if (c && c !== pointerCtrl) return;
+    }
+    const a = pttTarget();
+    if (!a || typeof a.ptt !== "function") return;   // no radio on screen, or a page from before this
+    e.preventDefault();
+    if (e.repeat || pttApi) return;
+    pttApi = a;
+    try { a.ptt(true); } catch { pttApi = null; }
+  }
+
   function viaOptions() {
     // One via per HF modem a radio's lane has (station.json "modems"): the id
     // carries the modem after a colon, so a radio with both is two options.
@@ -2339,6 +2378,15 @@ const station = (() => {
     $("#st-cards").addEventListener("click", openCard);
     $("#st-cards").addEventListener("keydown", openCard);
     document.addEventListener("keydown", hotkey);
+    document.addEventListener("pointerdown", (e) => {
+      pointerCtrl = e.target instanceof Element ? e.target.closest(CTRL) : null;
+    }, true);
+    document.addEventListener("focusout", (e) => { if (e.target === pointerCtrl) pointerCtrl = null; }, true);
+    window.addEventListener("keydown", spaceKey);
+    window.addEventListener("keyup", spaceKey);
+    window.addEventListener("blur", spaceUp);
+    window.addEventListener("hashchange", spaceUp);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) spaceUp(); });
     // Unread mail is the bell's on every view now, not only the Shack's.
     setInterval(() => { refreshWlCounts(); if (home()) homeChanged(); }, 30_000);
     toast.onlog = attentionChanged;

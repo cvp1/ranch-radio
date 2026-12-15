@@ -50,6 +50,13 @@ const scope3d = (() => {
       this.off = document.createElement("canvas");
       this.octx = this.off.getContext("2d");
       this.bgKey = ""; this.bg = null;
+      this.pal = PAL;
+    }
+
+    // The waterfall palette picked in the theme menu (2026-12-15): a 256 x rgb
+    // lut (theme.wfLut), or null for this view's own Strength ramp.
+    setPalette(lut) {
+      this.pal = lut ? Array.from({ length: 256 }, (_, i) => [lut[i * 3], lut[i * 3 + 1], lut[i * 3 + 2]]) : PAL;
     }
 
     clear() { this.rows = []; this.peak = null; }
@@ -203,7 +210,7 @@ const scope3d = (() => {
         const r0 = prev >= 0 ? Math.min(top + 1, prev) : top + 1;
         const r1 = prev >= 0 ? Math.max(top + 1, Math.min(prev, bottom - 1)) : top + 1;
         let ridge = ridgeOf.get(v);
-        if (ridge === undefined) { ridge = dim(light(PAL[v]), fog); ridgeOf.set(v, ridge); }
+        if (ridge === undefined) { ridge = dim(light(this.pal[v]), fog); ridgeOf.set(v, ridge); }
         const rp = pack(ridge);
         // the top pixel antialiased over what is there
         const cov = 1 - (topf - top), at = top * W + x, d = buf[at];
@@ -214,7 +221,7 @@ const scope3d = (() => {
           const k = Math.max(0, footPx - y);
           while (fill.length <= k) {
             const l = Math.max(0, Math.min(255, ((fill.length + footFrac) * perPx) | 0));
-            fill.push(pack(dim(PAL[l], (fog * 3) >> 2)));
+            fill.push(pack(dim(this.pal[l], (fog * 3) >> 2)));
           }
           buf[y * W + x] = fill[k];
         }

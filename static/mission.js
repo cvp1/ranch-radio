@@ -27,6 +27,19 @@ const mission = (() => {
       this.n = 0; this.start = 0; this.end = 0; this.avg = null; this.floor = 30;
       this.at = 0; this.freq = 0; this.tx = false; this.dirty = false;
       this.levels = scopeLevels(null);       // the station sets the radio's (setCaps)
+      this.lev = null;                        // the history as levels: a new palette repaints it (2026-12-15)
+      window.addEventListener("rr-theme", () => this.repaint());
+    }
+
+    repaint() {
+      if (!this.lev || !this.n) return;
+      const n = this.n, img = this.octx.createImageData(n, ROWS), px = img.data, lut = theme.wfLut();
+      for (let i = 0; i < n * ROWS; i++) {
+        const v = this.lev[i] * 3;
+        px[i * 4] = lut[v]; px[i * 4 + 1] = lut[v + 1]; px[i * 4 + 2] = lut[v + 2]; px[i * 4 + 3] = 255;
+      }
+      this.octx.putImageData(img, 0, 0);
+      this.dirty = true;
     }
 
     get live() { return Date.now() - this.at < 5000; }
@@ -44,14 +57,17 @@ const mission = (() => {
         this.octx.fillStyle = `rgb(${LUT[0]},${LUT[1]},${LUT[2]})`; this.octx.fillRect(0, 0, n, ROWS);
         this.floor = scopeFloor(data, this.levels.group);
         this.row = this.octx.createImageData(n, 1);
+        this.lev = new Uint8Array(n * ROWS);
       }
       this.start = start; this.end = end;
       this.floor += (scopeFloor(data, this.levels.group) - this.floor) * 0.1;
       for (let i = 0; i < n; i++) this.avg[i] += (data[i] - this.avg[i]) * 0.5;
       this.octx.drawImage(this.off, 0, 1);
+      this.lev.copyWithin(n, 0, n * (ROWS - 1));
       const L = this.levels, px = this.row.data, lo = this.floor - L.below;
       for (let i = 0; i < n; i++) {
         const v = (clamp((data[i] - lo) / L.range, 0, 1) * 255) | 0;
+        this.lev[i] = v;
         px[i * 4] = LUT[v * 3]; px[i * 4 + 1] = LUT[v * 3 + 1]; px[i * 4 + 2] = LUT[v * 3 + 2]; px[i * 4 + 3] = 255;
       }
       this.octx.putImageData(this.row, 0, 0);

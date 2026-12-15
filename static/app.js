@@ -500,12 +500,21 @@ class Scope {
     this.avg = null; this.peak = null; this.floor = 30;
     this.dirty = false; this.hoverX = null;
     this.spots = []; this.spotBoxes = []; this.spotHidden = 0; this.spotRgb = spotColours();
-    // The waterfall's colours are the theme's (theme.wfLut): new rows take a new theme at once.
-    window.addEventListener("rr-theme", () => { this.spotRgb = spotColours(); this.lut = theme.wfLut(); this.dirty = true; });
+    // The waterfall's colours are the theme's (theme.wfLut), or the palette
+    // picked in the theme menu. A new pick repaints the whole history at once
+    // (2026-12-15: new rows only looked like nothing changed), and the 3D view
+    // takes a picked palette too ("Match theme": its own Strength ramp).
+    window.addEventListener("rr-theme", () => {
+      this.spotRgb = spotColours(); this.lut = theme.wfLut(); this.repaint();
+      this.d3.setPalette(theme.wfGet() === "theme" ? null : this.lut);
+      this.dirty = true;
+    });
     this.lut = theme.wfLut();
+    this.lev = null;    // the waterfall's history as levels (0..255), row 0 newest: the picture, repaintable
     // The 3D waterfall (scope3d.js): a radio whose screen shows one (caps.scope_3d,
     // the X6200) starts in it; the 3D button switches, kept per radio in this browser.
     this.d3 = new scope3d.Waterfall3D();
+    this.d3.setPalette(theme.wfGet() === "theme" ? null : this.lut);
     new ResizeObserver(() => this.resize()).observe(this.body);
     this.resize();
     this.bindPointer();
@@ -514,6 +523,17 @@ class Scope {
 
   // The waterfall's empty colour: the bottom of its palette.
   blank() { return `rgb(${this.lut[0]},${this.lut[1]},${this.lut[2]})`; }
+
+  // The whole waterfall again from its levels, in the current colours.
+  repaint() {
+    if (!this.lev || !this.n) return;
+    const n = this.n, H = this.off.height, img = this.octx.createImageData(n, H), px = img.data, lut = this.lut;
+    for (let i = 0; i < n * H; i++) {
+      const v = this.lev[i] * 3;
+      px[i * 4] = lut[v]; px[i * 4 + 1] = lut[v + 1]; px[i * 4 + 2] = lut[v + 2]; px[i * 4 + 3] = 255;
+    }
+    this.octx.putImageData(img, 0, 0);
+  }
 
   resize() {
     const dpr = window.devicePixelRatio || 1;
@@ -541,6 +561,7 @@ class Scope {
       this.floor = scopeFloor(data, scopeLevels(CAPS).group);   // no warm-up glare
       this.off.width = n; this.off.height = 180;
       this.octx.fillStyle = this.blank(); this.octx.fillRect(0, 0, n, 180);
+      this.lev = new Uint8Array(n * 180);      // 0: the blank colour, as the fill above
       this.row = this.octx.createImageData(n, 1);
     } else if (start !== this.start) {
       // Tuned in centre mode: slide history sideways so signals stay aligned.
@@ -551,6 +572,11 @@ class Scope {
         this.octx.fillRect(dx > 0 ? 0 : n + dx, 0, Math.abs(dx), this.off.height);
         const shift = (arr) => { const c = arr.slice(); arr.fill(this.floor); for (let i = 0; i < n; i++) { const j = i + dx; if (j >= 0 && j < n) arr[j] = c[i]; } };
         shift(this.avg); shift(this.peak);
+        for (let r = 0; r < this.off.height; r++) {     // the levels slide with the picture
+          const row = this.lev.subarray(r * n, (r + 1) * n), c = row.slice();
+          row.fill(0);
+          for (let i = 0; i < n; i++) { const j = i + dx; if (j >= 0 && j < n) row[j] = c[i]; }
+        }
       }
     }
     this.start = start; this.end = end;
@@ -566,9 +592,11 @@ class Scope {
 
     // Waterfall row.
     this.octx.drawImage(this.off, 0, 1);
+    this.lev.copyWithin(n, 0, n * (this.off.height - 1));
     const px = this.row.data, lut = this.lut, lo = this.floor - L.below, range = L.range;
     for (let i = 0; i < n; i++) {
       const v = (clamp((data[i] - lo) / range, 0, 1) * 255) | 0;
+      this.lev[i] = v;
       px[i * 4] = lut[v * 3]; px[i * 4 + 1] = lut[v * 3 + 1]; px[i * 4 + 2] = lut[v * 3 + 2]; px[i * 4 + 3] = 255;
     }
     this.octx.putImageData(this.row, 0, 0);
@@ -1952,8 +1980,8 @@ rafLoop(() => {
 // of the station page, the station calls it directly (same origin, /r/<id>/).
 // A direct call, not postMessage: the bar's click activates this same-origin
 // frame too, and a synchronous call keeps the AudioContext inside that click
-// on stricter browsers. Receive only: nothing here sends the radio server a
-// message, so it never keys, retunes, or claims PTT or a Winlink session.
+// on stricter browsers. Receive only, but for ptt(): nothing else here sends
+// the radio server a message, so it never retunes or claims a Winlink session.
 function frameChanged() {
   const f = window.rrFrame;
   if (!f || typeof f.onchange !== "function") return;
@@ -2062,6 +2090,16 @@ if (document.documentElement.classList.contains("embedded")) {
     },
     listen,
     listening: running,
+    // Space held on the station page, outside this frame (2026-12-14): the
+    // radio pane keys exactly as a press of its own PTT would, and only when
+    // that button is enabled (armed, connected, no STOP TX, no Winlink, in
+    // band); pttDown keeps every one of its own refusals. The station can't
+    // arm: nothing keys unless the operator armed TX on this page.
+    // The one exception to "receive only" above.
+    ptt(down) {
+      if (!down) { pttUp(); return; }
+      if (!$("#ptt").disabled) pttDown();
+    },
     // PR 4a (2026-11-19): the station's spots for this radio, drawn as labels
     // on the scope. Nothing goes to the radio server from here.
     spots(list) { scope.setSpots(list); },

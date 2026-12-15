@@ -23,10 +23,35 @@ const theme = (() => {
   ];
   const known = (id) => THEMES.some((t) => t[0] === id);
 
+  // The picks live in localStorage, and here too (2026-12-15): a browser that
+  // refuses this site its storage (every call throws) still keeps a pick for
+  // this page, and the station hands it to its frames (rrTheme.sync), which
+  // no storage event would reach. Storage, when it answers, wins.
+  const mem = {};
+  function read(k) {
+    try { const v = localStorage.getItem(k); if (v !== null) return v; } catch { /* blocked: this page's own */ }
+    return mem[k] ?? null;
+  }
+  function write(k, v) {
+    mem[k] = v;
+    try { localStorage.setItem(k, v); } catch { /* blocked: this page and its frames only */ }
+  }
+  // A frame starts from its parent's picks (same origin: the station's radio and packet tabs).
+  try {
+    const p = window.parent !== window ? window.parent.rrTheme : null;
+    if (p) { const c = p.current(); mem[KEY] = c.theme; mem["rr.wf"] = c.wf; }
+  } catch { /* not same-origin, or no theme there: storage alone */ }
+
   function get() {
-    let id = null;
-    try { id = localStorage.getItem(KEY); } catch { /* storage blocked: the default */ }
+    const id = read(KEY);
     return known(id) ? id : DEFAULT;
+  }
+
+  // Each same-origin frame gets the picks now, storage or no storage.
+  function syncFrames() {
+    for (const f of document.querySelectorAll("iframe")) {
+      try { f.contentWindow.rrTheme?.sync(get(), wfGet()); } catch { /* another origin */ }
+    }
   }
 
   function apply(id) {
@@ -41,8 +66,9 @@ const theme = (() => {
 
   function set(id) {
     if (!known(id)) return;
-    try { localStorage.setItem(KEY, id); } catch { /* still applies to this page */ }
+    write(KEY, id);
     apply(id);
+    syncFrames();
   }
 
   // "r, g, b" of a CSS variable that holds one (e.g. --accent-rgb), as numbers.
@@ -58,13 +84,57 @@ const theme = (() => {
   const WF_DEFAULT = [[0, [4, 6, 10]], [0.22, [10, 30, 72]], [0.42, [14, 96, 140]], [0.58, [32, 200, 180]],
     [0.74, [245, 215, 80]], [0.88, [255, 120, 60]], [1, [255, 250, 240]]];
 
-  function wfStops() {
-    const v = getComputedStyle(document.documentElement).getPropertyValue("--wf-stops").trim();
-    if (!v) return WF_DEFAULT;
+  // "pos r g b, ..." (the --wf-stops form) to [[pos, [r, g, b]], ...], or null.
+  function parseStops(v) {
+    if (!v) return null;
     const stops = v.split(",").map((s) => s.trim().split(/\s+/).map(Number));
     const ok = stops.length >= 2 && stops.every((s) => s.length === 4 && s.every(Number.isFinite)) &&
       stops[0][0] === 0 && stops[stops.length - 1][0] === 1 && stops.every((s, i) => !i || s[0] > stops[i - 1][0]);
-    return ok ? stops.map(([p, r, g, b]) => [p, [r, g, b]]) : WF_DEFAULT;
+    return ok ? stops.map(([p, r, g, b]) => [p, [r, g, b]]) : null;
+  }
+
+  // The waterfall's own palette (2026-12-15), chosen apart from the page's
+  // theme and kept in "rr.wf": "theme" follows the theme (its --wf-stops, or
+  // the page's own), the rest are fixed. [id, label, stops or null].
+  // x6200 is the X6200 theme's --wf-stops (themes.css), copied:
+  // tests/waterfall_theme_page_test.py fails when the two differ.
+  const WF_KEY = "rr.wf";
+  const WATERFALLS = [
+    ["theme", "Match theme", null],
+    ["ranch", "Ranch Radio", WF_DEFAULT],
+    ["x6200", "X6200 (gauss)", parseStops(
+      "0 0 0 33, 0.0627 0 4 81, 0.125 0 16 120, 0.188 0 41 135, 0.251 3 78 124, " +
+      "0.314 10 125 94, 0.376 26 161 63, 0.439 53 177 41, 0.502 95 169 29, 0.565 145 146 29, " +
+      "0.627 195 119 38, 0.69 228 104 54, 0.753 242 104 77, 0.816 241 120 108, 0.878 235 153 148, " +
+      "0.941 237 197 196, 1 255 255 255")],
+    ["viridis", "Viridis", [[0, [68, 1, 84]], [0.25, [59, 82, 139]], [0.5, [33, 145, 140]], [0.75, [94, 201, 98]], [1, [253, 231, 37]]]],
+    ["inferno", "Inferno", [[0, [0, 0, 4]], [0.25, [87, 16, 110]], [0.5, [188, 55, 84]], [0.75, [249, 142, 9]], [1, [252, 255, 164]]]],
+    ["rainbow", "Rainbow", [[0, [0, 0, 40]], [0.2, [0, 60, 255]], [0.4, [0, 220, 220]], [0.6, [60, 230, 40]], [0.8, [255, 200, 0]], [1, [255, 30, 0]]]],
+    ["gray", "Grayscale", [[0, [0, 0, 0]], [1, [255, 255, 255]]]],
+  ];
+  const wfKnown = (id) => WATERFALLS.some((w) => w[0] === id);
+
+  function wfGet() {
+    const id = read(WF_KEY);
+    return wfKnown(id) ? id : "theme";
+  }
+
+  function wfSet(id) {
+    if (!wfKnown(id)) return;
+    write(WF_KEY, id);
+    apply(get());                      // the canvases rebuild their colours on rr-theme
+    syncFrames();
+  }
+
+  function wfStops() {
+    const pick = WATERFALLS.find((w) => w[0] === wfGet());
+    if (pick && pick[2]) return pick[2];
+    return parseStops(getComputedStyle(document.documentElement).getPropertyValue("--wf-stops").trim()) || WF_DEFAULT;
+  }
+
+  // A palette's swatch: its stops as a CSS gradient. "Match theme" shows the theme's.
+  function wfGradient(stops) {
+    return `linear-gradient(90deg,${stops.map(([p, [r, g, b]]) => `rgb(${r},${g},${b}) ${Math.round(p * 100)}%`).join(",")})`;
   }
 
   function wfLut() {
@@ -83,15 +153,27 @@ const theme = (() => {
   const ICON ='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-3.9-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7.2" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg>';
 
   function render(el) {
-    const cur = get();
+    const cur = get(), wcur = wfGet();
     const open = el.classList.contains("open");
+    // "Match theme"'s swatch: what the current theme gives the waterfall.
+    const themeStops = () => parseStops(getComputedStyle(document.documentElement).getPropertyValue("--wf-stops").trim()) || WF_DEFAULT;
     el.innerHTML = `<button type="button" title="Theme" aria-label="Theme" aria-haspopup="true" aria-expanded="${open}">${ICON}</button>` +
-      (open ? `<div class="theme-menu" role="menu">${THEMES.map(([id, label, bg, ac]) =>
-        `<button type="button" role="menuitemradio" aria-checked="${id === cur}" data-theme-id="${id}" class="${id === cur ? "on" : ""}">` +
-        `<span class="theme-sw" style="background:linear-gradient(90deg,${bg} 50%,${ac} 50%)"></span>${label}</button>`).join("")}</div>` : "");
+      (open ? `<div class="theme-menu" role="menu">` +
+        `<div class="theme-head" role="presentation">Theme</div>` +
+        THEMES.map(([id, label, bg, ac]) =>
+          `<button type="button" role="menuitemradio" aria-checked="${id === cur}" data-theme-id="${id}" class="${id === cur ? "on" : ""}">` +
+          `<span class="theme-sw" style="background:linear-gradient(90deg,${bg} 50%,${ac} 50%)"></span>${label}</button>`).join("") +
+        `<div class="theme-head" role="presentation">Waterfall</div>` +
+        WATERFALLS.map(([id, label, stops]) =>
+          `<button type="button" role="menuitemradio" aria-checked="${id === wcur}" data-wf-id="${id}" class="${id === wcur ? "on" : ""}">` +
+          `<span class="theme-sw" style="background:${wfGradient(stops || themeStops())}"></span>${label}</button>`).join("") +
+        `</div>` : "");
     el.firstElementChild.onclick = (e) => { e.stopPropagation(); el.classList.toggle("open"); render(el); };
     for (const b of el.querySelectorAll("[data-theme-id]")) {
       b.onclick = (e) => { e.stopPropagation(); el.classList.remove("open"); set(b.dataset.themeId); };
+    }
+    for (const b of el.querySelectorAll("[data-wf-id]")) {
+      b.onclick = (e) => { e.stopPropagation(); el.classList.remove("open"); wfSet(b.dataset.wfId); };
     }
   }
 
@@ -109,10 +191,15 @@ const theme = (() => {
     });
   }
 
-  window.addEventListener("storage", (e) => { if (e.key === KEY) apply(get()); });
+  window.addEventListener("storage", (e) => { if (e.key === KEY || e.key === WF_KEY) apply(get()); });
+  // The station's handle on a frame's picks (and a frame's on its parent's).
+  window.rrTheme = {
+    current: () => ({ theme: get(), wf: wfGet() }),
+    sync(t, w) { mem[KEY] = t; mem[WF_KEY] = w; apply(get()); },
+  };
   document.documentElement.dataset.theme = get();   // before first paint
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { apply(get()); mount(); });
   else { apply(get()); mount(); }
 
-  return { THEMES, DEFAULT, get, set, rgb, wfLut };
+  return { THEMES, DEFAULT, get, set, rgb, wfLut, WATERFALLS, wfGet, wfSet };
 })();
