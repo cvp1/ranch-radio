@@ -7,7 +7,8 @@
    The need colours (below the themes) are the exception: new in PR 4a, all
    the themes set them here, classic included.
    --wf-stops (optional): the waterfall's colours, read by theme.wfLut();
-   a theme without it gets the page's own. */
+   a theme without it gets the page's own. The picker's Waterfall list
+   (rr.wf) overrides it with a fixed palette; "Match theme" uses it. */
 
 :root[data-theme="midnight"] {
   --bg: #060a18;
@@ -311,3 +312,7 @@
 .theme-menu button.on { background: rgba(var(--accent-rgb), 0.14); }
 .theme-menu button.on::after { content: "✓"; margin-left: auto; color: var(--accent); }
 .theme-sw { width: 26px; height: 16px; border-radius: 5px; flex: none; border: 1px solid rgba(255, 255, 255, 0.18); }
+/* Two lists in one menu (2026-12-15): the page's theme, then the waterfall's palette. */
+.theme-menu { max-height: calc(100vh - 80px); overflow-y: auto; }
+.theme-head { padding: 8px 9px 4px; font: 600 10px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.theme-head:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--line); padding-top: 10px; }
