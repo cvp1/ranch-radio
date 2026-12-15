@@ -54,6 +54,7 @@ def check(name, got, want):
     ok = got == want
     fails += not ok
     print(f"{'ok  ' if ok else 'FAIL'}  {name:64} got {got!r}" + ("" if ok else f" want {want!r}"), flush=True)
+    return ok
 
 
 def _answers(port):
@@ -91,6 +92,17 @@ def parent_focus():
     return testkit.wait_for(lambda: b.js("document.activeElement === document.body && document.hasFocus()") is True, 5, 0.1)
 
 
+# On a failure: every gate between the station's Space and the frame's key.
+DIAG = ("({calls: window.__pttCalls, disabled: document.querySelector('#ptt').disabled, armed, pttHeld, "
+        "checking: micLevel.checking, needsCheck: micLevel.needsCheck(), outOfBand: outOfBand(), "
+        "needsData: needsData(), wlArmed, txStopped, freq: S.freq, connected: S.connected})")
+
+
+def diag(label):
+    print(f"     diag {label}: station spaces={b.js('window.__spaces')} active={b.js('document.activeElement && document.activeElement.tagName')} "
+          f"hash={b.js('location.hash')}\n     frame: {frame_js(DIAG)}", flush=True)
+
+
 def wait_tx(want, timeout=5):
     return testkit.wait_for(lambda: want in txs(), timeout, 0.1)
 
@@ -122,7 +134,19 @@ try:
     ok = testkit.wait_for(lambda: frame_js("typeof rrFrame.ptt === 'function' && "
                                            "document.querySelector('#conn b')?.textContent === 'Connected'") is True, 30, 0.2)
     check("the radio's frame is up, with rrFrame.ptt", ok, True)
+    # The station can send a radio's route home while it is still learning the
+    # radio is present (start-up): Space there keys nothing, rightly. Wait until
+    # the radio's tab is on screen and has stayed there a second.
+    def radio_shown():
+        if b.js("location.hash") != "#/ic7300":
+            b.js("location.hash = '#/ic7300'")
+            return False
+        return b.js("document.querySelector('#view-radio').hidden === false") is True
+    steady = testkit.wait_for(lambda: radio_shown() and (time.sleep(1) or radio_shown()), 30, 0.2)
+    check("the radio's tab is on screen, steadily", steady, True)
     check("the frame's sends are recorded", frame_js(RECORDER), True)
+    frame_js("(() => { const o = rrFrame.ptt; window.__pttCalls = []; "
+             "rrFrame.ptt = (d) => { window.__pttCalls.push(d); return o(d); }; return true; })()")
 
     # S1. Disarmed: the PTT button is disabled and Space keys nothing.
     check("S1. the station page has the keyboard", parent_focus(), True)
@@ -138,9 +162,11 @@ try:
     ok = testkit.wait_for(lambda: frame_js("!document.querySelector('#ptt').disabled") is True, 5, 0.1)
     check("S2. armed: PTT enabled", ok, True)
     check("S2. the station page has the keyboard", parent_focus(), True)
+    check("S2. still on the radio's tab", b.js("location.hash"), "#/ic7300")
     mark()
     space("keyDown")
-    check("S2. Space down on the station keys the radio", wait_tx(True), True)
+    if not check("S2. Space down on the station keys the radio", wait_tx(True), True):
+        diag("S2")
     check("S2. the frame shows PTT active", frame_js("document.querySelector('#ptt').classList.contains('active')"), True)
     space("keyUp")
     check("S2. Space up releases", wait_tx(False), True)
@@ -158,7 +184,8 @@ try:
     parent_focus()
     mark()
     space("keyDown")
-    check("S4. Space down keys", wait_tx(True), True)
+    if not check("S4. Space down keys", wait_tx(True), True):
+        diag("S4")
     b.js("location.hash = '#/home'")
     check("S4. a route change releases", wait_tx(False), True)
     space("keyUp")
