@@ -297,6 +297,272 @@
   --spot-pota-rgb: 48, 209, 88;
 }
 
+/* ---------- Nexus's themes (2026-12-15): the dark built-in themes of Nexus
+   (kd9taw/Nexus v1.26.1, ui/src/features/skins.ts, GPLv3), its day colours
+   mapped onto this page's tokens so the radio pages and Nexus look alike side
+   by side. Colour values only, no code: --bg, --panel, --text, --accent and
+   --on-accent are Nexus's own; --panel-hi/--ghost/--well its bg-elev, --line
+   its border-soft, --line-hi its border, --muted its text-dim, --dim its
+   text-faint, --deep its well-bg, --accent-hi the accent 30% toward white.
+   --wf-stops is the waterfall palette Nexus pairs with the theme (its Auto),
+   interpolated in linear light as Nexus does. Its light themes (Paper,
+   Bright) are not here: this page is dark-only, and a light theme needs
+   component rules, not a palette. The status colours stay the page's own, as
+   Nexus keeps them locked across its themes. Generated, not hand-tuned:
+   regenerate from Nexus rather than edit a value. */
+
+:root[data-theme="nx-amber-lcd"] {
+  --bg: #0c0a07;
+  --panel: #14110c;
+  --panel-hi: #1a160f;
+  --line: #2a2418;
+  --line-hi: #3a3020;
+  --text: #f0e6d2;
+  --muted: #bfae90;
+  --dim: #9a8b70;
+  --ghost: #1a160f;
+  --accent: #e9dcc3;
+  --accent-rgb: 233, 220, 195;
+  --accent-hi: #f0e6d5;
+  --deep: #0c0a07;
+  --well: #1a160f;
+  --on-accent: #1c1408;
+  /* Nexus pairs this theme with its "amber-crt" waterfall (Auto): Match theme does the same. */
+  --wf-stops: 0 0 0 0, 0.0625 13 5 0, 0.125 21 11 0, 0.1875 36 20 0, 0.25 56 32 0, 0.3125 70 41 0, 0.375 95 59 0, 0.4375 119 77 0, 0.5 138 90 0, 0.5625 169 114 0, 0.625 194 133 0, 0.6875 215 151 13, 0.75 233 171 35, 0.8125 250 189 47, 0.875 255 207 114, 0.9375 255 224 164, 1 255 240 200;
+  --need-dxcc-rgb: 255, 92, 108;
+  --need-band-rgb: 255, 140, 66;
+  --need-mode-rgb: 255, 214, 92;
+  --need-grid-rgb: 140, 170, 255;
+  --need-unconf-rgb: 196, 140, 255;
+  --need-call-rgb: 94, 234, 255;
+  --need-none-rgb: 147, 160, 196;
+  --spot-pota-rgb: 52, 211, 153;
+}
+
+:root[data-theme="nx-green-lcd"] {
+  --bg: #070a08;
+  --panel: #0e130f;
+  --panel-hi: #131a14;
+  --line: #1a2a1e;
+  --line-hi: #24382a;
+  --text: #dfeadf;
+  --muted: #a3b7a6;
+  --dim: #86998a;
+  --ghost: #131a14;
+  --accent: #cfe3d1;
+  --accent-rgb: 207, 227, 209;
+  --accent-hi: #ddebdf;
+  --deep: #070a08;
+  --well: #131a14;
+  --on-accent: #0c1a10;
+  /* Nexus pairs this theme with its "sdr-green" waterfall (Auto): Match theme does the same. */
+  --wf-stops: 0 0 0 0, 0.0625 0 19 0, 0.125 0 30 0, 0.1875 0 39 0, 0.25 0 57 0, 0.3125 0 72 0, 0.375 0 84 0, 0.4375 0 102 0, 0.5 0 120 0, 0.5625 0 136 0, 0.625 12 154 12, 0.6875 30 176 30, 0.75 41 195 41, 0.8125 68 211 68, 0.875 123 227 123, 0.9375 157 242 157, 1 184 255 184;
+  --need-dxcc-rgb: 255, 92, 108;
+  --need-band-rgb: 255, 140, 66;
+  --need-mode-rgb: 255, 214, 92;
+  --need-grid-rgb: 140, 170, 255;
+  --need-unconf-rgb: 196, 140, 255;
+  --need-call-rgb: 94, 234, 255;
+  --need-none-rgb: 147, 160, 196;
+  --spot-pota-rgb: 52, 211, 153;
+}
+
+:root[data-theme="nx-blue-vfd"] {
+  --bg: #06090f;
+  --panel: #0c1220;
+  --panel-hi: #111a2d;
+  --line: #1b2b47;
+  --line-hi: #263a5e;
+  --text: #e6eefc;
+  --muted: #93a1bb;
+  --dim: #8393b3;
+  --ghost: #111a2d;
+  --accent: #7fb6ff;
+  --accent-rgb: 127, 182, 255;
+  --accent-hi: #a5ccff;
+  --deep: #06090f;
+  --well: #111a2d;
+  --on-accent: #061a3a;
+  /* Nexus pairs this theme with its "blue" waterfall (Auto): Match theme does the same. */
+  --wf-stops: 0 0 0 16, 0.0625 0 9 41, 0.125 0 16 56, 0.1875 0 25 74, 0.25 0 37 97, 0.3125 0 45 115, 0.375 0 61 137, 0.4375 0 76 158, 0.5 0 88 176, 0.5625 17 113 196, 0.625 27 133 213, 0.6875 56 152 228, 0.75 95 175 240, 0.8125 121 194 251, 0.875 172 216 255, 0.9375 219 236 255, 1 255 255 255;
+  --need-dxcc-rgb: 255, 92, 108;
+  --need-band-rgb: 255, 140, 66;
+  --need-mode-rgb: 255, 214, 92;
+  --need-grid-rgb: 140, 170, 255;
+  --need-unconf-rgb: 196, 140, 255;
+  --need-call-rgb: 94, 234, 255;
+  --need-none-rgb: 147, 160, 196;
+  --spot-pota-rgb: 52, 211, 153;
+}
+
+:root[data-theme="nx-midnight"] {
+  --bg: #000000;
+  --panel: #0a0a0c;
+  --panel-hi: #101014;
+  --line: #1c1c22;
+  --line-hi: #2a2a33;
+  --text: #ececf1;
+  --muted: #a9a9b6;
+  --dim: #8a8a98;
+  --ghost: #101014;
+  --accent: #4cc9f0;
+  --accent-rgb: 76, 201, 240;
+  --accent-hi: #82d9f4;
+  --deep: #000000;
+  --well: #101014;
+  --on-accent: #06222c;
+  /* Nexus pairs this theme with its "inferno" waterfall (Auto): Match theme does the same. */
+  --wf-stops: 0 0 0 4, 0.0625 17 6 46, 0.125 27 12 65, 0.1875 56 12 89, 0.25 74 12 107, 0.3125 100 21 108, 0.375 120 28 109, 0.4375 145 37 103, 0.5 165 44 96, 0.5625 188 57 84, 0.625 207 68 70, 0.6875 223 89 56, 0.75 237 105 37, 0.8125 244 132 26, 0.875 251 154 6, 0.9375 252 212 120, 1 252 255 164;
+  --need-dxcc-rgb: 255, 92, 108;
+  --need-band-rgb: 255, 140, 66;
+  --need-mode-rgb: 255, 214, 92;
+  --need-grid-rgb: 140, 170, 255;
+  --need-unconf-rgb: 196, 140, 255;
+  --need-call-rgb: 94, 234, 255;
+  --need-none-rgb: 147, 160, 196;
+  --spot-pota-rgb: 52, 211, 153;
+}
+
+:root[data-theme="nx-slate"] {
+  --bg: #14181f;
+  --panel: #1b2029;
+  --panel-hi: #222833;
+  --line: #323a49;
+  --line-hi: #3f4859;
+  --text: #e5ebf3;
+  --muted: #a6b2c2;
+  --dim: #9aa7b8;
+  --ghost: #222833;
+  --accent: #88c4d6;
+  --accent-rgb: 136, 196, 214;
+  --accent-hi: #acd6e2;
+  --deep: #14181f;
+  --well: #222833;
+  --on-accent: #0e2a33;
+  /* Nexus pairs this theme with its "viridis" waterfall (Auto): Match theme does the same. */
+  --wf-stops: 0 68 1 84, 0.0625 70 30 106, 0.125 71 45 123, 0.1875 65 67 131, 0.25 59 82 139, 0.3125 52 100 141, 0.375 44 114 142, 0.4375 39 131 141, 0.5 33 145 140, 0.5625 37 160 134, 0.625 40 174 128, 0.6875 73 188 114, 0.75 94 201 98, 0.8125 141 211 78, 0.875 173 220 48, 0.9375 218 226 43, 1 253 231 37;
+  --need-dxcc-rgb: 255, 92, 108;
+  --need-band-rgb: 255, 140, 66;
+  --need-mode-rgb: 255, 214, 92;
+  --need-grid-rgb: 140, 170, 255;
+  --need-unconf-rgb: 196, 140, 255;
+  --need-call-rgb: 94, 234, 255;
+  --need-none-rgb: 147, 160, 196;
+  --spot-pota-rgb: 52, 211, 153;
+}
+
+:root[data-theme="nx-lagoon"] {
+  --bg: #001a20;
+  --panel: #02252d;
+  --panel-hi: #063039;
+  --line: #0f434e;
+  --line-hi: #1a5560;
+  --text: #e3eeeb;
+  --muted: #9fb9b3;
+  --dim: #8aa5a1;
+  --ghost: #063039;
+  --accent: #66d1d6;
+  --accent-rgb: 102, 209, 214;
+  --accent-hi: #94dfe2;
+  --deep: #001a20;
+  --well: #063039;
+  --on-accent: #04252a;
+  /* Nexus pairs this theme with its "viridis" waterfall (Auto): Match theme does the same. */
+  --wf-stops: 0 68 1 84, 0.0625 70 30 106, 0.125 71 45 123, 0.1875 65 67 131, 0.25 59 82 139, 0.3125 52 100 141, 0.375 44 114 142, 0.4375 39 131 141, 0.5 33 145 140, 0.5625 37 160 134, 0.625 40 174 128, 0.6875 73 188 114, 0.75 94 201 98, 0.8125 141 211 78, 0.875 173 220 48, 0.9375 218 226 43, 1 253 231 37;
+  --need-dxcc-rgb: 255, 92, 108;
+  --need-band-rgb: 255, 140, 66;
+  --need-mode-rgb: 255, 214, 92;
+  --need-grid-rgb: 140, 170, 255;
+  --need-unconf-rgb: 196, 140, 255;
+  --need-call-rgb: 94, 234, 255;
+  --need-none-rgb: 147, 160, 196;
+  --spot-pota-rgb: 52, 211, 153;
+}
+
+:root[data-theme="nx-ember"] {
+  --bg: #1a1613;
+  --panel: #221d19;
+  --panel-hi: #2a2420;
+  --line: #3a322c;
+  --line-hi: #4a3f37;
+  --text: #efe3d0;
+  --muted: #c2b39c;
+  --dim: #a3947e;
+  --ghost: #2a2420;
+  --accent: #89c4c0;
+  --accent-rgb: 137, 196, 192;
+  --accent-hi: #acd6d3;
+  --deep: #1a1613;
+  --well: #2a2420;
+  --on-accent: #0d2624;
+  /* Nexus pairs this theme with its "inferno" waterfall (Auto): Match theme does the same. */
+  --wf-stops: 0 0 0 4, 0.0625 17 6 46, 0.125 27 12 65, 0.1875 56 12 89, 0.25 74 12 107, 0.3125 100 21 108, 0.375 120 28 109, 0.4375 145 37 103, 0.5 165 44 96, 0.5625 188 57 84, 0.625 207 68 70, 0.6875 223 89 56, 0.75 237 105 37, 0.8125 244 132 26, 0.875 251 154 6, 0.9375 252 212 120, 1 252 255 164;
+  --need-dxcc-rgb: 255, 92, 108;
+  --need-band-rgb: 255, 140, 66;
+  --need-mode-rgb: 255, 214, 92;
+  --need-grid-rgb: 140, 170, 255;
+  --need-unconf-rgb: 196, 140, 255;
+  --need-call-rgb: 94, 234, 255;
+  --need-none-rgb: 147, 160, 196;
+  --spot-pota-rgb: 52, 211, 153;
+}
+
+:root[data-theme="nx-nebula"] {
+  --bg: #16151e;
+  --panel: #1e1c28;
+  --panel-hi: #262333;
+  --line: #38334d;
+  --line-hi: #47415f;
+  --text: #eee9fb;
+  --muted: #a69dbf;
+  --dim: #9990b4;
+  --ghost: #262333;
+  --accent: #b79bfa;
+  --accent-rgb: 183, 155, 250;
+  --accent-hi: #cdb9fc;
+  --deep: #16151e;
+  --well: #262333;
+  --on-accent: #22183a;
+  /* Nexus pairs this theme with its "inferno" waterfall (Auto): Match theme does the same. */
+  --wf-stops: 0 0 0 4, 0.0625 17 6 46, 0.125 27 12 65, 0.1875 56 12 89, 0.25 74 12 107, 0.3125 100 21 108, 0.375 120 28 109, 0.4375 145 37 103, 0.5 165 44 96, 0.5625 188 57 84, 0.625 207 68 70, 0.6875 223 89 56, 0.75 237 105 37, 0.8125 244 132 26, 0.875 251 154 6, 0.9375 252 212 120, 1 252 255 164;
+  --need-dxcc-rgb: 255, 92, 108;
+  --need-band-rgb: 255, 140, 66;
+  --need-mode-rgb: 255, 214, 92;
+  --need-grid-rgb: 140, 170, 255;
+  --need-unconf-rgb: 196, 140, 255;
+  --need-call-rgb: 94, 234, 255;
+  --need-none-rgb: 147, 160, 196;
+  --spot-pota-rgb: 52, 211, 153;
+}
+
+:root[data-theme="nx-console"] {
+  --bg: #050709;
+  --panel: #0b0e13;
+  --panel-hi: #12161d;
+  --line: #161b23;
+  --line-hi: #1d242e;
+  --text: #e6eaf0;
+  --muted: #a0a9b8;
+  --dim: #8a95a8;
+  --ghost: #12161d;
+  --accent: #6cb4c8;
+  --accent-rgb: 108, 180, 200;
+  --accent-hi: #98cad8;
+  --deep: #020304;
+  --well: #12161d;
+  --on-accent: #0b1218;
+  /* Nexus pairs this theme with its "blue" waterfall (Auto): Match theme does the same. */
+  --wf-stops: 0 0 0 16, 0.0625 0 9 41, 0.125 0 16 56, 0.1875 0 25 74, 0.25 0 37 97, 0.3125 0 45 115, 0.375 0 61 137, 0.4375 0 76 158, 0.5 0 88 176, 0.5625 17 113 196, 0.625 27 133 213, 0.6875 56 152 228, 0.75 95 175 240, 0.8125 121 194 251, 0.875 172 216 255, 0.9375 219 236 255, 1 255 255 255;
+  --need-dxcc-rgb: 255, 92, 108;
+  --need-band-rgb: 255, 140, 66;
+  --need-mode-rgb: 255, 214, 92;
+  --need-grid-rgb: 140, 170, 255;
+  --need-unconf-rgb: 196, 140, 255;
+  --need-call-rgb: 94, 234, 255;
+  --need-none-rgb: 147, 160, 196;
+  --spot-pota-rgb: 52, 211, 153;
+}
+
 /* ---------- the picker (theme.js) ---------- */
 .theme-pick { position: relative; }
 .theme-pick > button { width: 30px; height: 30px; padding: 0; display: grid; place-items: center;

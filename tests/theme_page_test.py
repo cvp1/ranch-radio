@@ -65,7 +65,9 @@ try:
     b.js("document.querySelector('.theme-pick > button').click()")
     menu = b.js("[...document.querySelectorAll('.theme-menu [data-theme-id]')].map((e) => [e.dataset.themeId, e.classList.contains('on')])")
     check("the menu lists every theme", [m[0] for m in menu],
-          ["midnight", "classic", "amber", "sandstone", "aurora", "forest", "rose", "contrast", "x6200"])
+          ["midnight", "classic", "amber", "sandstone", "aurora", "forest", "rose", "contrast", "x6200",
+           "nx-amber-lcd", "nx-green-lcd", "nx-blue-vfd", "nx-midnight", "nx-slate", "nx-lagoon",
+           "nx-ember", "nx-nebula", "nx-console"])
     check("  the current one ticked", [m[0] for m in menu if m[1]], ["midnight"])
 
     b.js("document.querySelector('.theme-menu [data-theme-id=\"amber\"]').click()")
