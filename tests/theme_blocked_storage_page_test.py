@@ -106,6 +106,16 @@ try:
     assert testkit.wait_for(lambda: _answers(WEB), 60, 0.1), "station did not start"
     b.call("Page.addScriptToEvaluateOnNewDocument", source=BLOCK)   # every document, frames included
     b.goto(f"http://127.0.0.1:{WEB}/#/ic7300")
+    # The station can send a radio's route home while it is still learning the
+    # radio is present (start-up), leaving no radio frame on screen: wait until
+    # the radio's tab is shown and has stayed a second (keyboard_ptt_station_page_test).
+    def radio_shown():
+        if b.js("location.hash") != "#/ic7300":
+            b.js("location.hash = '#/ic7300'")
+            return False
+        return b.js("document.querySelector('#view-radio').hidden === false") is True
+    steady = testkit.wait_for(lambda: radio_shown() and (time.sleep(1) or radio_shown()), 30, 0.2)
+    check("the radio's tab is on screen, steadily", steady, True)
     ok = testkit.wait_for(lambda: fe("typeof scope === 'object' && !!scope.lut") is True, 30, 0.2)
     check("the radio's frame is up", ok, True)
 
