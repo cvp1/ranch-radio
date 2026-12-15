@@ -163,7 +163,6 @@
       <button class="tog" id="t-nb"><span>NB</span><small>OFF</small></button>
       <button class="tog" id="t-nr"><span>NR</span><small>OFF</small></button>
       <button class="tog" id="t-tuner"><span>ATU</span><small>OFF</small></button>
-      <button class="tog tog-warm" id="t-tune"><span>TUNE</span><small>TX</small></button>
     </div>
   </section>
 
@@ -219,6 +218,10 @@
         <span class="arm-track"><span class="arm-thumb"></span></span>
         <span class="arm-text">TX <b>SAFE</b></span>
       </button>
+      <!-- TUNE beside the arm switch (2026-12-15): it transmits, so it sits
+           with ARM and PTT, shown in every layout (the Operate pane hid the
+           Levels row it was in until armed). Same button, same gate. -->
+      <button class="tog tog-warm" id="t-tune" title="Tune the ATU on this band: transmits a carrier. Arm TX first."><span>TUNE</span><small>TX</small></button>
       <span class="tx-timer" id="tx-timer"></span>
     </div>
     <button class="ptt" id="ptt" disabled>

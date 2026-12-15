@@ -359,7 +359,8 @@ body.tx .tx-meters { opacity: 1; }
 .audio-level { width: 36px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.07); overflow: hidden; }
 .audio-level i { display: block; height: 100%; width: 0; background: var(--accent); }
 
-.arm-row { display: flex; align-items: center; justify-content: space-between; }
+.arm-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.arm-row #t-tune { flex-direction: row; gap: 6px; height: 34px; padding: 0 12px; margin-left: auto; }
 .arm { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; color: var(--muted); }
 .arm-track { width: 38px; height: 22px; border-radius: 11px; background: rgba(255,255,255,.08); border: 1px solid var(--line); position: relative; transition: .15s; }
 .arm-thumb { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: .15s; }
@@ -896,7 +897,7 @@ html.pane .bandmode .chips { display: flex; flex-wrap: nowrap; gap: 4px; margin:
 html.pane .bandmode #modes { margin-bottom: 0; }
 html.pane .bandmode .chips .chip { flex: none; min-width: 0; height: 28px; padding: 0 8px; }
 /* Never tucked away while this page could be transmitting: keyed, armed or
-   tuning, Levels (TUNE) and Filter/AGC stay shown, Controls closed or not, so
+   tuning, Levels (ATU) and Filter/AGC stay shown, Controls closed or not, so
    what ends it is where it was started. */
 html.pane:not(.pane-open) body:not(.tx):not(:has(#btn-arm[aria-checked="true"], #t-tune.on))
   :is(.bandmode .row-2, .levels) { display: none; }
