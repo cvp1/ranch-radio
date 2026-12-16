@@ -125,6 +125,11 @@ MODULES = [
      "code": "addons/grids.py, static/addons/grids.js; logsync_needs.py (grid_cells) and grid_targets.py (the 488 squares)",
      "platforms": ["macos", "linux"],
      "ships": "the host file's addons block; needs the logbook sync (logsync)"},
+    {"name": "rose", "kind": "addon", "title": "Where you're worked, by compass bearing: a 16-point rose of your logbook's QSOs, "
+                                               "lobe length the count, colour the SNR you were given; by band, mode and month",
+     "code": "addons/rose.py, static/addons/rose.js, static/ui/rose-view.js; logsync_rose.py (the index)",
+     "platforms": ["macos", "linux"],
+     "ships": "the host file's addons block; needs the logbook sync (logsync)"},
     {"name": "roster", "kind": "addon", "title": "Who JTDX hears now, coloured by what you still need (new DXCC, band, mode, grid); a call for details, Reply to answer",
      "code": "addons/roster.py, static/addons/roster.js; logsync_roster.py and logsync_needs.py (the sync's intake and ledger)",
      "platforms": ["macos", "linux"],

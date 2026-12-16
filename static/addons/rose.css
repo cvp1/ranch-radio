@@ -1,0 +1,42 @@
+/* The Rose tab (static/addons/rose.js). The lobe takes the theme's accent; the
+   SNR scale is fixed (green, lime, orange, purple), so a colour means the same
+   dB under every theme and never matches the lobe it sits on. */
+.rose { display: grid; gap: 0.75rem; }
+.rose-bar { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
+.rose-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+.rose-k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; margin-right: 0.25rem; }
+.rose-main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr); gap: 0.75rem; align-items: start; }
+@media (max-width: 900px) { .rose-main { grid-template-columns: 1fr; } }
+.rose-fig { margin: 0; padding: 0.5rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.rose-fig figcaption { color: var(--muted); font-size: 11.5px; line-height: 1.4; margin-top: 0.4rem; }
+.rose-fig figcaption b { color: var(--text); }
+.rose-svg { width: 100%; max-width: 34rem; height: auto; display: block; margin: 0 auto; }
+.rose-ring { fill: none; stroke: var(--line); stroke-width: 0.6; stroke-dasharray: 2 2; }
+.rose-spoke { stroke: var(--line); stroke-width: 0.5; }
+.rose-pt { fill: var(--muted); stroke: none; font-size: 7px; text-anchor: middle; }
+.rose-pt.card { fill: var(--text); font-weight: 600; font-size: 9px; }
+.rose-peak { fill: var(--muted); stroke: none; font-size: 6px; font-variant-numeric: tabular-nums; }
+.rose-lobe { fill: rgba(var(--accent-rgb), 0.2); stroke: var(--accent); stroke-width: 1; stroke-linejoin: round; }
+.rose-me { fill: var(--text); stroke: var(--accent); stroke-width: 1.5; }
+.rose-dot { stroke: var(--bg); stroke-width: 0.8; cursor: default; }
+.rose-dot:hover { stroke: var(--text); }
+.rose-dot.good, .rose-legend i.good { fill: #22c55e; background: #22c55e; }
+.rose-dot.fair, .rose-legend i.fair { fill: #a3e635; background: #a3e635; }
+.rose-dot.weak, .rose-legend i.weak { fill: #f59e0b; background: #f59e0b; }
+.rose-dot.faint, .rose-legend i.faint { fill: #a855f7; background: #a855f7; }
+.rose-dot.none, .rose-legend i.none { fill: var(--muted); background: var(--muted); }
+.rose-legend { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; margin-top: 0.3rem; }
+.rose-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.3rem; vertical-align: middle; }
+.rose-side { display: grid; gap: 0.75rem; }
+.rose-side section { padding: 0.5rem 0.75rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.rose-side h4 { margin: 0 0 0.4rem; font-size: 12px; }
+.rose-bands, .rose-far { list-style: none; margin: 0; padding: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.rose-bands li { display: grid; grid-template-columns: 1fr auto; gap: 0.15rem 0.5rem; padding: 0.2rem 0.25rem; cursor: pointer; border-radius: 4px; }
+.rose-bands li:hover, .rose-bands li.on { background: var(--panel-hi); }
+.rose-bands li span { color: var(--muted); }
+.rose-bands li i { grid-column: 1 / -1; display: block; height: 4px; border-radius: 2px; background: var(--accent); }
+.rose-far { max-height: 16rem; overflow: auto; }
+.rose-far li { display: flex; gap: 0.5rem; padding: 0.15rem 0.25rem; border-bottom: 1px solid var(--line); }
+.rose-far li b { width: 2.6rem; color: var(--muted); font-weight: 500; }
+.rose-far li span { margin-left: auto; color: var(--muted); }
+.rose-note { color: var(--muted); font-size: 11.5px; margin: 0; }

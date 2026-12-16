@@ -132,6 +132,7 @@ class LogSync:
         self.roster_cb = roster          # called (no args) when the roster has new decodes, at most every ROSTER_PUSH_S
         self.roster = logsync_roster.Roster()
         self.needs = None                # logsync_needs.Needs, built in a thread at start and when the ledger grows
+        self.rose = None                 # logsync_rose.RoseIndex (the Rose tab), rebuilt alongside needs
         self._needs_dirty = True
         self._needs_built = 0.0
         self._roster_handle = None
@@ -411,6 +412,12 @@ class LogSync:
                     log.info("logsync: needs: %s", n.summary())
                 except Exception as e:
                     log.error("logsync: needs index: %s", type(e).__name__)
+                try:                         # its own try: a broken rose must not cost the roster its needs
+                    import logsync_rose
+                    self.rose = await asyncio.to_thread(logsync_rose.RoseIndex.from_ledger, self.cfg.ledger)
+                    log.info("logsync: rose: %s", self.rose.summary())
+                except Exception as e:
+                    log.error("logsync: rose index: %s", type(e).__name__)
             await asyncio.sleep(NEEDS_MIN_S)
 
     def _lone5(self, k):
