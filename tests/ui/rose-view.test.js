@@ -6,15 +6,15 @@ const assert = require("node:assert/strict");
 require("../../static/ui/rose-view.js");
 const { roseView } = globalThis.RRUI;
 
-// cells: [band_i, mode_i, sector, month_i, n, snr_sum, snr_n, km_max, far]
+// cells: [band_i, mode_i, sector, month_i, ring, n, snr_sum, snr_n, km_max, far]
 const SNAP = {
   qsos: 12, unplaced: 1,
-  bands: ["20m", "40m"], modes: ["FT8", "SSB"], months: ["2026-01", "2026-11", "2026-12"],
+  bands: ["20m", "40m"], modes: ["FT8", "SSB"], months: ["2026-01", "2026-11", "2026-12"], rings: [1000, 4000, 8000, 13000],
   cells: [
-    [0, 0, 2, 2, 4, -20, 4, 9000, "N9ABC"],     // 20m FT8 NE Dec: mean -5
-    [0, 0, 2, 0, 2, -40, 2, 12000, "N9ABD"],    // 20m FT8 NE Jan: mean -20, farther
-    [1, 0, 12, 1, 3, 3, 3, 4000, "N9ABE"],      // 40m FT8 W Nov: mean +1
-    [0, 1, 2, 2, 2, 0, 0, 2000, "N9ABF"],       // 20m SSB NE Dec: no SNR
+    [0, 0, 2, 2, 3, 4, -20, 4, 9000, "N9ABC"],     // 20m FT8 NE Dec, long haul: mean -5
+    [0, 0, 2, 0, 3, 2, -40, 2, 12000, "N9ABD"],    // 20m FT8 NE Jan, long haul: mean -20, farther
+    [1, 0, 12, 1, 2, 3, 3, 3, 4000, "N9ABE"],      // 40m FT8 W Nov, two hops: mean +1
+    [0, 1, 2, 2, 1, 2, 0, 0, 2000, "N9ABF"],       // 20m SSB NE Dec, one hop: no SNR
   ],
 };
 const NOW = new Date(Date.UTC(2026, 11, 16));
@@ -53,7 +53,7 @@ test("windows are calendar months, this one included", () => {
 });
 
 test("SNR tones on the four steps", () => {
-  const one = (sum) => roseView({ snap: { bands: ["20m"], modes: ["FT8"], months: ["2026-12"], cells: [[0, 0, 0, 0, 1, sum, 1, 1, "N9ABC"]] }, now: NOW }).sectors[0].tone;
+  const one = (sum) => roseView({ snap: { bands: ["20m"], modes: ["FT8"], months: ["2026-12"], cells: [[0, 0, 0, 0, 0, 1, sum, 1, 1, "N9ABC"]] }, now: NOW }).sectors[0].tone;
   assert.deepEqual([one(0), one(-1), one(-10), one(-11), one(-18), one(-19)], ["good", "fair", "fair", "weak", "weak", "faint"]);
 });
 
@@ -65,4 +65,30 @@ test("an empty or missing snapshot draws nothing and does not throw", () => {
     assert.equal(v.sectors.length, 16);
     assert.deepEqual(v.bands, []);
   }
+});
+
+test("range: the sector-by-ring grid sums the same cells, its peak the busiest cell", () => {
+  const v = roseView({ snap: SNAP, now: NOW });
+  assert.deepEqual(v.rings, [1000, 4000, 8000, 13000]);
+  assert.equal(v.grid.length, 16);
+  assert.equal(v.grid[2].length, 5);
+  assert.deepEqual(v.grid[2].map((g) => g.n), [0, 2, 0, 6, 0]);
+  assert.deepEqual(v.grid[2][3], { n: 6, snr: -10, snrN: 6, km: 12000, far: "N9ABD", tone: "fair" });
+  assert.equal(v.grid[12][2].n, 3);
+  assert.equal(v.gridPeak, 6);
+  assert.equal(v.grid.flat().reduce((t, g) => t + g.n, 0), v.total);
+});
+
+test("range: filters narrow the grid too", () => {
+  const v = roseView({ snap: SNAP, band: "20m", mode: "FT8", months: 1, now: NOW });
+  assert.deepEqual(v.grid[2].map((g) => g.n), [0, 0, 0, 4, 0]);
+  assert.equal(v.gridPeak, 4);
+});
+
+test("range: a ring past the edges lands in the last; a snapshot without rings is one ring", () => {
+  const snap = { ...SNAP, cells: [[0, 0, 0, 0, 9, 1, 0, 0, 1, "N9ABC"]] };
+  assert.equal(roseView({ snap, now: NOW }).grid[0][4].n, 1);
+  const v = roseView({ snap: { ...SNAP, rings: undefined }, now: NOW });
+  assert.equal(v.grid[2].length, 1);
+  assert.equal(v.grid[2][0].n, 8);
 });

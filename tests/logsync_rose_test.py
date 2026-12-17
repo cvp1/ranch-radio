@@ -12,7 +12,10 @@
     as unplaced, not drawn; one with no usable date likewise
   - cells add up: count, SNR sum and count, farthest distance and its call;
     keyed by band, operating mode (FT4 from MFSK), sector and month
-  - view() indexes bands, modes and months and points each cell at them
+  - rings: an edge starts the next ring; the last is open; a JA from Texas
+    lands in the long-haul ring, New England in one hop
+  - view() indexes bands, modes and months, carries the ring edges, and
+    points each cell at them
   - from_ledger reads the columns the sync's ledger has (logsync_ledger.SCHEMA's
     qso table, restated here: importing the ledger would pull logsync_config's
     edge onto this test; affected_test), read-only
@@ -62,6 +65,14 @@ check("grids: 4 and 6 kept, 5 falls back to 4, junk is empty",
       [R.grid("EM12"), R.grid("em12xm"), R.grid("EM12x"), R.grid("ZZ99"), R.grid(""), R.grid(None), R.grid("AA00AA"), R.grid("aa00")],
       ["EM12", "em12xm", "EM12", "", "", "", "", ""])
 
+check("rings: edges start the next ring, the last is open",
+      [R.ring(1), R.ring(999), R.ring(1000), R.ring(3999), R.ring(4000), R.ring(12999), R.ring(13000), R.ring(20000)],
+      [0, 0, 1, 1, 2, 3, 4, 4])
+r = R.RoseIndex()
+r.add("N9ABC", "20m", "FT8", "", "20261201120000", adif(my_gridsquare="EM12", gridsquare="FN31"))
+r.add("N9ABD", "20m", "FT8", "", "20261201120000", adif(my_gridsquare="EM12", gridsquare="PM95"))
+check("rings: New England one hop from Texas, Japan long haul", sorted(k[4] for k in r._cells), [1, 3])
+
 r = R.RoseIndex()
 r.add("N9ABC", "20m", "FT8", "", "20261201120000", adif(my_gridsquare="EM12", gridsquare="FN31"))
 r.add("N9ABC", "20m", "FT8", "", "20261202120000", adif(my_gridsquare="FN20", gridsquare="FN31"))
@@ -88,10 +99,10 @@ check("keys: band lower case, FT4 from MFSK, SSB apart, months apart",
 check("SSB: counted, no SNR", [v[:3] for k, v in r._cells.items() if k[1] == "SSB"], [[1, 0, 0]])
 
 v = r.view()
-check("view: indexes", (v["bands"], v["modes"], v["months"], v["qsos"], v["unplaced"]),
-      (["20m"], ["FT4", "FT8", "SSB"], ["2026-11", "2026-12"], 4, 0))
+check("view: indexes and ring edges", (v["bands"], v["modes"], v["months"], v["rings"], v["qsos"], v["unplaced"]),
+      (["20m"], ["FT4", "FT8", "SSB"], ["2026-11", "2026-12"], list(R.RING_EDGES), 4, 0))
 check("view: each cell points at its band, mode and month",
-      sorted((v["bands"][c[0]], v["modes"][c[1]], v["months"][c[3]], c[4]) for c in v["cells"]),
+      sorted((v["bands"][c[0]], v["modes"][c[1]], v["months"][c[3]], c[5]) for c in v["cells"]),
       [("20m", "FT4", "2026-11", 1), ("20m", "FT8", "2026-12", 2), ("20m", "SSB", "2026-12", 1)])
 
 with tempfile.TemporaryDirectory() as d:
@@ -107,7 +118,7 @@ with tempfile.TemporaryDirectory() as d:
     db.close()
     r = R.RoseIndex.from_ledger(path)
     check("from_ledger: the ledger's columns, one placed and one not", (r.summary(), list(r._cells)),
-          ({"qsos": 2, "unplaced": 1, "cells": 1}, [("40m", "FT8", 4, "2025-03")]))
+          ({"qsos": 2, "unplaced": 1, "cells": 1}, [("40m", "FT8", 4, "2025-03", 1)]))
 
 print(f"\n{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

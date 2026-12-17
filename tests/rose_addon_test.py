@@ -61,7 +61,7 @@ class Index:
 
     def view(self):
         return {"qsos": self.qsos, "unplaced": 0, "bands": ["20m"], "modes": ["FT8"], "months": ["2026-12"],
-                "cells": [[0, 0, 2, 0, self.qsos, -8, 1, 2000, "N9ABC"]] if self.qsos else []}
+                "rings": [1000, 4000, 8000, 13000], "cells": [[0, 0, 2, 0, 1, self.qsos, -8, 1, 2000, "N9ABC"]] if self.qsos else []}
 
 
 class Broken:

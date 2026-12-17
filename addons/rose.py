@@ -8,6 +8,10 @@ QSOs by band, the farthest station in each direction, and how many QSOs
 couldn't be placed (no grid at one end). Filters: band, mode, and the last
 1, 3 or 12 calendar months or all of it.
 
+The Range view cuts the same 16 directions by distance (regional, one F2
+hop, two hops, long haul, beyond: logsync_rose.RING_EDGES), each cell
+shaded by its QSO count, with QSOs per distance ring beside it.
+
 Bearings run great circle from where you were (each QSO's MY_GRIDSQUARE,
 so a portable QSO points the right way) to the station worked. A rose of
 QSOs shows where you made contacts, which is also where you chose to call:
