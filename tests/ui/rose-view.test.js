@@ -112,3 +112,24 @@ test("shading classes: few distinct counts give fewer classes; none give none", 
   assert.equal(v.grid[0][0].cls, 0);
   assert.deepEqual(roseView({ snap: {}, now: NOW }).gridBreaks, []);
 });
+
+// The heard layer (rose_heard) keys its recent days by day, older ones by month.
+test("day windows: the last N UTC days, today included; month keys filter with day keys", () => {
+  const snap = {
+    bands: ["20m"], modes: ["FT8"], months: ["2026-10", "2026-12-09", "2026-12-10", "2026-12-16"], rings: [1000],
+    cells: [
+      [0, 0, 0, 0, 0, 1, 0, 0, 500, "N9ABC"],      // October, folded into its month
+      [0, 0, 0, 1, 0, 2, 0, 0, 500, "N9ABD"],      // 9 Dec
+      [0, 0, 0, 2, 0, 4, 0, 0, 500, "N9ABE"],      // 10 Dec
+      [0, 0, 0, 3, 0, 8, 0, 0, 500, "N9ABF"],      // 16 Dec (today)
+    ],
+  };
+  assert.equal(roseView({ snap, days: 1, now: NOW }).total, 8);
+  assert.equal(roseView({ snap, days: 1, now: NOW }).since, "2026-12-16");
+  assert.equal(roseView({ snap, days: 7, now: NOW }).total, 12);
+  assert.equal(roseView({ snap, days: 7, now: NOW }).since, "2026-12-10");
+  assert.equal(roseView({ snap, days: 7, now: new Date(Date.UTC(2027, 0, 3)) }).since, "2026-12-28");
+  assert.equal(roseView({ snap, months: 1, now: NOW }).total, 14);
+  assert.equal(roseView({ snap, months: 3, now: NOW }).total, 15);
+  assert.equal(roseView({ snap, now: NOW }).total, 15);
+});

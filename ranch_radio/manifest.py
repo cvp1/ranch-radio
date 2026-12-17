@@ -393,6 +393,8 @@ MANIFESTS = {
         "os": ["macos", "linux"],
         # Needs the logbook sync (the host's logsync block): the QSOs come
         # from its rose index (logsync_rose), rebuilt as the ledger grows.
+        # The Heard source counts the Propagation add-on's PSKReporter answers
+        # (its "pskreporter": {"call"}) into ~/.local/state/radio-remote/rose-heard.db.
         "template": {"any": {"enabled": True}},
         "rules": {},
         "ask": {},

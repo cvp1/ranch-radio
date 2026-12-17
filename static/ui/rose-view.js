@@ -14,6 +14,10 @@
 //   mode     an operating mode ("FT8") or "All"
 //   months   0 for all of it, else the last N calendar months (UTC), this one
 //            included: 1 is this month so far
+//   days     instead of months: the last N UTC days, today included. Periods
+//            are compared as strings, so day keys ("2026-12-17": the heard
+//            layer's recent days: rose_heard) and month keys ("2026-11")
+//            filter together: a month window keeps both, a day window days.
 //   now      a Date (tests pass one)
 //
 // -> {sectors: [16 x {n, snr, snrN, km, far, tone}], total, peak, bands:
@@ -31,7 +35,8 @@
 //            "none" without an SNR (the four steps rose panels commonly use)
 //   bands    QSOs per band under the mode and window (not the band filter:
 //            the bars are how you pick one), most first, empty bands left out
-//   since    the first month counted ("2026-10"), or null for all of it
+//   since    the first period counted ("2026-10", or "2026-12-11" for a day
+//            window), or null for all of it
 (() => {
   const BAND_ORDER = ["2200m", "630m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "4m", "2m", "1.25m", "70cm"];
   const MODE_FIRST = ["FT8", "FT4", "SSB", "CW", "JS8", "RTTY"];
@@ -66,9 +71,14 @@
     return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
   }
 
-  function roseView({ snap = {}, band = "All", mode = "All", months = 0, now = new Date() } = {}) {
+  function firstDay(now, days) {
+    if (!days) return null;
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (days - 1))).toISOString().slice(0, 10);
+  }
+
+  function roseView({ snap = {}, band = "All", mode = "All", months = 0, days = 0, now = new Date() } = {}) {
     const bands = snap.bands || [], modes = snap.modes || [], ms = snap.months || [];
-    const since = firstMonth(now, months);
+    const since = days ? firstDay(now, days) : firstMonth(now, months);
     const rings = snap.rings || [];
     const blank = () => ({ n: 0, sum: 0, snrN: 0, km: 0, far: "" });
     const acc = Array.from({ length: N_SECTORS }, blank);

@@ -3,9 +3,11 @@
 // The Rose tab: where you're worked, by compass bearing, from the station's
 // own logbook (2026-12-16).
 //
-//   chips     view (Count or Range), band (All or one), mode (All, FT8, FT4,
-//             SSB...), and window (this month, 3 months, 12 months, all:
-//             calendar months, UTC)
+//   chips     source (Worked: the logbook's QSOs; Heard: PSKReporter's reports
+//             of your signal, counted by the station as they come in), view
+//             (Count or Range), band (All or one), mode (All, FT8, FT4,
+//             SSB...), and window (Worked: this month, 3 months, 12 months,
+//             all, calendar months UTC; Heard: today, 7 days, this month, all)
 //   Count     16 lobes from your grid: length is QSOs that way (rings at a
 //             quarter, half, three quarters and all of the busiest lobe), the
 //             dot's colour the mean SNR they gave you there, data modes only.
@@ -24,7 +26,8 @@
 //   farthest  the farthest station worked in each direction
 //
 // Server: addons/rose.py (logsync_rose.RoseIndex.view(), whole on hello and
-// again on each rebuild). The sums are RRUI.roseView (static/ui/rose-view.js),
+// again on each rebuild; the heard layer, rose_heard.HeardStore.view(), as
+// snap.heard, again on each PSKReporter answer that adds reports). The sums are RRUI.roseView (static/ui/rose-view.js),
 // which this script loads itself (no page loads it: a broken helper breaks
 // this tab alone, and tests/affected.py picks only the Rose tab's runs for it).
 // Read-only. Uses common.js (esc, store).
@@ -34,11 +37,17 @@
   const WINDOWS = [[1, "Month"], [3, "3 mo"], [12, "12 mo"], [0, "All"]];
   const TONES = [["good", "≥ 0 dB"], ["fair", "0 to −10"], ["weak", "−10 to −18"], ["faint", "< −18"], ["none", "no SNR"]];
   const VIEWS = [["count", "Count"], ["range", "Range"]];
+  const SOURCES = [["worked", "Worked"], ["heard", "Heard"]];
+  const HEARD_WINDOWS = [["d1", "Today"], ["d7", "7 days"], ["m1", "Month"], ["all", "All"]];
   const ANTIPODE_KM = 20000;
   const C = 130, R = 100;                          // the rose's centre and outer ring, in SVG units
   let body = null, snap = {};
   const pick = { band: store.get("rose.band", "All"), mode: store.get("rose.mode", "All"), months: Number(store.get("rose.months", 0)) || 0,
-                 view: store.get("rose.view", "count") === "range" ? "range" : "count" };
+                 view: store.get("rose.view", "count") === "range" ? "range" : "count",
+                 source: store.get("rose.source", "worked") === "heard" ? "heard" : "worked",
+                 hwin: HEARD_WINDOWS.some(([v]) => v === store.get("rose.hwin", "")) ? store.get("rose.hwin", "") : "all" };
+  const heard = () => pick.source === "heard";
+  const noun = (n) => (heard() ? `spot${n === 1 ? "" : "s"}` : `QSO${n === 1 ? "" : "s"}`);
 
   const xy = (i, r) => {                           // sector i's direction at radius r; 0 = up (N), clockwise
     const a = (i * 22.5 - 90) * Math.PI / 180;
@@ -91,13 +100,13 @@
     const dots = v.sectors.map((s, i) => {
       if (!s.n) return "";
       const [x, y] = tips[i];
-      const tip = `${POINTS[i]}: ${s.n.toLocaleString()} QSO${s.n > 1 ? "s" : ""}, ${db(s.snr)}${s.snrN ? ` (${s.snrN} reports)` : ""}` +
+      const tip = `${POINTS[i]}: ${s.n.toLocaleString()} ${noun(s.n)}, ${db(s.snr)}${s.snrN ? ` (${s.snrN} reports)` : ""}` +
         (s.far ? `; farthest ${s.far}, ${km(s.km)}` : "");
       return `<circle class="rose-dot ${s.tone}" cx="${f1(x)}" cy="${f1(y)}" r="3.5"><title>${esc(tip)}</title></circle>`;
     }).join("");
-    return `<svg class="rose-svg" viewBox="0 0 ${2 * C} ${2 * C}" role="img" aria-label="QSOs by compass bearing">` +
+    return `<svg class="rose-svg" viewBox="0 0 ${2 * C} ${2 * C}" role="img" aria-label="${heard() ? "Spots" : "QSOs"} by compass bearing">` +
       `${rings}${spokes}${poly}${dots}<circle class="rose-me" cx="${C}" cy="${C}" r="4"/>` +
-      `<text class="rose-peak" x="${C + 3}" y="${C - R + 8}">${peak.toLocaleString()} QSOs</text></svg>`;
+      `<text class="rose-peak" x="${C + 3}" y="${C - R + 8}">${peak.toLocaleString()} ${noun(peak)}</text></svg>`;
   }
 
   function ringLabel(rings, j) {
@@ -119,13 +128,13 @@
       const [x0, y0] = at(a0, r1), [x1, y1] = at(a1, r1), [x2, y2] = at(a1, r0), [x3, y3] = at(a0, r0);
       const d = `M${f1(x0)},${f1(y0)} A${f1(r1)},${f1(r1)} 0 0 1 ${f1(x1)},${f1(y1)} L${f1(x2)},${f1(y2)}` +
         (r0 ? ` A${f1(r0)},${f1(r0)} 0 0 0 ${f1(x3)},${f1(y3)}` : "") + " Z";
-      const tip = `${POINTS[i]}, ${ringLabel(rings, j)}: ${g.n.toLocaleString()} QSO${g.n > 1 ? "s" : ""}, ${db(g.snr)}` +
+      const tip = `${POINTS[i]}, ${ringLabel(rings, j)}: ${g.n.toLocaleString()} ${noun(g.n)}, ${db(g.snr)}` +
         (g.far ? `; farthest ${g.far}, ${km(g.km)}` : "");
       return `<path class="rose-cell q${g.cls}" d="${d}"><title>${esc(tip)}</title></path>`;
     }).join("")).join("");
     const circles = radii.slice(1).map((r) => `<circle class="rose-ring" cx="${C}" cy="${C}" r="${f1(r)}"/>`).join("");
     const labels = rings.map((k) => `<text class="rose-rk" x="${C + 2}" y="${f1(C - rOf(k) - 1.5)}">${short(k)}</text>`).join("");   // the unit is the Units chip's
-    return `<svg class="rose-svg" viewBox="0 0 ${2 * C} ${2 * C}" role="img" aria-label="QSOs by compass bearing and distance">` +
+    return `<svg class="rose-svg" viewBox="0 0 ${2 * C} ${2 * C}" role="img" aria-label="${heard() ? "Spots" : "QSOs"} by compass bearing and distance">` +
       `${cells}${circles}${spokes}${labels}<circle class="rose-me" cx="${C}" cy="${C}" r="3"/></svg>`;
   }
 
@@ -154,45 +163,85 @@
     return v.sectors.map((s, i) => (s.far ? `<li><b>${POINTS[i]}</b>${esc(s.far)}<span>${km(s.km)}</span></li>` : "")).join("");
   }
 
+  // The source's index and how to say it: worked (snap) or heard (snap.heard).
+  function source() {
+    if (!heard()) {
+      if (snap.error) return { note: snap.error };
+      if (!snap.ready) return { note: "The logbook's rose index is still being built; the rose follows in a moment." };
+      return { idx: snap, all: Number(snap.qsos) || 0, unplaced: Number(snap.unplaced) || 0 };
+    }
+    const h = snap.heard;
+    if (!h) return { note: snap.heard_why || "Where you're heard isn't available on this station." };
+    if (!(h.cells || []).length) {
+      return { note: snap.heard_why || "No PSKReporter reports counted yet. The Propagation add-on asks every 10 minutes; " +
+        "once stations report hearing you, they gather here and the rose grows from there." };
+    }
+    return { idx: h, all: Number(h.spots) || 0, unplaced: Number(h.unplaced) || 0, why: snap.heard_why };
+  }
+
   function render() {
     if (!body) return;
-    const note = (t) => { body.innerHTML = `<div class="rose"><p class="rose-note">${esc(t)}</p></div>`; };
-    if (snap.error) return note(snap.error);
-    if (!snap.ready) return note("The logbook's rose index is still being built; the rose follows in a moment.");
+    const bar = (extra) => `<div class="rose-bar">${chips(SOURCES, pick.source, "source", "Source")}${extra || ""}</div>`;
+    const note = (t) => { body.innerHTML = `<div class="rose">${bar()}<p class="rose-note">${esc(t)}</p></div>`; wire(); };
+    const src = source();
+    if (src.note) return note(src.note);
     if (!ready()) return note(helper === "failed" ? "The Rose tab's drawing code didn't load; reload the page." : "Loading the rose…");
-    if (pick.band !== "All" && !(snap.bands || []).includes(pick.band)) pick.band = "All";
-    if (pick.mode !== "All" && !(snap.modes || []).includes(pick.mode)) pick.mode = "All";
-    const v = RRUI.roseView({ snap, band: pick.band, mode: pick.mode, months: pick.months });
-    const bandList = [["All", "All"], ...(snap.bands || []).slice().sort((a, b) => parseFloat(b) - parseFloat(a)).map((b) => [b, b])];
+    const idx = src.idx;
+    if (pick.band !== "All" && !(idx.bands || []).includes(pick.band)) pick.band = "All";
+    if (pick.mode !== "All" && !(idx.modes || []).includes(pick.mode)) pick.mode = "All";
+    const win = heard() ? { days: pick.hwin[0] === "d" ? Number(pick.hwin.slice(1)) : 0, months: pick.hwin === "m1" ? 1 : 0 } : { months: pick.months };
+    const v = RRUI.roseView({ snap: idx, band: pick.band, mode: pick.mode, ...win });
+    const bandList = [["All", "All"], ...(idx.bands || []).slice().sort((a, b) => parseFloat(b) - parseFloat(a)).map((b) => [b, b])];
     const modeList = [["All", "All"], ...v.modes.map((m) => [m, m])];
     const isRange = pick.view === "range" && (v.rings || []).length > 0;
     const scope = `${pick.band === "All" ? "all bands" : pick.band}, ${pick.mode === "All" ? "all modes" : pick.mode}, ${v.since ? `since ${v.since}` : "all time"}`;
+    const what = heard() ? "spots" : "QSOs";
+    const winChips = heard() ? chips(HEARD_WINDOWS, pick.hwin, "hwin", "Window") : chips(WINDOWS, pick.months, "months", "Window");
+    const caption = heard()
+      ? (isRange ? "Rings are distance (regional, one F2 hop, two hops, long haul, beyond); the brighter a cell, the more reports of your signal from there, in five steps that each hold about a fifth of the cells shown."
+                 : "Lobe length is how many times stations that way reported hearing you; colour is the mean SNR they heard you at.")
+      : (isRange ? "Rings are distance (regional, one F2 hop, two hops, long haul, beyond); the brighter a cell, the more QSOs there, in five steps that each hold about a fifth of the cells shown."
+                 : "Lobe length is QSOs that way; colour is the mean SNR you were given (data modes).");
+    const unplaced = src.unplaced
+      ? (heard() ? `${src.unplaced.toLocaleString()} of ${src.all.toLocaleString()} reports came without a locator and aren't drawn.`
+                 : `${src.unplaced.toLocaleString()} of ${src.all.toLocaleString()} in the log have no grid at one end and aren't drawn.`)
+      : "";
+    const first = heard() && idx.first ? ` Counting since ${new Date(idx.first * 1000).toISOString().slice(0, 10)}.` : "";
+    const foot = heard()
+      ? "Heard is PSKReporter's reports of your signal, counted by this station as they arrive. It shows who listened as well as where the band went: a big lobe toward Europe is partly that Europe runs more receivers."
+      : "Worked is where you made contacts, which leans toward who you chose to call; Heard shows where your signal actually reached.";
     body.innerHTML = `<div class="rose">
-      <div class="rose-bar">${chips(VIEWS, pick.view, "view", "View")}${chips(bandList, pick.band, "band", "Band")}${chips(modeList, pick.mode, "mode", "Mode")}${chips(WINDOWS, pick.months, "months", "Window")}${U ? chips(UNIT_CHIPS, unit(), "unit", "Units") : ""}</div>
+      ${bar(`${chips(VIEWS, pick.view, "view", "View")}${chips(bandList, pick.band, "band", "Band")}${chips(modeList, pick.mode, "mode", "Mode")}${winChips}${U ? chips(UNIT_CHIPS, unit(), "unit", "Units") : ""}`)}
+      ${src.why ? `<p class="rose-note">${esc(src.why)}</p>` : ""}
       <div class="rose-main">
         <figure class="rose-fig">${isRange ? range(v) : rose(v)}
-          <figcaption><b>${v.total.toLocaleString()}</b> QSOs placed (${esc(scope)}).
-            ${isRange ? "Rings are distance (regional, one F2 hop, two hops, long haul, beyond); the brighter a cell, the more QSOs there, in five steps that each hold about a fifth of the cells shown."
-                      : "Lobe length is QSOs that way; colour is the mean SNR you were given (data modes)."}
-            ${snap.unplaced ? `${Number(snap.unplaced).toLocaleString()} of ${Number(snap.qsos).toLocaleString()} in the log have no grid at one end and aren't drawn.` : ""}
-            ${isRange ? `<span class="rose-legend">${steps(v.gridBreaks)}<span>QSOs a cell</span></span>`
+          <figcaption><b>${v.total.toLocaleString()}</b> ${what} placed (${esc(scope)}).${esc(first)}
+            ${caption}
+            ${esc(unplaced)}
+            ${isRange ? `<span class="rose-legend">${steps(v.gridBreaks)}<span>${what} a cell</span></span>`
                       : `<span class="rose-legend">${TONES.map(([t, l]) => `<span><i class="${t}"></i>${l}</span>`).join("")}</span>`}
           </figcaption>
         </figure>
         <div class="rose-side">
-          <section><h4>Bands</h4><ol class="rose-bands">${bars(v) || "<li>No QSOs in this window.</li>"}</ol></section>
+          <section><h4>Bands</h4><ol class="rose-bands">${bars(v) || `<li>No ${what} in this window.</li>`}</ol></section>
           ${isRange ? `<section><h4>By distance</h4><ol class="rose-bands rose-dist">${byRing(v)}</ol></section>` : ""}
-          <section><h4>Farthest each way</h4><ol class="rose-far">${farthest(v)}</ol></section>
+          <section><h4>${heard() ? "Farthest heard each way" : "Farthest each way"}</h4><ol class="rose-far">${farthest(v)}</ol></section>
         </div>
       </div>
-      <p class="rose-note">Worked is where you made contacts, which leans toward who you chose to call. Where you're heard (PSKReporter) comes next.</p>
+      <p class="rose-note">${esc(foot)}</p>
     </div>`;
+    wire();
+  }
+
+  function wire() {
     body.querySelectorAll("button[data-band]").forEach((el) => { el.onclick = () => set("band", el.dataset.band); });
     body.querySelectorAll("li[data-band]").forEach((el) => { el.onclick = () => set("band", el.dataset.band === pick.band ? "All" : el.dataset.band); });
     body.querySelectorAll("[data-unit]").forEach((el) => { el.onclick = () => U && U.set(el.dataset.unit); });
+    body.querySelectorAll("[data-source]").forEach((el) => { el.onclick = () => set("source", el.dataset.source); });
     body.querySelectorAll("[data-view]").forEach((el) => { el.onclick = () => set("view", el.dataset.view); });
     body.querySelectorAll("[data-mode]").forEach((el) => { el.onclick = () => set("mode", el.dataset.mode); });
     body.querySelectorAll("[data-months]").forEach((el) => { el.onclick = () => set("months", Number(el.dataset.months)); });
+    body.querySelectorAll("[data-hwin]").forEach((el) => { el.onclick = () => set("hwin", el.dataset.hwin); });
   }
 
   function set(k, v) { pick[k] = v; store.set(`rose.${k}`, v); render(); }
@@ -202,7 +251,8 @@
   addons.register("rose", {
     mount(b) { body = b; render(); },
     hello(s) { snap = s || {}; render(); },
-    event(m) { snap = { ...m }; delete snap.t; delete snap.addon; render(); },
+    // A whole snapshot (every key) on a rebuild; just the heard keys on a new PSKReporter answer.
+    event(m) { snap = { ...snap, ...m }; delete snap.t; delete snap.addon; render(); },
     off() { snap = {}; render(); },
     tab() {
       if (!snap.ready) return { dot: "off", title: "Rose: waiting for the logbook" };
