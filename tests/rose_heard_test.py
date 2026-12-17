@@ -8,7 +8,8 @@
   - a receiver without a locator is counted unplaced
   - cells: count, SNR sum and count (an SNR outside -40..40, or none, counts
     toward the length only), farthest receiver and its call
-  - periods: recent days by day; days past DAYS_KEEP fold into their month,
+  - periods: recent hours by hour; hours past HOURS_KEEP fold into their
+    day, days past DAYS_KEEP into their month,
     the counts added; months past MONTHS_KEEP go
   - view: the worked layer's shape (bands, modes, periods, rings, cells),
     first-spot time; an absent store is empty, and stays absent
@@ -61,11 +62,11 @@ batch = [rx("N9ABC", "EM15", NOW - 60, -12), rx("N9ABD", "EM16", NOW - 120, 4), 
          rx("bad call!", "EM15", NOW - 60)]
 check("add: three placed, one unplaced, the stale, future and bad skipped", s.add(batch, "EM12", NOW), 4)
 check("add: the same reports again count nothing", s.add(batch, "EM12", NOW + 600), 0)
-check("add: the same receiver, a newer report, counts", s.add([rx("N9ABC", "EM15", NOW + 500, -6)], "EM12", NOW + 600), 1)
+check("add: the same receiver, a newer report, counts", s.add([rx("N9ABC", "EM15", NOW - 30, -6)], "EM12", NOW + 600), 1)
 v = s.view(NOW + 600)
 check("view: spots, unplaced, first, bands, modes, periods, rings",
       (v["spots"], v["unplaced"], v["first"], v["bands"], v["modes"], v["months"], v["rings"]),
-      (5, 1, NOW - 60, ["20m"], ["FT8"], ["2026-12-17"], list(G.RING_EDGES)))
+      (5, 1, NOW - 60, ["20m"], ["FT8"], ["2026-12-17T11"], list(G.RING_EDGES)))
 c = v["cells"][0]
 check("one cell north, regional: 4 spots, SNR sum and count (99 left out), the farthest",
       (len(v["cells"]), c[2], c[4], c[5], c[6], c[7], c[9]), (1, 0, 0, 4, -14, 3, "N9ABD"))
@@ -75,11 +76,13 @@ s2 = H.HeardStore(str(tmp / "b.db"))
 old = NOW - 40 * 86400                       # 7 Nov: past DAYS_KEEP once it's counted
 s2.add([rx("N9ABC", "EM15", old - 60)], "EM12", old)
 s2.add([rx("N9ABD", "EM15", old - 30, -4)], "EM12", old)
-check("before folding: by day", s2.view(old)["months"], ["2026-11-07"])
+check("before folding: by hour", s2.view(old)["months"], ["2026-11-07T11"])
+mid = NOW - 3 * 86400                        # 14 Dec: past HOURS_KEEP, inside DAYS_KEEP
+s2.add([rx("N9ABG", "EM15", mid - 60)], "EM12", mid)
 s2.add([rx("N9ABE", "EM15", NOW - 60)], "EM12", NOW)
 v2 = s2.view(NOW)
-check("days past DAYS_KEEP fold into their month, counts added",
-      (v2["months"], [(v2["months"][x[3]], x[5]) for x in v2["cells"]]), (["2026-11", "2026-12-17"], [("2026-11", 2), ("2026-12-17", 1)]))
+check("hours past HOURS_KEEP fold into their day, days past DAYS_KEEP into their month, counts added",
+      (v2["months"], [(v2["months"][x[3]], x[5]) for x in v2["cells"]]), (["2026-11", "2026-12-14", "2026-12-17T11"], [("2026-11", 2), ("2026-12-14", 1), ("2026-12-17T11", 1)]))
 later = NOW + (H.MONTHS_KEEP + 1) * 31 * 86400
 s2.add([rx("N9ABF", "EM15", later - 60)], "EM12", later)
 check("months past MONTHS_KEEP go", [p for p in s2.view(later)["months"] if p.startswith("2026")], [])
