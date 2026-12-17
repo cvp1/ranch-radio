@@ -161,7 +161,7 @@ const rrMapMath = (() => {
   const near = (lon) => lon + 360 * Math.round((ref() - lon) / 360);   // the copy of the world centred on you
   const $$ = (s) => body.querySelector(s);
   const db = (v) => (v == null ? "?" : `${v > 0 ? "+" : ""}${v}`);
-  const km = (v) => (v == null ? "" : `${Math.round(v).toLocaleString()} km`);
+  const km = (v) => (v == null ? "" : theme.units.dist(v));   // in the page's unit (theme.js, rr.units)
   const compass = (deg) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(deg / 45) % 8];
   function ago(t) {
     const s = Math.max(0, nowS() - t);
@@ -590,6 +590,8 @@ const rrMapMath = (() => {
       ${hs.ok ? `<iframe class="rm-history" src="map/history" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="History"></iframe>` : ""}`;
     $$("[data-live]").onclick = () => { historyOn = false; built = false; render(); };
   }
+
+  window.addEventListener("rr-units", () => { built = false; render(); });   // the unit changed: rebuild the text
 
   function render() {
     if (!body) return;

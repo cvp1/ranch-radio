@@ -578,6 +578,7 @@
 .theme-menu button.on { background: rgba(var(--accent-rgb), 0.14); }
 .theme-menu button.on::after { content: "✓"; margin-left: auto; color: var(--accent); }
 .theme-sw { width: 26px; height: 16px; border-radius: 5px; flex: none; border: 1px solid rgba(255, 255, 255, 0.18); }
+.theme-sw.theme-unit { display: inline-grid; place-items: center; font: 600 10px var(--mono); color: var(--muted); background: var(--panel); }
 /* Two lists in one menu (2026-12-15): the page's theme, then the waterfall's palette. */
 .theme-menu { max-height: calc(100vh - 80px); overflow-y: auto; }
 .theme-head { padding: 8px 9px 4px; font: 600 10px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }

@@ -717,6 +717,8 @@ const winlink = (() => {
       followTimer = setTimeout(() => { followTimer = null; loadDirectory(false, true); }, FOLLOW_POLL_MS);
   }
 
+  window.addEventListener("rr-units", () => renderDirectory());   // the distance unit changed (the gateway list follows at its next load)
+
   function renderDirectory() {
     const el = $("#wl-p2pdir");
     if (!el) return;
@@ -754,7 +756,7 @@ const winlink = (() => {
       row.innerHTML = `<span class="wl-who">${esc(s.call)}</span>` +
         `<span>${esc(e.dial_khz ?? e.centre_khz)} kHz</span>` +
         `<span>${esc(DIR_MODE[e.mode] || e.mode)} ${esc(width)}</span>` +
-        `<span class="wl-dim">${s.distance_km != null ? `${esc(s.distance_km)} km · ` : ""}${esc(notes.join(" · "))}</span>`;
+        `<span class="wl-dim">${s.distance_km != null ? `${esc(theme.units.dist(s.distance_km))} · ` : ""}${esc(notes.join(" · "))}</span>`;
       row.dataset.call = s.call;
       if (!why) {
         row.insertAdjacentHTML("beforeend", QUICK);
@@ -979,7 +981,7 @@ const winlink = (() => {
         row.className = "wl-gw";
         row.dataset.url = g.url;
         row.innerHTML = `<span class="wl-who">${esc(g.callsign)}</span><span>${esc(g.dial?.khz)} kHz</span>` +
-          `<span>${Math.round(g.distance)} km ${Math.round(g.azimuth)}°</span>` + QUICK;
+          `<span>${esc(theme.units.dist(g.distance))} ${Math.round(g.azimuth)}°</span>` + QUICK;
         row.title = [g.modes, g.url, unknownSvc ? "service code not known: may be VARA" : ""].filter(Boolean).join(" · ");
         const pick = () => {
           $("#wl-url").value = g.url;

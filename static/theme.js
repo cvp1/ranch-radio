@@ -5,6 +5,11 @@
 // browser's localStorage ("rr.theme"); the station's radio and packet tabs are
 // same-origin iframes, so one pick reaches them all (the storage event).
 // The palettes themselves are themes.css; this file only names them.
+//
+// Distance units live here too (2026-12-16, "rr.units": km or mi), a display
+// pick like the theme: one choice for every tab and frame. theme.units.dist(km)
+// formats a distance in it; a change fires "rr-units" on window, and each tab
+// that shows a distance redraws on it.
 
 const theme = (() => {
   const KEY = "rr.theme";
@@ -50,7 +55,7 @@ const theme = (() => {
   // A frame starts from its parent's picks (same origin: the station's radio and packet tabs).
   try {
     const p = window.parent !== window ? window.parent.rrTheme : null;
-    if (p) { const c = p.current(); mem[KEY] = c.theme; mem["rr.wf"] = c.wf; }
+    if (p) { const c = p.current(); mem[KEY] = c.theme; mem["rr.wf"] = c.wf; if (c.units) mem["rr.units"] = c.units; }
   } catch { /* not same-origin, or no theme there: storage alone */ }
 
   function get() {
@@ -61,7 +66,7 @@ const theme = (() => {
   // Each same-origin frame gets the picks now, storage or no storage.
   function syncFrames() {
     for (const f of document.querySelectorAll("iframe")) {
-      try { f.contentWindow.rrTheme?.sync(get(), wfGet()); } catch { /* another origin */ }
+      try { f.contentWindow.rrTheme?.sync(get(), wfGet(), unitsGet()); } catch { /* another origin */ }
     }
   }
 
@@ -168,10 +173,35 @@ const theme = (() => {
     return lut;
   }
 
+  // Distance units: km (the default, what every tab showed before) or mi.
+  const UNITS_KEY = "rr.units";
+  const UNITS = [["km", "Kilometres (km)"], ["mi", "Miles (mi)"]];
+  const KM_PER_MI = 1.609344;
+  function unitsGet() { return read(UNITS_KEY) === "mi" ? "mi" : "km"; }
+  function unitsApply() {
+    window.dispatchEvent(new CustomEvent("rr-units", { detail: unitsGet() }));
+    for (const el of document.querySelectorAll(".theme-pick")) render(el);
+  }
+  function unitsSet(u) {
+    if (!UNITS.some((x) => x[0] === u)) return;
+    write(UNITS_KEY, u);
+    unitsApply();
+    syncFrames();
+  }
+  // A distance in km, as a number in the chosen unit.
+  const unitsOf = (km) => (unitsGet() === "mi" ? km / KM_PER_MI : km);
+  // "1,234 km" or "767 mi". fine: one decimal under 10 (a mesh hop); bare: the number alone.
+  function dist(km, { fine = false, bare = false } = {}) {
+    if (km == null || !Number.isFinite(Number(km))) return "";
+    const v = unitsOf(Number(km));
+    const n = fine && v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString();
+    return bare ? n : `${n} ${unitsGet()}`;
+  }
+
   const ICON ='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-3.9-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7.2" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg>';
 
   function render(el) {
-    const cur = get(), wcur = wfGet();
+    const cur = get(), wcur = wfGet(), ucur = unitsGet();
     const open = el.classList.contains("open");
     // "Match theme"'s swatch: what the current theme gives the waterfall.
     const themeStops = () => parseStops(getComputedStyle(document.documentElement).getPropertyValue("--wf-stops").trim()) || WF_DEFAULT;
@@ -186,6 +216,10 @@ const theme = (() => {
         WATERFALLS.map(([id, label, stops]) =>
           `<button type="button" role="menuitemradio" aria-checked="${id === wcur}" data-wf-id="${id}" class="${id === wcur ? "on" : ""}">` +
           `<span class="theme-sw" style="background:${wfGradient(stops || themeStops())}"></span>${label}</button>`).join("") +
+        `<div class="theme-head" role="presentation">Distance</div>` +
+        UNITS.map(([id, label]) =>
+          `<button type="button" role="menuitemradio" aria-checked="${id === ucur}" data-units-id="${id}" class="${id === ucur ? "on" : ""}">` +
+          `<span class="theme-sw theme-unit">${id}</span>${label}</button>`).join("") +
         `</div>` : "");
     el.firstElementChild.onclick = (e) => { e.stopPropagation(); el.classList.toggle("open"); render(el); };
     for (const b of el.querySelectorAll("[data-theme-id]")) {
@@ -193,6 +227,9 @@ const theme = (() => {
     }
     for (const b of el.querySelectorAll("[data-wf-id]")) {
       b.onclick = (e) => { e.stopPropagation(); el.classList.remove("open"); wfSet(b.dataset.wfId); };
+    }
+    for (const b of el.querySelectorAll("[data-units-id]")) {
+      b.onclick = (e) => { e.stopPropagation(); el.classList.remove("open"); unitsSet(b.dataset.unitsId); };
     }
   }
 
@@ -210,15 +247,24 @@ const theme = (() => {
     });
   }
 
-  window.addEventListener("storage", (e) => { if (e.key === KEY || e.key === WF_KEY) apply(get()); });
+  window.addEventListener("storage", (e) => {
+    if (e.key === KEY || e.key === WF_KEY) apply(get());
+    if (e.key === UNITS_KEY) unitsApply();
+  });
   // The station's handle on a frame's picks (and a frame's on its parent's).
   window.rrTheme = {
-    current: () => ({ theme: get(), wf: wfGet() }),
-    sync(t, w) { mem[KEY] = t; mem[WF_KEY] = w; apply(get()); },
+    current: () => ({ theme: get(), wf: wfGet(), units: unitsGet() }),
+    sync(t, w, u) {
+      const was = unitsGet();
+      mem[KEY] = t; mem[WF_KEY] = w; if (u) mem[UNITS_KEY] = u;
+      apply(get());
+      if (unitsGet() !== was) unitsApply();
+    },
   };
   document.documentElement.dataset.theme = get();   // before first paint
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { apply(get()); mount(); });
   else { apply(get()); mount(); }
 
-  return { THEMES, DEFAULT, get, set, rgb, wfLut, WATERFALLS, wfGet, wfSet };
+  return { THEMES, DEFAULT, get, set, rgb, wfLut, WATERFALLS, wfGet, wfSet,
+           units: { get: unitsGet, set: unitsSet, of: unitsOf, dist, UNITS, KM_PER_MI } };
 })();

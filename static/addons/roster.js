@@ -234,7 +234,7 @@
     set(cell(tr, 1), r.cq ? `CQ${r.cq_word ? " " + esc(r.cq_word) : ""}` : r.to_me ? "<b>you</b>" : esc(r.to || ""));
     set(cell(tr, 2), esc(r.entity));
     set(cell(tr, 3), esc(r.grid));
-    set(cell(tr, 4), r.km != null ? `${esc(r.km.toLocaleString())} km<span class="rs-c-brg"> ${esc(r.bearing)}°</span>` : "");
+    set(cell(tr, 4), r.km != null ? `${esc(theme.units.dist(r.km))}<span class="rs-c-brg"> ${esc(r.bearing)}°</span>` : "");
     set(cell(tr, 5), esc(r.snr));
     set(cell(tr, 6), esc(r.df));
     set(cell(tr, 7), esc(label));
@@ -252,6 +252,8 @@
       b.title = ok ? (r ? tipFor(r) : "") : d.why;
     }
   }
+
+  window.addEventListener("rr-units", () => render());   // the page's distance unit changed
 
   function render() {
     if (!body || !els) return;

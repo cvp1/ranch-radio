@@ -66,7 +66,7 @@
     const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
     return 12742 * Math.asin(Math.sqrt(h));
   };
-  const kmText = (d) => (d == null ? "" : `${d < 10 ? d.toFixed(1) : Math.round(d)} km`);
+  const kmText = (d) => (d == null ? "" : theme.units.dist(d, { fine: true }));   // the page's unit (theme.js)
   const dur = (s) => {
     if (s == null) return "";
     const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
@@ -142,6 +142,8 @@
     $b(".mc-recent").onclick = () => { recentOnly = !recentOnly; $b(".mc-recent").classList.toggle("on", recentOnly); renderNodes(); };
     setInterval(() => { if (body) { renderNodes(); renderStats(); map?.render(); } }, 60000);
   }
+
+  window.addEventListener("rr-units", () => renderAll());   // the page's distance unit changed
 
   function renderAll() {
     if (!body) return;

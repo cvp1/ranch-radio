@@ -130,7 +130,7 @@ const mesh = (() => {
       Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dl)) / r + 360) % 360;
     return { km, deg };
   }
-  const kmText = (w) => (w ? `${w.km < 10 ? w.km.toFixed(1) : Math.round(w.km)} km` : "");
+  const kmText = (w) => (w ? theme.units.dist(w.km, { fine: true }) : "");   // the page's unit (theme.js)
   const compass = (deg) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(deg / 45) % 8];
   function dur(s) {
     if (s == null) return "";
@@ -1475,7 +1475,8 @@ const mesh = (() => {
   $("#mesh-form").onsubmit = submit;
   $("#mesh-find").oninput = renderNodes;
   $("#mesh-all").onclick = () => { recentOnly = !recentOnly; on($("#mesh-all"), recentOnly); renderNodes(); };
-  setInterval(() => { renderNodes(); renderHears(); drawMap(); renderReach(); }, 60000);  // keep "heard 5m ago" and the map's colours current
+  setInterval(() => { renderNodes(); renderHears(); drawMap(); renderReach(); }, 60000);
+  window.addEventListener("rr-units", () => { renderNodes(); renderHears(); drawMap(); renderReach(); });   // the distance unit changed  // keep "heard 5m ago" and the map's colours current
   showBig();
 
   // {"t": "addon", "addon": "mesh", "on", "error", "snapshot"}: switched on or off

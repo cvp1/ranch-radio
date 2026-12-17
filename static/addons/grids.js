@@ -122,6 +122,8 @@
     return `<svg class="grids-lattice" viewBox="0 0 ${W} ${H}" role="img" aria-label="The 488 Lower-48 grid squares, by status">${cells}</svg>`;
   }
 
+  window.addEventListener("rr-units", () => render());   // the page's distance unit changed
+
   function render() {
     if (!body) return;
     if (snap.error) { body.innerHTML = `<div class="grids"><p class="grids-note">${esc(snap.error)}</p></div>`; return; }
@@ -168,7 +170,7 @@
           </table>
           <div class="grids-missing">
             <div class="grids-k">Missing, ${esc(scope)}: ${list.length}${here ? " (nearest first)" : ""}</div>
-            <ol>${list.map((x) => `<li class="${x.air ? "air" : ""}"><b>${x.g}</b>${x.km != null ? `<span>${Math.round(x.km)} km</span>` : ""}` +
+            <ol>${list.map((x) => `<li class="${x.air ? "air" : ""}"><b>${x.g}</b>${x.km != null ? `<span>${esc(theme.units.dist(x.km))}</span>` : ""}` +
               (x.air ? `<em>${esc(x.air.map((h) => `${h.call} ${h.band} ${h.mode} ${h.snr ?? ""}`).join(" · "))}</em>` : "") + "</li>").join("")}</ol>
           </div>
         </div>

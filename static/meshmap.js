@@ -126,6 +126,8 @@ const meshMap = (() => {
 
     // ---------- drawing
 
+    window.addEventListener("rr-units", () => render());   // the range rings' unit changed
+
     function render() {
       w = el.clientWidth;
       h = el.clientHeight;
@@ -152,11 +154,13 @@ const meshMap = (() => {
       const me = rings && placed().find((n) => n.me);
       if (!me) return;
       const perKm = (TILE * 2 ** z) / (40075.017 * Math.cos((me.lat * Math.PI) / 180));
-      const fits = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].filter((km) => km * perKm >= 34 && km * perKm <= Math.max(w, h) * 0.6);
-      for (const km of fits.slice(-3)) {
-        const r = km * perKm, x = px(me.lon), y = py(me.lat);
+      // Round steps in the page's unit (theme.js, rr.units): 1, 2, 5, 10... km or mi.
+      const unit = theme.units.get(), perU = unit === "mi" ? perKm * theme.units.KM_PER_MI : perKm;
+      const fits = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].filter((d) => d * perU >= 34 && d * perU <= Math.max(w, h) * 0.6);
+      for (const d of fits.slice(-3)) {
+        const r = d * perU, x = px(me.lon), y = py(me.lat);
         ringsG.innerHTML += `<circle class="mm-range" cx="${x}" cy="${y}" r="${r}"></circle>` +
-          `<text class="mm-range-t" x="${x}" y="${y - r - 3}" text-anchor="middle">${km} km</text>`;
+          `<text class="mm-range-t" x="${x}" y="${y - r - 3}" text-anchor="middle">${d} ${unit}</text>`;
       }
     }
 
