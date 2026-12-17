@@ -3,36 +3,65 @@
 // The Rose tab: where you're worked, by compass bearing, from the station's
 // own logbook (2026-12-16).
 //
-//   chips     band (All or one), mode (All, FT8, FT4, SSB...), and window
-//             (this month, 3 months, 12 months, all: calendar months, UTC)
-//   rose      16 lobes from your grid: length is QSOs that way (rings at a
+//   chips     view (Count or Range), band (All or one), mode (All, FT8, FT4,
+//             SSB...), and window (this month, 3 months, 12 months, all:
+//             calendar months, UTC)
+//   Count     16 lobes from your grid: length is QSOs that way (rings at a
 //             quarter, half, three quarters and all of the busiest lobe), the
 //             dot's colour the mean SNR they gave you there, data modes only.
 //             Hover a dot for the count, SNR and farthest station.
+//   Range     the same 16 directions cut by distance rings (the index's
+//             RING_EDGES: regional, one F2 hop, two hops, long haul, beyond),
+//             each cell shaded by the square root of its QSO count against
+//             the busiest cell: a log scale (tried first) lit a 3-QSO cell
+//             nearly as bright as a 1,500-QSO one and flattened the shape. Ring radii are
+//             the square root of distance out to the antipode (20,000 km): a
+//             map's order, without the first 1,000 km shrinking to a dot.
+//             Hover a cell for its count, SNR and farthest station.
 //   bands     QSOs per band under the mode and window; click one to pick it
 //   farthest  the farthest station worked in each direction
 //
 // Server: addons/rose.py (logsync_rose.RoseIndex.view(), whole on hello and
 // again on each rebuild). The sums are RRUI.roseView (static/ui/rose-view.js),
-// loaded by station.html; elsewhere the tab says it runs on the station page.
+// which this script loads itself (no page loads it: a broken helper breaks
+// this tab alone, and tests/affected.py picks only the Rose tab's runs for it).
 // Read-only. Uses common.js (esc, store).
 
 (() => {
   const POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
   const WINDOWS = [[1, "Month"], [3, "3 mo"], [12, "12 mo"], [0, "All"]];
   const TONES = [["good", "≥ 0 dB"], ["fair", "0 to −10"], ["weak", "−10 to −18"], ["faint", "< −18"], ["none", "no SNR"]];
+  const VIEWS = [["count", "Count"], ["range", "Range"]];
+  const ANTIPODE_KM = 20000;
   const C = 130, R = 100;                          // the rose's centre and outer ring, in SVG units
   let body = null, snap = {};
-  const pick = { band: store.get("rose.band", "All"), mode: store.get("rose.mode", "All"), months: Number(store.get("rose.months", 0)) || 0 };
+  const pick = { band: store.get("rose.band", "All"), mode: store.get("rose.mode", "All"), months: Number(store.get("rose.months", 0)) || 0,
+                 view: store.get("rose.view", "count") === "range" ? "range" : "count" };
 
   const xy = (i, r) => {                           // sector i's direction at radius r; 0 = up (N), clockwise
     const a = (i * 22.5 - 90) * Math.PI / 180;
     return [C + r * Math.cos(a), C + r * Math.sin(a)];
   };
+  const at = (deg, r) => {                         // a bearing in degrees at radius r
+    const a = (deg - 90) * Math.PI / 180;
+    return [C + r * Math.cos(a), C + r * Math.sin(a)];
+  };
+  const rOf = (kmv) => R * Math.sqrt(Math.min(kmv, ANTIPODE_KM) / ANTIPODE_KM);
   const f1 = (v) => v.toFixed(1);
   const db = (v) => (v === null ? "no SNR" : `${v > 0 ? "+" : ""}${v} dB`);
   const km = (v) => `${Math.round(v).toLocaleString()} km`;
   const ready = () => !!(globalThis.RRUI && RRUI.roseView);
+  let helper = "";                                 // "" | "loading" | "failed"
+  function loadHelper() {
+    if (ready() || helper) return;
+    helper = "loading";
+    const s = document.createElement("script");
+    s.src = "static/ui/rose-view.js";
+    s.onload = () => { helper = ""; render(); };
+    s.onerror = () => { helper = "failed"; render(); };
+    document.head.appendChild(s);
+  }
+  loadHelper();
 
   function chips(list, cur, key, label) {
     return `<div class="rose-chips" role="group" aria-label="${esc(label)}"><span class="rose-k">${esc(label)}</span>` +
@@ -61,10 +90,46 @@
       `<text class="rose-peak" x="${C + 3}" y="${C - R + 8}">${peak.toLocaleString()} QSOs</text></svg>`;
   }
 
+  function ringLabel(rings, j) {
+    const lo = j ? rings[j - 1] : 0, hi = rings[j];
+    return hi === undefined ? `over ${km(lo)}` : `${lo.toLocaleString()}–${km(hi)}`;
+  }
+
+  function range(v) {
+    const rings = v.rings, peak = v.gridPeak || 1, radii = [0, ...rings.map(rOf), R];
+    const spokes = POINTS.map((p, i) => {
+      const [x, y] = xy(i, R), [lx, ly] = xy(i, R + 16);
+      return `<line class="rose-spoke" x1="${C}" y1="${C}" x2="${f1(x)}" y2="${f1(y)}"/>` +
+        `<text class="rose-pt${i % 4 ? "" : " card"}" x="${f1(lx)}" y="${f1(ly + 3)}">${p}</text>`;
+    }).join("");
+    const cells = v.grid.map((row, i) => row.map((g, j) => {
+      if (!g.n) return "";
+      const a0 = i * 22.5 - 11.25, a1 = a0 + 22.5, r0 = radii[j], r1 = radii[j + 1];
+      const [x0, y0] = at(a0, r1), [x1, y1] = at(a1, r1), [x2, y2] = at(a1, r0), [x3, y3] = at(a0, r0);
+      const d = `M${f1(x0)},${f1(y0)} A${f1(r1)},${f1(r1)} 0 0 1 ${f1(x1)},${f1(y1)} L${f1(x2)},${f1(y2)}` +
+        (r0 ? ` A${f1(r0)},${f1(r0)} 0 0 0 ${f1(x3)},${f1(y3)}` : "") + " Z";
+      const t = Math.sqrt(g.n / peak);
+      const tip = `${POINTS[i]}, ${ringLabel(rings, j)}: ${g.n.toLocaleString()} QSO${g.n > 1 ? "s" : ""}, ${db(g.snr)}` +
+        (g.far ? `; farthest ${g.far}, ${km(g.km)}` : "");
+      return `<path class="rose-cell" d="${d}" style="fill-opacity:${(0.06 + 0.9 * t).toFixed(2)}"><title>${esc(tip)}</title></path>`;
+    }).join("")).join("");
+    const circles = radii.slice(1).map((r) => `<circle class="rose-ring" cx="${C}" cy="${C}" r="${f1(r)}"/>`).join("");
+    const labels = rings.map((k) => `<text class="rose-rk" x="${C + 2}" y="${f1(C - rOf(k) - 1.5)}">${(k / 1000).toLocaleString()}k</text>`).join("");
+    return `<svg class="rose-svg" viewBox="0 0 ${2 * C} ${2 * C}" role="img" aria-label="QSOs by compass bearing and distance">` +
+      `${cells}${circles}${spokes}${labels}<circle class="rose-me" cx="${C}" cy="${C}" r="3"/></svg>`;
+  }
+
   function bars(v) {
     const max = Math.max(1, ...v.bands.map((b) => b.n)), all = v.bands.reduce((t, b) => t + b.n, 0) || 1;
     return v.bands.map((b) => `<li class="${b.band === pick.band ? "on" : ""}" data-band="${esc(b.band)}"><b>${esc(b.band)}</b>` +
       `<span>${b.n.toLocaleString()} (${f1(100 * b.n / all)}%)</span><i style="width:${f1(100 * b.n / max)}%"></i></li>`).join("");
+  }
+
+  function byRing(v) {
+    const n = v.rings.map((_, j) => j).concat(v.rings.length).map((j) => v.grid.reduce((t, row) => t + row[j].n, 0));
+    const max = Math.max(1, ...n), all = n.reduce((t, x) => t + x, 0) || 1;
+    return n.map((x, j) => `<li><b>${esc(ringLabel(v.rings, j))}</b><span>${x.toLocaleString()} (${f1(100 * x / all)}%)</span>` +
+      `<i style="width:${f1(100 * x / max)}%"></i></li>`).join("");
   }
 
   function farthest(v) {
@@ -76,25 +141,29 @@
     const note = (t) => { body.innerHTML = `<div class="rose"><p class="rose-note">${esc(t)}</p></div>`; };
     if (snap.error) return note(snap.error);
     if (!snap.ready) return note("The logbook's rose index is still being built; the rose follows in a moment.");
-    if (!ready()) return note("The Rose tab runs on the station page.");
+    if (!ready()) return note(helper === "failed" ? "The Rose tab's drawing code didn't load; reload the page." : "Loading the rose…");
     if (pick.band !== "All" && !(snap.bands || []).includes(pick.band)) pick.band = "All";
     if (pick.mode !== "All" && !(snap.modes || []).includes(pick.mode)) pick.mode = "All";
     const v = RRUI.roseView({ snap, band: pick.band, mode: pick.mode, months: pick.months });
     const bandList = [["All", "All"], ...(snap.bands || []).slice().sort((a, b) => parseFloat(b) - parseFloat(a)).map((b) => [b, b])];
     const modeList = [["All", "All"], ...v.modes.map((m) => [m, m])];
+    const isRange = pick.view === "range" && (v.rings || []).length > 0;
     const scope = `${pick.band === "All" ? "all bands" : pick.band}, ${pick.mode === "All" ? "all modes" : pick.mode}, ${v.since ? `since ${v.since}` : "all time"}`;
     body.innerHTML = `<div class="rose">
-      <div class="rose-bar">${chips(bandList, pick.band, "band", "Band")}${chips(modeList, pick.mode, "mode", "Mode")}${chips(WINDOWS, pick.months, "months", "Window")}</div>
+      <div class="rose-bar">${chips(VIEWS, pick.view, "view", "View")}${chips(bandList, pick.band, "band", "Band")}${chips(modeList, pick.mode, "mode", "Mode")}${chips(WINDOWS, pick.months, "months", "Window")}</div>
       <div class="rose-main">
-        <figure class="rose-fig">${rose(v)}
+        <figure class="rose-fig">${isRange ? range(v) : rose(v)}
           <figcaption><b>${v.total.toLocaleString()}</b> QSOs placed (${esc(scope)}).
-            Lobe length is QSOs that way; colour is the mean SNR you were given (data modes).
+            ${isRange ? "Rings are distance (regional, one F2 hop, two hops, long haul, beyond); the brighter a cell, the more QSOs there (square-root scale, so the thin cells still show)."
+                      : "Lobe length is QSOs that way; colour is the mean SNR you were given (data modes)."}
             ${snap.unplaced ? `${Number(snap.unplaced).toLocaleString()} of ${Number(snap.qsos).toLocaleString()} in the log have no grid at one end and aren't drawn.` : ""}
-            <span class="rose-legend">${TONES.map(([t, l]) => `<span><i class="${t}"></i>${l}</span>`).join("")}</span>
+            ${isRange ? `<span class="rose-legend"><span><i class="rose-ramp"></i>1 to ${v.gridPeak.toLocaleString()} QSOs a cell</span></span>`
+                      : `<span class="rose-legend">${TONES.map(([t, l]) => `<span><i class="${t}"></i>${l}</span>`).join("")}</span>`}
           </figcaption>
         </figure>
         <div class="rose-side">
           <section><h4>Bands</h4><ol class="rose-bands">${bars(v) || "<li>No QSOs in this window.</li>"}</ol></section>
+          ${isRange ? `<section><h4>By distance</h4><ol class="rose-bands rose-dist">${byRing(v)}</ol></section>` : ""}
           <section><h4>Farthest each way</h4><ol class="rose-far">${farthest(v)}</ol></section>
         </div>
       </div>
@@ -102,6 +171,7 @@
     </div>`;
     body.querySelectorAll("button[data-band]").forEach((el) => { el.onclick = () => set("band", el.dataset.band); });
     body.querySelectorAll("li[data-band]").forEach((el) => { el.onclick = () => set("band", el.dataset.band === pick.band ? "All" : el.dataset.band); });
+    body.querySelectorAll("[data-view]").forEach((el) => { el.onclick = () => set("view", el.dataset.view); });
     body.querySelectorAll("[data-mode]").forEach((el) => { el.onclick = () => set("mode", el.dataset.mode); });
     body.querySelectorAll("[data-months]").forEach((el) => { el.onclick = () => set("months", Number(el.dataset.months)); });
   }

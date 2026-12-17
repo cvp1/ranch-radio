@@ -193,6 +193,17 @@ check("so does the splitter", set(affected.select(["tests/ci/shard.py"])), {"ci_
 check("the rest of tests/ci/ is still harness", len(affected.select(["tests/ci/sentinel.py"])), len(names))
 check("so does requirements.txt", len(affected.select(["requirements.txt"])), len(names))
 check("a module that is gone still picks by name (no hold.py, but hold_test)", "hold_test" in affected.select(["hold.py"]), True)
+# A static/ui/ helper no page loads is its add-on's asset (2026-12-16): the
+# Rose tab loads rose-view.js itself, so it picks its unit test, not every
+# page test. A helper the page does load (roster-actions.js, station.html)
+# still picks them all: the negative control.
+rv = affected.select(["static/ui/rose-view.js"])
+pages = lambda sel: sorted(n for n in sel if n.endswith("_page_test"))  # noqa: E731
+check("static/ui/rose-view.js (loaded by rose.js alone): its unit test, and only rose.js's page tests",
+      ("ui_decisions_test" in rv, pages(rv), "station_page_test" in rv),
+      (True, pages(affected.select(["static/addons/rose.js"])), False))
+check("  a page-loaded helper (roster-actions.js) still picks the page tests",
+      "station_page_test" in affected.select(["static/ui/roster-actions.js"]), True)
 check("a test naming another test is prose, not an edge", "aprs_msg_test" in affected.select(["addons/logbook.py"]), False)
 check("the reason is the file that picked it", lb.get("logbook_addon_test"), "addons/logbook.py")
 

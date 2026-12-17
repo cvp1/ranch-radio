@@ -4,11 +4,12 @@
 // for one band, mode and window. Pure: static/addons/rose.js draws it.
 //
 // The station sends its rose index whole (logsync_rose.RoseIndex.view: cells
-// of band, mode, sector, month), because a read-only page may send no add-on
+// of band, mode, sector, month, distance ring), because a read-only page may send no add-on
 // commands; the page adds up the cells its filter keeps, here.
 //
-//   snap     {bands, modes, months, cells: [[band_i, mode_i, sector, month_i,
-//            n, snr_sum, snr_n, km_max, far_call]], qsos, unplaced}
+//   snap     {bands, modes, months, rings, cells: [[band_i, mode_i, sector,
+//            month_i, ring, n, snr_sum, snr_n, km_max, far_call]], qsos, unplaced}
+//            rings: the km where each ring ends; the last ring is open
 //   band     a band ("20m") or "All"
 //   mode     an operating mode ("FT8") or "All"
 //   months   0 for all of it, else the last N calendar months (UTC), this one
@@ -16,7 +17,10 @@
 //   now      a Date (tests pass one)
 //
 // -> {sectors: [16 x {n, snr, snrN, km, far, tone}], total, peak, bands:
-//     [{band, n}], modes: [...], since}
+//     [{band, n}], modes: [...], since, rings, grid, gridPeak}
+//   grid     [16 sectors][rings.length + 1] of {n, snr, snrN, km, far, tone}:
+//            the Range view's cells, bearing by distance
+//   gridPeak the busiest grid cell's count
 //   snr      the mean dB report over the sector's data-mode QSOs, or null
 //   tone     "good" >= 0 dB, "fair" to -10, "weak" to -18, "faint" below,
 //            "none" without an SNR (the four steps rose panels commonly use)
@@ -45,23 +49,32 @@
   function roseView({ snap = {}, band = "All", mode = "All", months = 0, now = new Date() } = {}) {
     const bands = snap.bands || [], modes = snap.modes || [], ms = snap.months || [];
     const since = firstMonth(now, months);
-    const acc = Array.from({ length: N_SECTORS }, () => ({ n: 0, sum: 0, snrN: 0, km: 0, far: "" }));
+    const rings = snap.rings || [];
+    const blank = () => ({ n: 0, sum: 0, snrN: 0, km: 0, far: "" });
+    const acc = Array.from({ length: N_SECTORS }, blank);
+    const cellAcc = Array.from({ length: N_SECTORS }, () => Array.from({ length: rings.length + 1 }, blank));
+    const add = (a, n, sum, sn, km, far) => {
+      a.n += n; a.sum += sum; a.snrN += sn;
+      if (km > a.km) { a.km = km; a.far = far; }
+    };
     const perBand = {};
     for (const c of snap.cells || []) {
-      const [bi, mi, s, ti, n, sum, sn, km, far] = c;
+      const [bi, mi, s, ti, r, n, sum, sn, km, far] = c;
       if (mode !== "All" && modes[mi] !== mode) continue;
       if (since && (ms[ti] || "") < since) continue;
       perBand[bands[bi]] = (perBand[bands[bi]] || 0) + n;
       if (band !== "All" && bands[bi] !== band) continue;
-      const a = acc[s];
-      if (!a) continue;
-      a.n += n; a.sum += sum; a.snrN += sn;
-      if (km > a.km) { a.km = km; a.far = far; }
+      if (!acc[s]) continue;
+      add(acc[s], n, sum, sn, km, far);
+      const g = cellAcc[s][Math.min(Math.max(r | 0, 0), rings.length)];
+      add(g, n, sum, sn, km, far);
     }
-    const sectors = acc.map((a) => {
+    const done = (a) => {
       const snr = a.snrN ? Math.round((a.sum / a.snrN) * 10) / 10 : null;
       return { n: a.n, snr, snrN: a.snrN, km: a.km, far: a.far, tone: tone(snr) };
-    });
+    };
+    const sectors = acc.map(done);
+    const grid = cellAcc.map((row) => row.map(done));
     const rank = (b) => (BAND_ORDER.includes(b) ? BAND_ORDER.indexOf(b) : 99);
     const mrank = (m) => (MODE_FIRST.includes(m) ? MODE_FIRST.indexOf(m) : 99);
     return {
@@ -71,6 +84,9 @@
       bands: Object.entries(perBand).filter(([, n]) => n).map(([b, n]) => ({ band: b, n })).sort((x, y) => y.n - x.n || rank(x.band) - rank(y.band)),
       modes: [...modes].sort((x, y) => mrank(x) - mrank(y) || x.localeCompare(y)),
       since,
+      rings,
+      grid,
+      gridPeak: Math.max(0, ...grid.flat().map((g) => g.n)),
     };
   }
 

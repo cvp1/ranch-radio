@@ -23,7 +23,10 @@ A run is picked when a changed file is
     add-on's own asset (static/addons/NAME.js or .css) only the page tests
     whose source names NAME: a page loads it only where that add-on is
     configured (2026-11-24: js8call.css picked all ~40 page tests, and only
-    js8call_page_test ever loads it).
+    js8call_page_test ever loads it). A static/ui/ helper that no page's
+    HTML loads, only add-ons' scripts, is those add-ons' asset the same way
+    (2026-12-16: the Rose tab's rose-view.js, loaded by rose.js alone, had
+    picked all 64 page tests).
 A change to the harness itself (tests/run_all.sh, tests/ci/, requirements.txt,
 constraints.txt, install.sh, .github/) picks every run, except the CI split's own files
 (tests/ci/shard.py, tests/ci/durations.json): they decide which shard a run
@@ -207,6 +210,22 @@ def _names_addon(test, name):
     return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text) is not None
 
 
+def _ui_helper_owners(c):
+    """For a static/ui/ helper no static/*.html loads: the add-ons whose
+    static/addons/*.js name it (it is theirs alone). None when a page loads
+    it, or it isn't under static/ui/ (every page test keeps the edge)."""
+    if not c.startswith("static/ui/"):
+        return None
+    name = c.split("/", 1)[1]                 # "ui/rose-view.js", as a page or add-on names it
+    pages = sorted((ROOT / "static").glob("*.html"))
+    try:
+        if any(name in p.read_text() for p in pages):
+            return None
+        return {p.stem for p in sorted((ROOT / "static" / "addons").glob("*.js")) if name in p.read_text()}
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def select(changed):
     """{run name: the changed file that picked it} ("*" when the harness changed)."""
     changed = [rel(c) for c in changed]
@@ -228,6 +247,7 @@ def select(changed):
     owner = {name: _owner(name, stems) for name, _ in all_runs}
     for c in changed:
         stem = _stem(c)
+        owners = _ui_helper_owners(c)
         for name, test in all_runs:
             if name in picked:
                 continue
@@ -237,6 +257,8 @@ def select(changed):
                 picked[name] = c
             elif c.startswith("static/") and name in page_tests:
                 if c.startswith("static/addons/") and not _names_addon(test, Path(c).stem):
+                    continue
+                if owners is not None and not any(_names_addon(test, a) for a in owners):
                     continue
                 picked[name] = c
     return {name: picked[name] for name, _ in all_runs if name in picked}
