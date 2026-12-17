@@ -386,6 +386,18 @@ MANIFESTS = {
         "ask": {},
         "needs": [],
     },
+    "rose": {
+        "label": "Rose (where you're worked, by compass bearing)",
+        "family": "addon",
+        "block": ("addons", "rose"),
+        "os": ["macos", "linux"],
+        # Needs the logbook sync (the host's logsync block): the QSOs come
+        # from its rose index (logsync_rose), rebuilt as the ledger grows.
+        "template": {"any": {"enabled": True}},
+        "rules": {},
+        "ask": {},
+        "needs": [],
+    },
     "halow": {
         "label": "HaLow (an OpenWrt Wi-Fi HaLow bridge: stations, health, settings, changes)",
         "family": "addon",
