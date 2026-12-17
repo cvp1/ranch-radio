@@ -15,6 +15,13 @@
 // Mesh tab's nodes.
 
 (() => {
+  // Distances in the page's unit (theme.js: rr.units); plain km where a page
+  // loads this without theme.js (test pages do: 2026-12-16, CI).
+  const unitsU = typeof theme !== "undefined" && theme.units ? theme.units : null;
+  const unitU = () => (unitsU ? unitsU.get() : "km");
+  const distU = (km, o = {}) => (unitsU ? unitsU.dist(km, o)
+    : km == null || !Number.isFinite(Number(km)) ? ""
+    : `${o.fine && km < 10 ? Number(km).toFixed(1) : Math.round(km).toLocaleString()}${o.bare ? "" : " km"}`);
   const TYPE = { chat: "Companion", repeater: "Repeater", room: "Room server", sensor: "Sensor" };
   const TAG = { chat: "", repeater: "RPT", room: "ROOM", sensor: "SENS" };
   const GLYPH = { repeater: "R", room: "S", sensor: "T" };
@@ -66,7 +73,7 @@
     const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
     return 12742 * Math.asin(Math.sqrt(h));
   };
-  const kmText = (d) => (d == null ? "" : `${d < 10 ? d.toFixed(1) : Math.round(d)} km`);
+  const kmText = (d) => (d == null ? "" : distU(d, { fine: true }));   // the page's unit (theme.js)
   const dur = (s) => {
     if (s == null) return "";
     const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
@@ -142,6 +149,8 @@
     $b(".mc-recent").onclick = () => { recentOnly = !recentOnly; $b(".mc-recent").classList.toggle("on", recentOnly); renderNodes(); };
     setInterval(() => { if (body) { renderNodes(); renderStats(); map?.render(); } }, 60000);
   }
+
+  window.addEventListener("rr-units", () => renderAll());   // the page's distance unit changed
 
   function renderAll() {
     if (!body) return;

@@ -49,7 +49,15 @@
   const rOf = (kmv) => R * Math.sqrt(Math.min(kmv, ANTIPODE_KM) / ANTIPODE_KM);
   const f1 = (v) => v.toFixed(1);
   const db = (v) => (v === null ? "no SNR" : `${v > 0 ? "+" : ""}${v} dB`);
-  const km = (v) => `${Math.round(v).toLocaleString()} km`;
+  // Distances in the page's unit (theme.js: rr.units, km or mi); km without it.
+  const U = typeof theme !== "undefined" && theme.units ? theme.units : null;
+  const unit = () => (U ? U.get() : "km");
+  const km = (v) => (U ? U.dist(v) : `${Math.round(v).toLocaleString()} km`);
+  const short = (v) => {                           // a ring edge, compact: "620", "2.5k", "8.1k"
+    const x = U ? U.of(v) : v;
+    return x >= 1000 ? `${(Math.round(x / 100) / 10).toLocaleString()}k` : `${Math.round(x / 10) * 10}`;
+  };
+  const UNIT_CHIPS = [["km", "km"], ["mi", "mi"]];
   const ready = () => !!(globalThis.RRUI && RRUI.roseView);
   let helper = "";                                 // "" | "loading" | "failed"
   function loadHelper() {
@@ -92,7 +100,8 @@
 
   function ringLabel(rings, j) {
     const lo = j ? rings[j - 1] : 0, hi = rings[j];
-    return hi === undefined ? `over ${km(lo)}` : `${lo.toLocaleString()}–${km(hi)}`;
+    const bare = (x) => (U ? U.dist(x, { bare: true }) : x.toLocaleString());
+    return hi === undefined ? `over ${km(lo)}` : `${bare(lo)}–${km(hi)}`;
   }
 
   function range(v) {
@@ -114,7 +123,7 @@
       return `<path class="rose-cell" d="${d}" style="fill-opacity:${(0.06 + 0.9 * t).toFixed(2)}"><title>${esc(tip)}</title></path>`;
     }).join("")).join("");
     const circles = radii.slice(1).map((r) => `<circle class="rose-ring" cx="${C}" cy="${C}" r="${f1(r)}"/>`).join("");
-    const labels = rings.map((k) => `<text class="rose-rk" x="${C + 2}" y="${f1(C - rOf(k) - 1.5)}">${(k / 1000).toLocaleString()}k</text>`).join("");
+    const labels = rings.map((k) => `<text class="rose-rk" x="${C + 2}" y="${f1(C - rOf(k) - 1.5)}">${short(k)}</text>`).join("");   // the unit is the Units chip's
     return `<svg class="rose-svg" viewBox="0 0 ${2 * C} ${2 * C}" role="img" aria-label="QSOs by compass bearing and distance">` +
       `${cells}${circles}${spokes}${labels}<circle class="rose-me" cx="${C}" cy="${C}" r="3"/></svg>`;
   }
@@ -150,7 +159,7 @@
     const isRange = pick.view === "range" && (v.rings || []).length > 0;
     const scope = `${pick.band === "All" ? "all bands" : pick.band}, ${pick.mode === "All" ? "all modes" : pick.mode}, ${v.since ? `since ${v.since}` : "all time"}`;
     body.innerHTML = `<div class="rose">
-      <div class="rose-bar">${chips(VIEWS, pick.view, "view", "View")}${chips(bandList, pick.band, "band", "Band")}${chips(modeList, pick.mode, "mode", "Mode")}${chips(WINDOWS, pick.months, "months", "Window")}</div>
+      <div class="rose-bar">${chips(VIEWS, pick.view, "view", "View")}${chips(bandList, pick.band, "band", "Band")}${chips(modeList, pick.mode, "mode", "Mode")}${chips(WINDOWS, pick.months, "months", "Window")}${U ? chips(UNIT_CHIPS, unit(), "unit", "Units") : ""}</div>
       <div class="rose-main">
         <figure class="rose-fig">${isRange ? range(v) : rose(v)}
           <figcaption><b>${v.total.toLocaleString()}</b> QSOs placed (${esc(scope)}).
@@ -171,12 +180,15 @@
     </div>`;
     body.querySelectorAll("button[data-band]").forEach((el) => { el.onclick = () => set("band", el.dataset.band); });
     body.querySelectorAll("li[data-band]").forEach((el) => { el.onclick = () => set("band", el.dataset.band === pick.band ? "All" : el.dataset.band); });
+    body.querySelectorAll("[data-unit]").forEach((el) => { el.onclick = () => U && U.set(el.dataset.unit); });
     body.querySelectorAll("[data-view]").forEach((el) => { el.onclick = () => set("view", el.dataset.view); });
     body.querySelectorAll("[data-mode]").forEach((el) => { el.onclick = () => set("mode", el.dataset.mode); });
     body.querySelectorAll("[data-months]").forEach((el) => { el.onclick = () => set("months", Number(el.dataset.months)); });
   }
 
   function set(k, v) { pick[k] = v; store.set(`rose.${k}`, v); render(); }
+
+  window.addEventListener("rr-units", () => render());   // the page's units changed (here or in the theme menu)
 
   addons.register("rose", {
     mount(b) { body = b; render(); },

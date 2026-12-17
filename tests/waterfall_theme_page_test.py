@@ -4,7 +4,7 @@ The theme menu has a second list, Waterfall (2026-12-15): "Match theme" (the
 theme's --wf-stops, or the page's own) or a fixed palette, kept in this
 browser as "rr.wf". Against a simulated IC-7300's page, with real clicks:
 
-  W1. the menu lists Theme and Waterfall; "Match theme" is checked by default
+  W1. the menu lists Theme, Waterfall and Distance; "Match theme" is checked by default
       and the scope draws the page's own palette (its first colour 4,6,10)
   W2. a click on Viridis: stored, checked, and the live scope's colours
       change at once (first colour 68,1,84), no reload
@@ -109,8 +109,8 @@ try:
 
     # W1. Both lists; Match theme by default; the page's own palette.
     menu_open()
-    check("W1. the menu has Theme, Nexus and Waterfall lists",
-          b.js("[...document.querySelectorAll('.theme-menu .theme-head')].map((e) => e.textContent)"), ["Theme", "Nexus", "Waterfall"])
+    check("W1. the menu has Theme, Nexus, Waterfall and Distance lists",
+          b.js("[...document.querySelectorAll('.theme-menu .theme-head')].map((e) => e.textContent)"), ["Theme", "Nexus", "Waterfall", "Distance"])
     check("W1. eleven waterfall palettes", b.js("document.querySelectorAll('.theme-menu [data-wf-id]').length"), 11)
     check("W1. Match theme is checked by default", b.js(CHECKED), "theme")
     check("W1. the scope draws the page's own palette", b.js(FIRST), [4, 6, 10])

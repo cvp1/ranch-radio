@@ -14,6 +14,13 @@
 // page: its band chips' bandStack). This script sends no `set` itself.
 
 (() => {
+  // Distances in the page's unit (theme.js: rr.units); plain km where a page
+  // loads this without theme.js (test pages do: 2026-12-16, CI).
+  const unitsU = typeof theme !== "undefined" && theme.units ? theme.units : null;
+  const unitU = () => (unitsU ? unitsU.get() : "km");
+  const distU = (km, o = {}) => (unitsU ? unitsU.dist(km, o)
+    : km == null || !Number.isFinite(Number(km)) ? ""
+    : `${o.fine && km < 10 ? Number(km).toFixed(1) : Math.round(km).toLocaleString()}${o.bare ? "" : " km"}`);
   let snap = {}, body = null, observer = null, tip = null, showTable = false, api = null;
   // The last PSKReporter counts that arrived without an error. The server
   // drops its counts when PSKReporter fails (unknown is not zero); Mission
@@ -159,7 +166,7 @@
     if (!y) return `<div class="pg-you dim">${l}nobody</div>`;
     const cs = (y.countries || []).slice(0, 3).map(([c, n]) => `${esc(c)} ${n}`).join(" · ");
     return `<div class="pg-you">${l}<b>${y.receivers}</b><span>station${y.receivers === 1 ? "" : "s"}</span>
-      <small>${y.max_km != null ? `${y.max_km.toLocaleString()} km` : ""}${y.best_snr != null ? ` · ${y.best_snr} dB` : ""}</small>
+      <small>${y.max_km != null ? esc(distU(y.max_km)) : ""}${y.best_snr != null ? ` · ${y.best_snr} dB` : ""}</small>
       <small class="c">${cs}</small></div>`;
   }
 
@@ -243,7 +250,7 @@
            </div>`;
       const stats = d ? `<div class="pg-stats">
           ${d.best_snr != null ? `<span><small>best</small>${d.best_snr > 0 ? "+" : ""}${d.best_snr} dB</span>` : ""}
-          ${d.max_km != null ? `<span><small>farthest</small>${d.max_km.toLocaleString()} km</span>` : ""}
+          ${d.max_km != null ? `<span><small>farthest</small>${esc(distU(d.max_km))}</span>` : ""}
           <span class="src">${esc(src)}</span></div>` : `<div class="pg-stats"></div>`;
       return `<div class="pg-row${k === tuned ? " tuned" : ""}">
         <div class="pg-band">${tuneEl(k, "pg-band-n")}${k === tuned ? `<span class="pg-tuned">tuned</span>` : ""}</div>
@@ -280,11 +287,11 @@
     const rows = HF.map((b) => {
       const k = key(b), d = bands[k], y = psk[k];
       return `<tr><th scope="row">${tuneEl(k, "pg-tbl-band")}</th><td>${d ? d.n : "no data"}</td><td>${d?.best_snr ?? ""}</td>
-        <td>${d?.max_km ?? ""}</td><td>${d ? (d.regions || []).map(([r, n]) => `${esc(regionName(r))} ${n}`).join(", ") : ""}</td>
+        <td>${d?.max_km != null ? esc(distU(d.max_km, { bare: true })) : ""}</td><td>${d ? (d.regions || []).map(([r, n]) => `${esc(regionName(r))} ${n}`).join(", ") : ""}</td>
         ${snap.pskreporter ? `<td>${y ? `${y.receivers} (${(y.countries || []).map(([c, n]) => `${esc(c)} ${n}`).join(", ")})` : ""}</td>` : ""}</tr>`;
     }).join("");
     return `<table class="prop-table"><thead><tr><th scope="col">Band</th><th scope="col">Decodes</th><th scope="col">Best SNR (dB)</th>
-      <th scope="col">Farthest (km)</th><th scope="col">Regions</th>${snap.pskreporter ? `<th scope="col">Heard you (stations)</th>` : ""}</tr></thead>
+      <th scope="col">Farthest (${unitU()})</th><th scope="col">Regions</th>${snap.pskreporter ? `<th scope="col">Heard you (stations)</th>` : ""}</tr></thead>
       <tbody>${rows}</tbody></table>`;
   }
 
@@ -319,7 +326,7 @@
       const d = bands && b ? bands[key(b)] : null;
       const y = b && pskKnown() ? (snap.psk || {})[key(b)] : null;
       const you = y ? `\nheard you: ${y.receivers} station${y.receivers === 1 ? "" : "s"}` +
-        (y.max_km != null ? `, farthest ${y.max_km} km` : "") : "";
+        (y.max_km != null ? `, farthest ${distU(y.max_km)}` : "") : "";
       if (!d) {
         i?.remove();
         c.classList.remove("prop-heard");
@@ -333,7 +340,7 @@
       c.classList.add("prop-heard");
       const rs = (d.regions || []).slice(0, 4).map(([r, n]) => `${regionName(r)} ${n}`).join(", ");
       c.title = `${key(b)}: ${d.n} decodes in the last ${snap.window_min} min` +
-        (d.best_snr != null ? `, best ${d.best_snr} dB` : "") + (d.max_km != null ? `, farthest ${d.max_km} km` : "") +
+        (d.best_snr != null ? `, best ${d.best_snr} dB` : "") + (d.max_km != null ? `, farthest ${distU(d.max_km)}` : "") +
         (rs ? `\n${rs}` : "") + you;
     }
   }
@@ -407,6 +414,8 @@
 
   // ------------------------------------------------ the tab
   let lastHtml = "";
+  window.addEventListener("rr-units", () => render());   // the page's distance unit changed
+
   function render() {
     if (!body) return;
     const html = conditions() + openingsSection() + bandsSection();

@@ -23,6 +23,13 @@
 // the snapshot and in pushes). Uses common.js (esc, toast) and send().
 
 (() => {
+  // Distances in the page's unit (theme.js: rr.units); plain km where a page
+  // loads this without theme.js (test pages do: 2026-12-16, CI).
+  const unitsU = typeof theme !== "undefined" && theme.units ? theme.units : null;
+  const unitU = () => (unitsU ? unitsU.get() : "km");
+  const distU = (km, o = {}) => (unitsU ? unitsU.dist(km, o)
+    : km == null || !Number.isFinite(Number(km)) ? ""
+    : `${o.fine && km < 10 ? Number(km).toFixed(1) : Math.round(km).toLocaleString()}${o.bare ? "" : " km"}`);
   let body = null, snap = {}, alerted = new Set(), on = false;
   let gen = 0, snapConn = null;          // the station socket's generation; the snapshot's (null: its socket closed)
   let els = null;                        // the mounted skeleton
@@ -234,7 +241,7 @@
     set(cell(tr, 1), r.cq ? `CQ${r.cq_word ? " " + esc(r.cq_word) : ""}` : r.to_me ? "<b>you</b>" : esc(r.to || ""));
     set(cell(tr, 2), esc(r.entity));
     set(cell(tr, 3), esc(r.grid));
-    set(cell(tr, 4), r.km != null ? `${esc(r.km.toLocaleString())} km<span class="rs-c-brg"> ${esc(r.bearing)}°</span>` : "");
+    set(cell(tr, 4), r.km != null ? `${esc(distU(r.km))}<span class="rs-c-brg"> ${esc(r.bearing)}°</span>` : "");
     set(cell(tr, 5), esc(r.snr));
     set(cell(tr, 6), esc(r.df));
     set(cell(tr, 7), esc(label));
@@ -252,6 +259,8 @@
       b.title = ok ? (r ? tipFor(r) : "") : d.why;
     }
   }
+
+  window.addEventListener("rr-units", () => render());   // the page's distance unit changed
 
   function render() {
     if (!body || !els) return;

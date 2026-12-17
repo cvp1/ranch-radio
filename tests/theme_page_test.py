@@ -13,6 +13,10 @@ on a simulated radio page (tools/readme_screenshots.py):
     OpenX6X00's wf_palettes.c: index 0 0x000021, 128 0x52ad1f, 255 white),
     which the page's scope takes at once; other themes keep the page's own
   - a broken --wf-stops falls back to the page's own palette, never no palette
+  - distance units (rr.units, 2026-12-16): km by default; the menu's
+    Distance section picks miles, which theme.units.dist formats (1,000 mi
+    for 1,609.344 km; one decimal under 10 with fine), fires rr-units, is
+    stored and outlives a reload; an unknown stored value is km
   - touch (PR 6b, 2026-12-12): on a coarse pointer the lock, Listen, STOP TX
     and PTT are each at least 44 x 44 px and none overlaps another; a button
     reached by Tab shows a focus ring; with reduced motion the lock's flash
@@ -79,6 +83,27 @@ try:
     b.goto(url)
     b.wait("!!document.querySelector('.theme-pick button')")
     check("a reload keeps it", b.js(STATE)["theme"], "amber")
+
+    check("units: km by default", (b.js("theme.units.get()"), b.js("theme.units.dist(1234.4)")), ("km", "1,234 km"))
+    b.js("window.__units = []; window.addEventListener('rr-units', (e) => window.__units.push(e.detail))")
+    b.js("document.querySelector('.theme-pick > button').click()")
+    check("  the menu's Distance section, km ticked",
+          b.js("[...document.querySelectorAll('.theme-menu [data-units-id]')].map((e) => [e.dataset.unitsId, e.classList.contains('on')])"),
+          [["km", True], ["mi", False]])
+    b.js("document.querySelector('.theme-menu [data-units-id=\"mi\"]').click()")
+    check("  picking miles: stored, rr-units fired, the menu closed",
+          (b.js("localStorage.getItem('rr.units')"), b.js("window.__units"), b.js("!!document.querySelector('.theme-pick.open')")),
+          ("mi", ["mi"], False))
+    check("  dist in miles; fine keeps a decimal under 10; bare is the number",
+          [b.js("theme.units.dist(1609.344)"), b.js("theme.units.dist(8, { fine: true })"), b.js("theme.units.dist(1609.344, { bare: true })"),
+           b.js("theme.units.dist(null)")],
+          ["1,000 mi", "5.0 mi", "1,000", ""])
+    b.goto(url)
+    b.wait("!!document.querySelector('.theme-pick button')")
+    check("  a reload keeps miles", b.js("theme.units.get()"), "mi")
+    b.js("localStorage.setItem('rr.units', 'furlongs')")
+    check("  an unknown stored unit is km", b.js("theme.units.get()"), "km")
+    b.js("localStorage.removeItem('rr.units')")
 
     b.js("localStorage.setItem('rr.theme', 'neon-nonsense')")
     b.goto(url)

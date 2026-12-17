@@ -21,6 +21,13 @@
 // its dot and unread count in the switcher.
 
 const mesh = (() => {
+  // Distances in the page's unit (theme.js: rr.units); plain km where a page
+  // loads this without theme.js (test pages do: 2026-12-16, CI).
+  const unitsU = typeof theme !== "undefined" && theme.units ? theme.units : null;
+  const unitU = () => (unitsU ? unitsU.get() : "km");
+  const distU = (km, o = {}) => (unitsU ? unitsU.dist(km, o)
+    : km == null || !Number.isFinite(Number(km)) ? ""
+    : `${o.fine && km < 10 ? Number(km).toFixed(1) : Math.round(km).toLocaleString()}${o.bare ? "" : " km"}`);
   const HEARD_RECENT_S = 24 * 3600;
   const ACK = { sending: ["…", "Sending"], sent: ["✓?", "Sent, waiting for an ACK"],
     relayed: ["✓", "A neighbour rebroadcast it"], delivered: ["✓✓", "Delivered"],
@@ -130,7 +137,7 @@ const mesh = (() => {
       Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dl)) / r + 360) % 360;
     return { km, deg };
   }
-  const kmText = (w) => (w ? `${w.km < 10 ? w.km.toFixed(1) : Math.round(w.km)} km` : "");
+  const kmText = (w) => (w ? distU(w.km, { fine: true }) : "");   // the page's unit (theme.js)
   const compass = (deg) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(deg / 45) % 8];
   function dur(s) {
     if (s == null) return "";
@@ -1475,7 +1482,8 @@ const mesh = (() => {
   $("#mesh-form").onsubmit = submit;
   $("#mesh-find").oninput = renderNodes;
   $("#mesh-all").onclick = () => { recentOnly = !recentOnly; on($("#mesh-all"), recentOnly); renderNodes(); };
-  setInterval(() => { renderNodes(); renderHears(); drawMap(); renderReach(); }, 60000);  // keep "heard 5m ago" and the map's colours current
+  setInterval(() => { renderNodes(); renderHears(); drawMap(); renderReach(); }, 60000);
+  window.addEventListener("rr-units", () => { renderNodes(); renderHears(); drawMap(); renderReach(); });   // the distance unit changed  // keep "heard 5m ago" and the map's colours current
   showBig();
 
   // {"t": "addon", "addon": "mesh", "on", "error", "snapshot"}: switched on or off

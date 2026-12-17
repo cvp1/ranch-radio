@@ -112,6 +112,13 @@ const rrMapMath = (() => {
 })();
 
 (() => {
+  // Distances in the page's unit (theme.js: rr.units); plain km where a page
+  // loads this without theme.js (test pages do: 2026-12-16, CI).
+  const unitsU = typeof theme !== "undefined" && theme.units ? theme.units : null;
+  const unitU = () => (unitsU ? unitsU.get() : "km");
+  const distU = (km, o = {}) => (unitsU ? unitsU.dist(km, o)
+    : km == null || !Number.isFinite(Number(km)) ? ""
+    : `${o.fine && km < 10 ? Number(km).toFixed(1) : Math.round(km).toLocaleString()}${o.bare ? "" : " km"}`);
   const TILE = 256, ZMIN = 1, ZMAX = 10, SVGNS = "http://www.w3.org/2000/svg";
   const NEED = { dxcc: "#e5484d", dxcc_band: "#f76b15", dxcc_mode: "#ffc53d", grid: "#5b7fff", grid_band: "#5b7fff", grid_mode: "#5b7fff",
                  dxcc_unconfirmed: "#a970e0", call_band_mode: "#00d8ff" };
@@ -161,7 +168,7 @@ const rrMapMath = (() => {
   const near = (lon) => lon + 360 * Math.round((ref() - lon) / 360);   // the copy of the world centred on you
   const $$ = (s) => body.querySelector(s);
   const db = (v) => (v == null ? "?" : `${v > 0 ? "+" : ""}${v}`);
-  const km = (v) => (v == null ? "" : `${Math.round(v).toLocaleString()} km`);
+  const km = (v) => (v == null ? "" : distU(v));   // in the page's unit (theme.js, rr.units)
   const compass = (deg) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(deg / 45) % 8];
   function ago(t) {
     const s = Math.max(0, nowS() - t);
@@ -590,6 +597,8 @@ const rrMapMath = (() => {
       ${hs.ok ? `<iframe class="rm-history" src="map/history" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="History"></iframe>` : ""}`;
     $$("[data-live]").onclick = () => { historyOn = false; built = false; render(); };
   }
+
+  window.addEventListener("rr-units", () => { built = false; render(); });   // the unit changed: rebuild the text
 
   function render() {
     if (!body) return;
