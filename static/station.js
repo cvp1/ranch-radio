@@ -1458,6 +1458,10 @@ const station = (() => {
       pop.append(el("div", "sb-clear", a.why || "No advice."));
       return;
     }
+    if (a.notModeled.length) {
+      pop.append(el("div", "ap-warn", `Not modeled on ${v.band}: the ${a.notModeled.join(", the ")}. ` +
+        `Picks marked "only" are the one antenna modeled, not a comparison.`));
+    }
     for (const k of a.kinds) {
       const row = el("div", "ap-kind");
       row.append(el("div", "ap-kind-name", `${k.kind === "dx" ? "DX" : "Regional"}${k.desc ? ` · ${k.desc}` : ""}`));
@@ -1466,9 +1470,9 @@ const station = (() => {
         const c = el("div", `ap-sec${s.differs ? " differs" : ""}${s.pick === "either" ? " either" : ""}`);
         c.append(el("small", "", `${s.from}°`));
         c.append(el("b", "", s.pick === "either" ? "≈" : s.pick.slice(0, 4).toUpperCase()));
-        c.append(el("small", "", s.margin == null ? "–" : s.margin.toFixed(1)));
+        c.append(el("small", "", s.only ? "only" : s.margin == null ? "–" : s.margin.toFixed(1)));
         c.title = `${s.from}–${s.to}°: ${s.pick === "either" ? "either antenna (within the margin)"
-          : `the ${s.pickLabel}`}${s.margin == null ? "" : ` by ${s.margin.toFixed(1)} dB`}${s.differs ? " (not the one on now)" : ""}`;
+          : `the ${s.pickLabel}`}${s.only ? " (the only antenna modeled here)" : s.margin == null ? "" : ` by ${s.margin.toFixed(1)} dB`}${s.differs ? " (not the one on now)" : ""}`;
         grid.append(c);
       }
       row.append(grid);

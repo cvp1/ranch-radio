@@ -12,7 +12,8 @@ const { antennaAdvice } = globalThis.RRUI;
 
 // The fixture's sectors, shaped as antennas.py load_advice() sends them.
 const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "../fixtures/antenna-advice.json"), "utf8"));
-const trim = (row) => row.map((s) => ({ from: s.from_deg, to: s.to_deg, pick: s.pick, margin_db: s.margin_db }));
+const trim = (row) => row.map((s) => ({ from: s.from_deg, to: s.to_deg, pick: s.pick, margin_db: s.margin_db,
+  gain_dbi: s.gain_dbi }));
 const advice = { confidence: raw.confidence, confidence_note: raw.confidence_note, generated: raw.generated,
   antennas: raw.antennas, path_kinds: raw.path_kinds,
   bands: Object.fromEntries(Object.entries(raw.bands).map(([b, k]) => [b, { dx: trim(k.dx), regional: trim(k.regional) }])) };
@@ -74,6 +75,25 @@ test("30 m on the fan: the fan doesn't list it; options say which antennas work"
   assert.equal(v.bandOk, false);
   assert.deepEqual(v.options.map((o) => [o.id, o.on, o.works]), [["efhw", false, true], ["fan", true, false]]);
   assert.equal(v.advice.kinds[0].sectors[0].margin, null);                            // one antenna modeled: no margin
+  // The fan has no gain on 30 m: said once, and no sector claims the EFHW
+  // "is modeled better" than an antenna that was never modeled there.
+  assert.deepEqual(v.advice.notModeled, ["40/20 m fan dipole"]);
+  assert.ok(v.advice.kinds.every((k) => k.sectors.every((s) => s.only && !s.differs)));
+  assert.equal(v.advice.differs, 0);
+});
+
+test("a band with both antennas modeled: nothing not-modeled, no sector 'only'", () => {
+  const v = antennaAdvice({ antennas: view("fan"), radio: "r1", band: "40m" });
+  assert.deepEqual(v.advice.notModeled, []);
+  assert.ok(v.advice.kinds.every((k) => k.sectors.every((s) => !s.only)));
+});
+
+test("an advice file without gain_dbi makes no not-modeled claim", () => {
+  const bare = { ...advice, bands: { "30m": { dx: advice.bands["30m"].dx.map(({ gain_dbi, ...s }) => s),
+    regional: advice.bands["30m"].regional.map(({ gain_dbi, ...s }) => s) } } };
+  const v = antennaAdvice({ antennas: view("fan", { advice: bare }), radio: "r1", band: "30m" });
+  assert.deepEqual(v.advice.notModeled, []);
+  assert.equal(v.advice.kinds[0].sectors[0].only, false);
 });
 
 test("no band, a band the model lacks, or no file: the panel says why", () => {
