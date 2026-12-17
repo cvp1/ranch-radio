@@ -21,6 +21,13 @@
 // its dot and unread count in the switcher.
 
 const mesh = (() => {
+  // Distances in the page's unit (theme.js: rr.units); plain km where a page
+  // loads this without theme.js (test pages do: 2026-12-16, CI).
+  const unitsU = typeof theme !== "undefined" && theme.units ? theme.units : null;
+  const unitU = () => (unitsU ? unitsU.get() : "km");
+  const distU = (km, o = {}) => (unitsU ? unitsU.dist(km, o)
+    : km == null || !Number.isFinite(Number(km)) ? ""
+    : `${o.fine && km < 10 ? Number(km).toFixed(1) : Math.round(km).toLocaleString()}${o.bare ? "" : " km"}`);
   const HEARD_RECENT_S = 24 * 3600;
   const ACK = { sending: ["…", "Sending"], sent: ["✓?", "Sent, waiting for an ACK"],
     relayed: ["✓", "A neighbour rebroadcast it"], delivered: ["✓✓", "Delivered"],
@@ -130,7 +137,7 @@ const mesh = (() => {
       Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dl)) / r + 360) % 360;
     return { km, deg };
   }
-  const kmText = (w) => (w ? theme.units.dist(w.km, { fine: true }) : "");   // the page's unit (theme.js)
+  const kmText = (w) => (w ? distU(w.km, { fine: true }) : "");   // the page's unit (theme.js)
   const compass = (deg) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(deg / 45) % 8];
   function dur(s) {
     if (s == null) return "";

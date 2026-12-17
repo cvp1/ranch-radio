@@ -26,6 +26,13 @@
 // Uses common.js (esc, store).
 
 (() => {
+  // Distances in the page's unit (theme.js: rr.units); plain km where a page
+  // loads this without theme.js (test pages do: 2026-12-16, CI).
+  const unitsU = typeof theme !== "undefined" && theme.units ? theme.units : null;
+  const unitU = () => (unitsU ? unitsU.get() : "km");
+  const distU = (km, o = {}) => (unitsU ? unitsU.dist(km, o)
+    : km == null || !Number.isFinite(Number(km)) ? ""
+    : `${o.fine && km < 10 ? Number(km).toFixed(1) : Math.round(km).toLocaleString()}${o.bare ? "" : " km"}`);
   const BAND_ORDER = ["2200m", "630m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "4m", "2m", "1.25m", "70cm"];
   const MODE_FIRST = ["FT8", "FT4", "SSB", "CW", "JS8", "RTTY"];
   const CW = 22, CH = 14;                         // a square drawn 2:1 wide-ish: 2° of longitude, 1° of latitude, at ~35°N
@@ -170,7 +177,7 @@
           </table>
           <div class="grids-missing">
             <div class="grids-k">Missing, ${esc(scope)}: ${list.length}${here ? " (nearest first)" : ""}</div>
-            <ol>${list.map((x) => `<li class="${x.air ? "air" : ""}"><b>${x.g}</b>${x.km != null ? `<span>${esc(theme.units.dist(x.km))}</span>` : ""}` +
+            <ol>${list.map((x) => `<li class="${x.air ? "air" : ""}"><b>${x.g}</b>${x.km != null ? `<span>${esc(distU(x.km))}</span>` : ""}` +
               (x.air ? `<em>${esc(x.air.map((h) => `${h.call} ${h.band} ${h.mode} ${h.snr ?? ""}`).join(" · "))}</em>` : "") + "</li>").join("")}</ol>
           </div>
         </div>

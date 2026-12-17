@@ -12,7 +12,7 @@ and its frames, with real clicks on the station's menu:
   B2. a theme pick changes the station page and the radio's frame
   B3. a waterfall pick changes the frame's live scope colours, and the theme
       stays as picked (a later pick doesn't undo the earlier one)
-  B4. the menu shows both picks checked
+  B4. the menu shows both picks checked, and Distance's default (km)
 
     python3 tests/theme_blocked_storage_page_test.py
 """
@@ -138,9 +138,10 @@ try:
 
     # B4. The menu agrees.
     click(".theme-pick > button")
-    check("B4. the menu checks Amber and Viridis",
-          b.js("[...document.querySelectorAll('.theme-menu [aria-checked=\"true\"]')].map((e) => e.dataset.themeId || e.dataset.wfId)"),
-          ["amber", "viridis"])
+    check("B4. the menu checks Amber, Viridis and km",
+          b.js("[...document.querySelectorAll('.theme-menu [aria-checked=\"true\"]')]"
+               ".map((e) => e.dataset.themeId || e.dataset.wfId || e.dataset.unitsId)"),
+          ["amber", "viridis", "km"])
 finally:
     b.close()
     for p in (front, ic):

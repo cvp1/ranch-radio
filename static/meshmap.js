@@ -29,6 +29,13 @@
 // No library: Web Mercator tiles in a div, an SVG on top in world pixels.
 
 const meshMap = (() => {
+  // Distances in the page's unit (theme.js: rr.units); plain km where a page
+  // loads this without theme.js (test pages do: 2026-12-16, CI).
+  const unitsU = typeof theme !== "undefined" && theme.units ? theme.units : null;
+  const unitU = () => (unitsU ? unitsU.get() : "km");
+  const distU = (km, o = {}) => (unitsU ? unitsU.dist(km, o)
+    : km == null || !Number.isFinite(Number(km)) ? ""
+    : `${o.fine && km < 10 ? Number(km).toFixed(1) : Math.round(km).toLocaleString()}${o.bare ? "" : " km"}`);
   const TILE = 256, ZMIN = 2, ZMAX = 17;
   const LIVE_S = 15 * 60, RECENT_S = 24 * 3600;
   const SVGNS = "http://www.w3.org/2000/svg";
@@ -155,7 +162,7 @@ const meshMap = (() => {
       if (!me) return;
       const perKm = (TILE * 2 ** z) / (40075.017 * Math.cos((me.lat * Math.PI) / 180));
       // Round steps in the page's unit (theme.js, rr.units): 1, 2, 5, 10... km or mi.
-      const unit = theme.units.get(), perU = unit === "mi" ? perKm * theme.units.KM_PER_MI : perKm;
+      const unit = unitU(), perU = unit === "mi" ? perKm * 1.609344 : perKm;
       const fits = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].filter((d) => d * perU >= 34 && d * perU <= Math.max(w, h) * 0.6);
       for (const d of fits.slice(-3)) {
         const r = d * perU, x = px(me.lon), y = py(me.lat);

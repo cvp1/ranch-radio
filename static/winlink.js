@@ -7,6 +7,13 @@
 // toast, chip, token and BANDS.
 
 const winlink = (() => {
+  // Distances in the page's unit (theme.js: rr.units); plain km where a page
+  // loads this without theme.js (test pages do: 2026-12-16, CI).
+  const unitsU = typeof theme !== "undefined" && theme.units ? theme.units : null;
+  const unitU = () => (unitsU ? unitsU.get() : "km");
+  const distU = (km, o = {}) => (unitsU ? unitsU.dist(km, o)
+    : km == null || !Number.isFinite(Number(km)) ? ""
+    : `${o.fine && km < 10 ? Number(km).toFixed(1) : Math.round(km).toLocaleString()}${o.bare ? "" : " km"}`);
   const LOG_KEEP = 300;
   const CONFIRM_MS = 6000;
   let box = "in", armed = false, session = null, confirmTimer = null;
@@ -756,7 +763,7 @@ const winlink = (() => {
       row.innerHTML = `<span class="wl-who">${esc(s.call)}</span>` +
         `<span>${esc(e.dial_khz ?? e.centre_khz)} kHz</span>` +
         `<span>${esc(DIR_MODE[e.mode] || e.mode)} ${esc(width)}</span>` +
-        `<span class="wl-dim">${s.distance_km != null ? `${esc(theme.units.dist(s.distance_km))} · ` : ""}${esc(notes.join(" · "))}</span>`;
+        `<span class="wl-dim">${s.distance_km != null ? `${esc(distU(s.distance_km))} · ` : ""}${esc(notes.join(" · "))}</span>`;
       row.dataset.call = s.call;
       if (!why) {
         row.insertAdjacentHTML("beforeend", QUICK);
@@ -981,7 +988,7 @@ const winlink = (() => {
         row.className = "wl-gw";
         row.dataset.url = g.url;
         row.innerHTML = `<span class="wl-who">${esc(g.callsign)}</span><span>${esc(g.dial?.khz)} kHz</span>` +
-          `<span>${esc(theme.units.dist(g.distance))} ${Math.round(g.azimuth)}°</span>` + QUICK;
+          `<span>${esc(distU(g.distance))} ${Math.round(g.azimuth)}°</span>` + QUICK;
         row.title = [g.modes, g.url, unknownSvc ? "service code not known: may be VARA" : ""].filter(Boolean).join(" · ");
         const pick = () => {
           $("#wl-url").value = g.url;
