@@ -1344,6 +1344,47 @@ file's `wavelog_cat` block (url and key_file default to `logsync.wavelog`'s):
 
 </details>
 
+### Antenna switch (`antennas`)
+
+For HF antennas on a mechanical coax switch the computer can't read. You say
+which antenna each radio is on, from the **Ant** chip beside the focus radio's
+band in the rig bar; the station keeps it, timestamps every flip, and stamps
+each QSO JTDX logs with ADIF `MY_ANTENNA` (sent to Wavelog and QRZ with the
+QSO; LoTW's signed record has no antenna field). The chip's panel shows which antenna a model recommends
+for the radio's band, by compass sector, for DX and regional paths.
+
+<details>
+<summary><b>The block and what it does</b></summary>
+
+```json
+"antennas": {"list": [{"id": "efhw", "label": "80 m EFHW", "bands": ["80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m"]},
+                      {"id": "fan", "label": "40/20 m fan dipole", "bands": ["40m", "20m"]}],
+             "radios": {"ic7300": ["efhw", "fan"]},
+             "logsync_radio": "ic7300",
+             "advice_file": "~/.config/ranch-radio/antenna-advice.json"}
+```
+
+- `list`: each antenna's `id`, its `label` (what lands in `MY_ANTENNA`;
+  printable ASCII, up to 64 characters) and the ADIF `bands` it works.
+- `radios`: which antennas each radio's switch reaches. `logsync_radio`: the
+  radio JTDX logs from (not needed with one radio).
+- Until you set it, a radio's antenna is **unknown** and the chip says so;
+  so does a state file that is missing, unreadable or names an antenna the
+  switch no longer reaches. Nothing is guessed.
+- A QSO is stamped only when the antenna is known, was switched before the
+  QSO started, and lists the QSO's band; otherwise it logs without
+  `MY_ANTENNA` and the station's log says why. QSOs typed on the QSO tab are
+  not stamped (the tab doesn't say which radio they were on).
+- State: `~/.local/state/radio-remote/antenna-state.json`; every flip (UTC,
+  radio, from, to) in `antenna-flips.log` beside it, rotated past 10,000 lines.
+- `advice_file`: JSON with, per band, 12 sectors of 30° for `dx` and
+  `regional` paths, each with its `pick` and `margin_db`. The panel shows its
+  `confidence_note` above the table and outlines the sectors where the other
+  antenna is modeled better. Missing or unreadable: the panel says so.
+- Changing the antenna is operator-only; a read-only page sees it.
+
+</details>
+
 ## JS8 (`js8`)
 
 A JS8 engine runs beside each radio with a `js8_port`: jf8call, a headless,

@@ -501,6 +501,19 @@ def validate(h):
     _validate_peers(h)
     _validate_logsync(h)
     _validate_wavelog_cat(h)
+    _validate_antennas(h)
+
+
+def _validate_antennas(h):
+    """antennas (antennas.py: which antenna each radio's mechanical switch is
+    on, as the operator says): checked the way the station reads it."""
+    if "antennas" not in h:
+        return
+    a = _feature("antennas")
+    try:
+        a.check_block(h["antennas"], {r.get("id") for r in h.get("radios") or []})
+    except ValueError as e:
+        raise HostError(f"{h['host']}: {e}") from None
 
 
 def _validate_wavelog_cat(h):
@@ -1386,6 +1399,8 @@ def station_json(h):
         d["logsync"] = _logsync_block(h)
     if h.get("wavelog_cat"):
         d["wavelog_cat"] = _wavelog_cat_block(h)
+    if h.get("antennas"):
+        d["antennas"] = h["antennas"]
     if js8_radios(h):
         d["js8"] = {"radios": {r["id"]: r["js8_port"] for r in js8_radios(h)}}
     if h.get("addons"):

@@ -125,9 +125,13 @@ REPLY_CONFIRM_S = 6.0             # a Reply JTDX took shows as its DX Call in a 
 REPLY_REFUSED = ("JTDX didn't take it. In JTDX: Settings > Reporting, tick \"Accept UDP requests\"{extra}.")
 
 class LogSync:
-    def __init__(self, cfg, notify=None, alert=None, clock=time.time, roster=None, rig=None):
+    def __init__(self, cfg, notify=None, alert=None, clock=time.time, roster=None, rig=None, antenna=None):
         self.cfg = cfg if isinstance(cfg, Config) else Config(cfg)
         self.notify_cb, self.alert_cb, self.clock = notify, alert, clock
+        # antenna(fields, band) -> (MY_ANTENNA or None, why): the station's
+        # antennas block (antennas.stamp), or None without one: then record()
+        # is exactly as before.
+        self.antenna_cb = antenna
         import logsync_roster
         self.roster_cb = roster          # called (no args) when the roster has new decodes, at most every ROSTER_PUSH_S
         self.roster = logsync_roster.Roster()
@@ -425,8 +429,32 @@ class LogSync:
         if w is not None:
             self.record(w[0], "jtdx5")
 
+    # The sources a QSO came from JTDX by: the radio the antennas block's
+    # logsync_radio names. A QSO typed on the QSO tab (source "manual") can be
+    # from any radio or any time, and nothing here says which: never stamped.
+    ANTENNA_SOURCES = ("jtdx5", "jtdx12")
+
+    def _antenna(self, fields, source):
+        """fields with MY_ANTENNA, when the station knows which antenna the
+        JTDX radio is on and that antenna works the QSO's band; else fields
+        unchanged and a warning (a wrong label is worse than none). A
+        MY_ANTENNA already there (JTDX's own, a re-log) is kept."""
+        if self.antenna_cb is None or source not in self.ANTENNA_SOURCES or fields.get("MY_ANTENNA"):
+            return fields
+        band = (fields.get("BAND") or "").strip().lower() or adif.band_of(fields.get("FREQ"))
+        try:
+            label, why = self.antenna_cb(fields, band)
+        except Exception as e:               # the antenna lookup must never cost a QSO
+            label, why = None, f"the antenna lookup failed ({type(e).__name__})"
+        if label:
+            return {**fields, "MY_ANTENNA": label}
+        log.warning("logsync: %s %s: no MY_ANTENNA: %s", fields.get("CALL"), band, why)
+        return fields
+
     def record(self, fields, source):
-        """Write the safety copy, then the ledger; wake the senders."""
+        """Stamp MY_ANTENNA (_antenna), write the safety copy, then the
+        ledger; wake the senders."""
+        fields = self._antenna(fields, source)
         line = adif.record(fields)
         with open(self.safety, "a") as f:
             f.write(line + "\n")

@@ -1,0 +1,368 @@
+"""Which HF antenna each radio is on, when the switch between them is a
+mechanical coax switch the computer cannot read (2026-12-16). The operator
+says which one is connected, per radio, on the station page; this module
+keeps that, the time of every flip, the MY_ANTENNA every JTDX QSO is
+stamped with, and the modeled advice the page shows. Standard library only:
+render.py checks the block through it (loaded by name, like
+logsync_config), and the station loads it by name too.
+
+The host file's block (station-level, optional; absent: nothing here runs):
+
+    "antennas": {
+      "list": [{"id": "efhw", "label": "80 m EFHW", "bands": ["80m", "40m", ...]},
+               {"id": "fan", "label": "40/20 m fan dipole", "bands": ["40m", "20m"]}],
+      "radios": {"ic7300": ["efhw", "fan"]},     # what each radio's switch reaches
+      "logsync_radio": "ic7300",                 # the radio JTDX logs from (optional with one radio)
+      "advice_file": "~/path/antenna-advice.json"  # the model's table (optional)
+    }
+
+State, under the legacy state directory (~/.local/state/radio-remote/):
+antenna-state.json, {radio: {"antenna", "since"}}, written whole and
+renamed; antenna-flips.log, one tab-separated line per flip (UTC time,
+radio, from, to), rotated to .1 past FLIP_CAP lines. A missing, unreadable
+or corrupt state file, or one naming an antenna this radio's switch no
+longer reaches, is "unknown": never a guessed antenna.
+
+    Config(block, radio_ids=None)   raises ValueError naming the field
+    State(cfg, state_dir)           current(radio), set(radio, antenna), view()
+    stamp(cfg, state, fields, band) -> (label | None, why | None)
+    load_advice(path)               -> (advice | None, why | None)
+"""
+
+import calendar
+import json
+import os
+import re
+import tempfile
+import time
+
+STATE_DIR = "~/.local/state/radio-remote"
+STATE_FILE = "antenna-state.json"
+FLIP_LOG = "antenna-flips.log"
+FLIP_CAP = 10_000                 # lines in the flip log before it rotates to .1 (one old generation kept)
+ADVICE_MAX_BYTES = 1 << 20        # the model's table is ~30 kB; anything near this is not it
+HF_BANDS = ("160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m")
+PATH_KINDS = ("dx", "regional")
+SECTORS = 12                      # 0-360 degrees in 30 degree sectors
+_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+# MY_ANTENNA is an ADIF String: ASCII 32-126. A label is what lands in the log.
+_LABEL = re.compile(r"[ -~]{1,64}")
+
+
+# ---------------------------------------------------------------- the block
+
+class Config:
+    """The host file's antennas block, checked. radio_ids: the host's radios,
+    when known (render and the station pass them): a radio named here that
+    the host doesn't have is refused."""
+
+    def __init__(self, b, radio_ids=None):
+        if not isinstance(b, dict):
+            raise ValueError("antennas must be an object")
+        unknown = set(b) - {"list", "radios", "logsync_radio", "advice_file"}
+        if unknown:
+            raise ValueError(f"antennas: unknown key(s) {', '.join(sorted(unknown))}")
+        lst = b.get("list")
+        if not isinstance(lst, list) or not lst:
+            raise ValueError("antennas.list: a list of {\"id\", \"label\", \"bands\"}, at least one")
+        self.list, self.by_id = [], {}
+        for i, a in enumerate(lst):
+            where = f"antennas.list[{i}]"
+            if not isinstance(a, dict):
+                raise ValueError(f"{where}: an object {{\"id\", \"label\", \"bands\"}}")
+            extra = set(a) - {"id", "label", "bands"}
+            if extra:
+                raise ValueError(f"{where}: unknown key(s) {', '.join(sorted(extra))}")
+            aid = a.get("id")
+            if not isinstance(aid, str) or not _ID.fullmatch(aid):
+                raise ValueError(f"{where}.id = {aid!r}: lower-case letters, digits, - and _ (up to 32)")
+            if aid in self.by_id:
+                raise ValueError(f"{where}.id = {aid!r}: named twice")
+            label = a.get("label")
+            if not isinstance(label, str) or not _LABEL.fullmatch(label) or label != label.strip():
+                raise ValueError(f"{where}.label = {label!r}: printable ASCII, 1 to 64 characters "
+                                 f"(it is the QSO's MY_ANTENNA)")
+            bands = a.get("bands")
+            if (not isinstance(bands, list) or not bands
+                    or not all(isinstance(x, str) and x in HF_BANDS for x in bands)):
+                raise ValueError(f"{where}.bands = {bands!r}: a list of ADIF bands from {', '.join(HF_BANDS)}")
+            if len(set(bands)) != len(bands):
+                raise ValueError(f"{where}.bands: a band named twice")
+            e = {"id": aid, "label": label, "bands": list(bands)}
+            self.list.append(e)
+            self.by_id[aid] = e
+        rs = b.get("radios")
+        if not isinstance(rs, dict) or not rs:
+            raise ValueError("antennas.radios: {\"<radio>\": [\"<antenna id>\", ...]}, at least one radio")
+        self.radios = {}
+        for rid, ids in rs.items():
+            where = f"antennas.radios.{rid}"
+            if radio_ids is not None and rid not in radio_ids:
+                raise ValueError(f"{where}: no radio {rid!r} in this host file")
+            if not isinstance(ids, list) or not ids or not all(isinstance(x, str) for x in ids):
+                raise ValueError(f"{where}: a list of antenna ids, at least one")
+            missing = [x for x in ids if x not in self.by_id]
+            if missing:
+                raise ValueError(f"{where}: {missing} not in antennas.list")
+            if len(set(ids)) != len(ids):
+                raise ValueError(f"{where}: an antenna named twice")
+            self.radios[rid] = list(ids)
+        lr = b.get("logsync_radio")
+        if lr is None and len(self.radios) == 1:
+            lr = next(iter(self.radios))            # one radio: the one JTDX is on
+        if lr is not None and lr not in self.radios:
+            raise ValueError(f"antennas.logsync_radio = {lr!r}: not one of antennas.radios")
+        self.logsync_radio = lr                     # None: several radios and none named: no QSO is stamped
+        af = b.get("advice_file")
+        if af is not None:
+            if not isinstance(af, str) or not af.strip():
+                raise ValueError(f"antennas.advice_file = {af!r}: a file path")
+            p = os.path.expanduser(af)
+            if not os.path.isabs(p):
+                raise ValueError(f"antennas.advice_file = {af!r}: an absolute path (or ~/...)")
+            af = p
+        self.advice_file = af
+
+
+def check_block(block, radio_ids=None):
+    """For render.py: raises ValueError naming the field."""
+    Config(block, radio_ids)
+
+
+# ---------------------------------------------------------------- state
+
+def _iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t)) if t else None
+
+
+class State:
+    """The antenna each radio is on, as the operator last said. Read once at
+    start; written whole (temp file + rename) on every change."""
+
+    def __init__(self, cfg, state_dir=STATE_DIR, clock=time.time, cap=FLIP_CAP):
+        self.cfg, self.clock, self.cap = cfg, clock, cap
+        self.dir = os.path.expanduser(state_dir)
+        self.path = os.path.join(self.dir, STATE_FILE)
+        self.flips = os.path.join(self.dir, FLIP_LOG)
+        self.note = None                  # why the state could not be read: the page shows it
+        self.cur = {}                     # radio -> {"antenna", "since"}; only valid entries
+        self._lines = None                # the flip log's line count, counted once
+        self._load()
+
+    def _load(self):
+        try:
+            with open(self.path) as f:
+                raw = json.load(f)
+        except FileNotFoundError:
+            return                        # never set: every radio unknown, nothing to say
+        except (OSError, ValueError) as e:
+            self.note = f"antenna state unreadable ({type(e).__name__}): every radio shows unknown until set"
+            return
+        if not isinstance(raw, dict):
+            self.note = "antenna state is not an object: every radio shows unknown until set"
+            return
+        for rid, opts in self.cfg.radios.items():
+            e = raw.get(rid)
+            if not isinstance(e, dict):
+                continue
+            a, since = e.get("antenna"), e.get("since")
+            if a in opts and isinstance(since, (int, float)) and not isinstance(since, bool) and since > 0:
+                self.cur[rid] = {"antenna": a, "since": float(since)}
+            elif a is not None:
+                self.note = (f"antenna state for {rid} names {a!r}, which its switch doesn't reach now: "
+                             f"unknown until set")
+
+    def current(self, radio):
+        """(antenna id, since) or (None, None): unknown."""
+        e = self.cur.get(radio)
+        return (e["antenna"], e["since"]) if e else (None, None)
+
+    def set(self, radio, antenna):
+        """The operator flipped radio's switch to antenna. Raises ValueError
+        for a radio or antenna the block doesn't allow. Returns (from, to);
+        a set to the antenna already on is no flip and writes nothing."""
+        if radio not in self.cfg.radios:
+            raise ValueError(f"no antenna switch configured for radio {radio!r}")
+        if antenna not in self.cfg.radios[radio]:
+            raise ValueError(f"the {radio}'s switch doesn't reach antenna {antenna!r}")
+        old, _ = self.current(radio)
+        if old == antenna:
+            return old, antenna
+        now = self.clock()
+        new = {r: dict(e) for r, e in self.cur.items()}
+        new[radio] = {"antenna": antenna, "since": now}
+        os.makedirs(self.dir, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".antenna-state.")
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump(new, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        self.cur = new
+        self.note = None
+        self._flip(now, radio, old, antenna)
+        return old, antenna
+
+    def _flip(self, now, radio, old, new):
+        """One line in the flip log; past cap lines it moves to .1 first."""
+        if self._lines is None:
+            try:
+                with open(self.flips, "rb") as f:
+                    self._lines = sum(1 for _ in f)
+            except OSError:
+                self._lines = 0
+        if self._lines >= self.cap:
+            os.replace(self.flips, self.flips + ".1")
+            self._lines = 0
+        with open(self.flips, "a") as f:
+            f.write(f"{_iso(now)}\t{radio}\t{old or 'unknown'}\t{new}\n")
+        self._lines += 1
+
+    def view(self):
+        """{radio: {"options", "current", "since"}} for the pages."""
+        out = {}
+        for rid, opts in self.cfg.radios.items():
+            a, since = self.current(rid)
+            out[rid] = {"options": list(opts), "current": a, "since": _iso(since)}
+        return out
+
+
+# ---------------------------------------------------------------- stamping
+
+def qso_time(fields):
+    """The QSO's start (QSO_DATE + TIME_ON) in seconds UTC, or None."""
+    d, t = str(fields.get("QSO_DATE") or ""), str(fields.get("TIME_ON") or "")
+    if not re.fullmatch(r"\d{8}", d) or not re.fullmatch(r"\d{4}(\d{2})?", t):
+        return None
+    try:
+        return calendar.timegm(time.strptime(d + (t if len(t) == 6 else t + "00"), "%Y%m%d%H%M%S"))
+    except ValueError:
+        return None
+
+
+def stamp(cfg, state, fields, band, radio=None):
+    """The MY_ANTENNA for a QSO, or (None, why). radio: the QSO's own radio
+    when the caller knows it, else the block's logsync_radio. Nothing is
+    stamped (a wrong label is worse than none) when: no radio; that radio's
+    antenna is unknown; the antenna was switched after the QSO started; or
+    the QSO's band is not one that antenna is listed for."""
+    radio = radio or cfg.logsync_radio
+    if not radio:
+        return None, "antennas.logsync_radio is not set (several radios)"
+    a, since = state.current(radio)
+    if a is None:
+        return None, f"the {radio}'s antenna is unknown"
+    t = qso_time(fields)
+    if t is None:
+        return None, "the QSO has no usable QSO_DATE/TIME_ON"
+    if since is not None and t < int(since):
+        return None, f"the {radio}'s antenna was switched to {a} after the QSO started"
+    ant = cfg.by_id[a]
+    if not band or band not in ant["bands"]:
+        return None, f"{band or 'no band'} is not one of {a}'s bands ({', '.join(ant['bands'])})"
+    return ant["label"], None
+
+
+# ---------------------------------------------------------------- the model's advice
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def load_advice(path):
+    """The advice file, checked and trimmed to what the page shows, or
+    (None, why). Never raises: a broken file is the panel's to say, nothing
+    else's."""
+    if not path:
+        return None, "no advice_file in the antennas block"
+    try:
+        st = os.stat(path)
+        if st.st_size > ADVICE_MAX_BYTES:
+            return None, f"the advice file is {st.st_size} bytes (more than {ADVICE_MAX_BYTES}): not read"
+        with open(path) as f:
+            raw = json.load(f)
+    except FileNotFoundError:
+        return None, "the advice file is not there"
+    except (OSError, ValueError) as e:
+        return None, f"the advice file can't be read ({type(e).__name__})"
+    try:
+        return _advice(raw), None
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        return None, f"the advice file is not in the expected shape: {e}"[:200]
+
+
+def _advice(raw):
+    if not isinstance(raw, dict) or raw.get("version") != 1:
+        raise ValueError("version is not 1")
+    names = raw.get("antennas") or {}
+    if not isinstance(names, dict):
+        raise ValueError("antennas is not an object")
+    kinds = raw.get("path_kinds") or {}
+    out = {"generated": str(raw.get("generated") or "")[:40],
+           "confidence": str(raw.get("confidence") or "")[:40],
+           "confidence_note": str(raw.get("confidence_note") or "")[:400],
+           "antennas": {str(k)[:32]: str(v)[:64] for k, v in names.items()},
+           "path_kinds": {k: str(kinds.get(k) or "")[:80] for k in PATH_KINDS},
+           "min_margin_db": raw.get("min_margin_db") if _num(raw.get("min_margin_db")) else None,
+           "bands": {}}
+    bands = raw.get("bands")
+    if not isinstance(bands, dict):
+        raise ValueError("bands is not an object")
+    for band, kinds_d in bands.items():
+        if band not in HF_BANDS or not isinstance(kinds_d, dict):
+            continue
+        b = {}
+        for k in PATH_KINDS:
+            secs = kinds_d.get(k)
+            if not isinstance(secs, list) or len(secs) != SECTORS:
+                raise ValueError(f"bands.{band}.{k}: {SECTORS} sectors")
+            row = []
+            for i, s in enumerate(secs):
+                lo, hi = s.get("from_deg"), s.get("to_deg")
+                if lo != i * 30 or hi != (i + 1) * 30:
+                    raise ValueError(f"bands.{band}.{k}[{i}]: from_deg/to_deg are not {i * 30}-{(i + 1) * 30}")
+                pick = s.get("pick")
+                if not isinstance(pick, str) or not (pick == "either" or _ID.fullmatch(pick)):
+                    raise ValueError(f"bands.{band}.{k}[{i}].pick = {pick!r}")
+                m = s.get("margin_db")
+                gains = s.get("gain_dbi") or {}
+                row.append({"from": lo, "to": hi, "pick": pick, "margin_db": m if _num(m) else None,
+                            "gain_dbi": {str(a)[:32]: g for a, g in gains.items() if _num(g)}})
+            b[k] = row
+        out["bands"][band] = b
+    return out
+
+
+class Advice:
+    """The advice file, re-read when it changes (by mtime and size)."""
+
+    def __init__(self, path):
+        self.path, self._sig, self.data, self.why = path, None, None, None
+
+    def get(self):
+        if not self.path:
+            return None, "no advice_file in the antennas block"
+        try:
+            st = os.stat(self.path)
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            sig = None
+        if sig is None or sig != self._sig:
+            self.data, self.why = load_advice(self.path)
+            self._sig = sig
+        return self.data, self.why
+
+
+def view(cfg, state, advice):
+    """What the station's pages get: the antennas, each radio's switch and
+    what it's on, any state note, and the advice (or why there is none)."""
+    data, why = advice.get() if advice is not None else (None, "no advice_file in the antennas block")
+    return {"list": [dict(a) for a in cfg.list], "radios": state.view(), "logsync_radio": cfg.logsync_radio,
+            "note": state.note, "advice": data, "advice_error": why}

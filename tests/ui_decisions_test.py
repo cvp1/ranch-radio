@@ -26,8 +26,10 @@ PRODUCTION = [
     "static/ui/operate-layout.js",
     "static/ui/bottom-nav.js",
     "static/ui/rose-view.js",
+    "static/ui/antenna-advice.js",
 ]
 TESTS = [
+    "tests/ui/antenna-advice.test.js",
     "tests/ui/bottom-nav.test.js",
     "tests/ui/operate-layout.test.js",
     "tests/ui/radio-context.test.js",

@@ -348,6 +348,34 @@ button.rb-f:hover { text-decoration: underline dotted; }
 .rb-listen.on .rb-waves { opacity: 1; }
 .rb-listen.busy { opacity: .6; }
 a.rb-tag { text-decoration: none; }
+/* The antenna chip (2026-12-16): the focus radio's switch, as the operator
+   last said. Unknown is loud (warm, filled): nothing is guessed. Off-band
+   (the antenna isn't listed for this band: no MY_ANTENNA) is warm too; the
+   model preferring the other antenna somewhere is a dot only. */
+.rb-ant { position: relative; height: 22px; max-width: 11em; padding: 0 7px; border-radius: 6px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); background: transparent;
+  color: var(--text); font: 600 11px var(--mono); cursor: pointer; }
+.rb-ant:hover, .rb-ant[aria-expanded="true"] { border-color: var(--line-hi); }
+.rb-ant.unknown { color: #1a1000; background: var(--warm); border-color: var(--warm); font-weight: 800; letter-spacing: .04em; }
+.rb-ant.offband { color: var(--warm); border-color: rgba(var(--warm-rgb), .6); }
+.rb-ant.differs:not(.unknown)::after { content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px;
+  border-radius: 50%; background: var(--accent); }
+.st-ant-pop { gap: 8px; }
+.ap-now { font: 600 13px var(--sans); color: var(--text); padding: 0 2px; }
+.ap-now.unknown { color: #1a1000; background: var(--warm); padding: 6px 8px; border-radius: 8px; }
+.ap-warn { font-size: 12.5px; color: var(--warm); padding: 0 2px; }
+.ap-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.ap-conf { padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(var(--warm-rgb), .55);
+  background: rgba(var(--warm-rgb), .1); color: var(--warm); font: 600 12px var(--sans); }
+.ap-kind-name { font: 600 11px var(--mono); color: var(--muted); margin: 2px 2px 3px; }
+.ap-secs { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2px; }
+.ap-sec { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 3px 0; border-radius: 5px;
+  border: 1px solid var(--line); font: 500 9.5px var(--mono); color: var(--dim); min-width: 0; }
+.ap-sec b { font: 700 10px var(--mono); color: var(--text); }
+.ap-sec.either b { color: var(--dim); }
+.ap-sec.differs { border-color: var(--accent); background: rgba(var(--accent-rgb), .12); }
+.ap-sec.differs b { color: var(--accent); }
+.ap-legend { font-size: 11.5px; color: var(--dim); padding: 0 2px; }
 .rb-tag.stop { color: #ff4d5e; background: rgba(255,77,94,.14); }
 /* STOP TX for every HF radio (UX plan PR 1b, 2026-11-19): at the right of the
    bar, with what each radio confirmed beside it. Red when something needs a
