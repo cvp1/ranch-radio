@@ -18,9 +18,10 @@ latest line is often the station working someone else. Each row says which it
 would answer ("answer": "cq", "line", or None when nothing is fresh), and the
 row's key is that decode's.
 """
-import math
 import re
 import time
+
+from grid_geo import distance_bearing, latlon  # noqa: F401  (the grid maths, shared with the Rose tab)
 
 KEEP_S = 120
 REPLY_MAX_AGE_S = 60              # two FT8 CQ periods
@@ -74,35 +75,6 @@ def parse_message(msg):
         grid = t[2] if len(t) > 2 and is_grid(t[2]) else ""
         return {"call": _call(t[1]), "grid": grid, "cq": False, "cq_word": None, "to": _call(t[0])}
     return None
-
-
-def latlon(grid):
-    """The centre of a 4- or 6-character Maidenhead grid, (lat, lon), or None."""
-    g = (grid or "").strip()
-    if not re.fullmatch(r"[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?", g):
-        return None
-    g = g[:2].upper() + g[2:4] + g[4:].lower()
-    lon = (ord(g[0]) - 65) * 20 - 180 + int(g[2]) * 2
-    lat = (ord(g[1]) - 65) * 10 - 90 + int(g[3])
-    if len(g) == 6:
-        lon += (ord(g[4]) - 97) * (2 / 24) + (1 / 24)
-        lat += (ord(g[5]) - 97) * (1 / 24) + (1 / 48)
-    else:
-        lon, lat = lon + 1, lat + 0.5
-    return lat, lon
-
-
-def distance_bearing(a, b):
-    """(km, degrees) from grid a to grid b, or (None, None)."""
-    p, q = latlon(a), latlon(b)
-    if not p or not q:
-        return None, None
-    la1, lo1, la2, lo2 = map(math.radians, (*p, *q))
-    d = 2 * 6371 * math.asin(math.sqrt(math.sin((la2 - la1) / 2) ** 2
-                                       + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2))
-    y = math.sin(lo2 - lo1) * math.cos(la2)
-    x = math.cos(la1) * math.sin(la2) - math.sin(la1) * math.cos(la2) * math.cos(lo2 - lo1)
-    return round(d), round((math.degrees(math.atan2(y, x)) + 360) % 360)
 
 
 class Roster:

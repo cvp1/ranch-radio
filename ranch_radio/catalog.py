@@ -126,8 +126,10 @@ MODULES = [
      "platforms": ["macos", "linux"],
      "ships": "the host file's addons block; needs the logbook sync (logsync)"},
     {"name": "rose", "kind": "addon", "title": "Where you're worked, by compass bearing: a 16-point rose of your logbook's QSOs, "
-                                               "lobe length the count, colour the SNR you were given; by band, mode and month",
-     "code": "addons/rose.py, static/addons/rose.js, static/ui/rose-view.js; logsync_rose.py (the index)",
+                                               "lobe length the count, colour the SNR you were given; by band, mode and month. "
+                                               "A Heard source draws where PSKReporter says your signal was heard, counted as it comes in",
+     "code": "addons/rose.py, static/addons/rose.js, static/ui/rose-view.js; logsync_rose.py (the index), "
+             "rose_heard.py (the heard store), grid_geo.py (bearings and rings)",
      "platforms": ["macos", "linux"],
      "ships": "the host file's addons block; needs the logbook sync (logsync)"},
     {"name": "roster", "kind": "addon", "title": "Who JTDX hears now, coloured by what you still need (new DXCC, band, mode, grid); a call for details, Reply to answer",

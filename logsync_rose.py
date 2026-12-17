@@ -4,7 +4,7 @@ the signal report it gave you. Stdlib only; nothing here talks to a network.
 
 Bearing and distance run from the QSO's own MY_GRIDSQUARE (where you were
 that day, so a portable QSO points the right way) to its GRIDSQUARE, great
-circle (logsync_roster.distance_bearing). A QSO missing either grid, or with
+circle (grid_geo.distance_bearing). A QSO missing either grid, or with
 both in the same square, can't be placed: it is counted, not drawn. AA00
 (AA00AA) is no grid: some loggers write it for "unknown", and it would put
 the station at the South Pole (a JA logged with AA00AA drew due south, 2026-12-16).
@@ -32,31 +32,16 @@ the rings add about a third to the index (64 -> 88 KB, 2026-12-16).
 Sectors are the 16 points of the compass, 0 = N, each 22.5 degrees wide and
 centred on its point (N is 348.75 to 11.25).
 """
-import bisect
 import re
 import sqlite3
 
 from logsync_cty import mode_group
 from logsync_needs import _fields, op_mode
-from logsync_roster import distance_bearing
+from grid_geo import POINTS, RING_EDGES, SECTORS, grid, place, ring, sector  # noqa: F401  (the page's geometry, shared with rose_heard)
 
-SECTORS = 16
-POINTS = ("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
 SNR_RANGE = (-40, 40)            # a digital report outside this is a typo or an RST, not a dB figure
 _SNR = re.compile(r"[+-]?\d{1,2}")
-_GRID = re.compile(r"[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?")
 WANT = {"GRIDSQUARE", "MY_GRIDSQUARE", "RST_RCVD"}
-RING_EDGES = (1000, 4000, 8000, 13000)    # km; ring i ends at RING_EDGES[i], the last is open
-
-
-def sector(bearing):
-    """0..15 for a bearing in degrees, N centred on 0."""
-    return int(((bearing + 180 / SECTORS) % 360) // (360 / SECTORS))
-
-
-def ring(km):
-    """0..len(RING_EDGES) for a distance in km; an edge starts the next ring."""
-    return bisect.bisect_right(RING_EDGES, km)
 
 
 def snr_of(rst, mode, submode=""):
@@ -70,14 +55,6 @@ def snr_of(rst, mode, submode=""):
     return v if SNR_RANGE[0] <= v <= SNR_RANGE[1] else None
 
 
-def grid(g):
-    """A 4- or 6-character grid as distance_bearing takes it, else ""."""
-    g = (g or "").strip()[:6]
-    if len(g) == 5:
-        g = g[:4]
-    return g if _GRID.fullmatch(g) and g[:4].upper() != "AA00" else ""
-
-
 class RoseIndex:
     def __init__(self):
         self.qsos = 0
@@ -87,12 +64,13 @@ class RoseIndex:
     def add(self, call, band, mode, submode, ts, adif):
         self.qsos += 1
         f = _fields(adif or "", WANT)
-        km, deg = distance_bearing(grid(f.get("MY_GRIDSQUARE")), grid(f.get("GRIDSQUARE")))
+        at = place(f.get("MY_GRIDSQUARE"), f.get("GRIDSQUARE"))
         month = f"{(ts or '')[:4]}-{(ts or '')[4:6]}"
-        if km is None or km < 1 or not re.fullmatch(r"\d{4}-\d{2}", month):
+        if at is None or not re.fullmatch(r"\d{4}-\d{2}", month):
             self.unplaced += 1
             return
-        k = ((band or "?").lower(), op_mode(mode, submode), sector(deg), month, ring(km))
+        sec, rg, km = at
+        k = ((band or "?").lower(), op_mode(mode, submode), sec, month, rg)
         c = self._cells.setdefault(k, [0, 0, 0, 0, ""])
         c[0] += 1
         s = snr_of(f.get("RST_RCVD"), mode, submode)
