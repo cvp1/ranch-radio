@@ -72,8 +72,10 @@ for f, t in (("logsync_cty.py", "logsync_needs_test"), ("logsync_needs.py", "log
              ("logsync_roster.py", "logsync_roster_test"), ("addons/roster.py", "logsync_roster_test"),
              ("addons/map.py", "map_page_test")):
     sel = affected.select([f])
+    # 11: logsync_rose (the Rose tab) is a real consumer of needs and cty, for
+    # the mode labels it shares with Grids (2026-12-16).
     check(f"{f} (needs and roster): {t}, no transmit/rig/Winlink test",
-          (t in sel, [n for n in sel if n.startswith(TX_FAMILY)], len(sel) <= 10), (True, [], True))
+          (t in sel, [n for n in sel if n.startswith(TX_FAMILY)], len(sel) <= 11), (True, [], True))
 
 
 def _static_imports(path):
