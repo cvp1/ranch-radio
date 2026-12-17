@@ -11,7 +11,10 @@
 //   {radio, current, label, unknown, since, note, options: [{id, label, on, works}],
 //    bandOk, band,
 //    advice: {state, why, confidence, note, generated, kinds: [{kind, desc,
-//             sectors: [{from, to, pick, pickLabel, margin, differs}]}], differs}}
+//             sectors: [{from, to, pick, pickLabel, margin, differs, only}]}], differs,
+//             notModeled: [label]}}
+//   notModeled  this switch's antennas with no gain in the band (the fan on 30 m)
+//   only      the sector's pick is the one antenna modeled there: no comparison
 //   unknown   no antenna known for this radio: the chip says so loudly
 //   bandOk    the current antenna lists this band (false: the QSO won't be stamped)
 //   advice.state  "ok" | "none" (no file, unreadable: why says) | "no-band"
@@ -34,7 +37,7 @@
       radio, current, label: cur ? cur.label : "unknown", unknown: !current, since: sw.since || null,
       note: antennas.note || null, options, band: band || null,
       bandOk: !!(cur && band && cur.bands.includes(band)),
-      advice: { state: "none", why: "", confidence: "", note: "", generated: "", kinds: [], differs: 0 },
+      advice: { state: "none", why: "", confidence: "", note: "", generated: "", kinds: [], differs: 0, notModeled: [] },
     };
     const adv = antennas.advice;
     const a = out.advice;
@@ -47,15 +50,24 @@
     if (!b) { a.state = "band-not-modeled"; a.why = `the model has no ${band}`; return out; }
     a.state = "ok";
     const names = adv.antennas || {};
+    // An antenna on this switch with no gain anywhere in the band (the fan on
+    // 30 m): the pick there is the only antenna modeled, not a comparison.
+    const modeled = new Set();
+    for (const kind of KINDS) for (const s of (Array.isArray(b[kind]) ? b[kind] : [])) {
+      for (const id of Object.keys(s.gain_dbi || {})) modeled.add(id);
+    }
+    const hasGains = modeled.size > 0;  // an older file without gain_dbi: no claim either way
+    a.notModeled = hasGains ? options.filter((o) => !modeled.has(o.id)).map((o) => o.label) : [];
     for (const kind of KINDS) {
       const row = Array.isArray(b[kind]) ? b[kind] : [];
       const sectors = row.map((s) => {
         const named = s.pick && s.pick !== "either";
-        const differs = !!(current && named && s.pick !== current);
+        const only = hasGains && Object.keys(s.gain_dbi || {}).length === 1;
+        const differs = !!(current && named && !only && s.pick !== current);
         if (differs) a.differs++;
         return { from: s.from, to: s.to, pick: s.pick,
           pickLabel: s.pick === "either" ? "either" : (names[s.pick] || byId[s.pick]?.label || s.pick),
-          margin: typeof s.margin_db === "number" ? s.margin_db : null, differs };
+          margin: typeof s.margin_db === "number" ? s.margin_db : null, differs, only };
       });
       a.kinds.push({ kind, desc: adv.path_kinds?.[kind] || "", sectors });
     }
