@@ -12,9 +12,11 @@
 //             Hover a dot for the count, SNR and farthest station.
 //   Range     the same 16 directions cut by distance rings (the index's
 //             RING_EDGES: regional, one F2 hop, two hops, long haul, beyond),
-//             each cell shaded by the square root of its QSO count against
-//             the busiest cell: a log scale (tried first) lit a 3-QSO cell
-//             nearly as bright as a 1,500-QSO one and flattened the shape. Ring radii are
+//             each cell in one of five blue steps (RRUI.roseView's
+//             gridBreaks: quantiles of the cells shown). A smooth fade (log,
+//             then square root) left a 40 and a 400 looking alike; distinct
+//             steps of one hue, checked for contrast against the dark page,
+//             tell them apart (2026-12-16). Ring radii are
 //             the square root of distance out to the antipode (20,000 km): a
 //             map's order, without the first 1,000 km shrinking to a dot.
 //             Hover a cell for its count, SNR and farthest station.
@@ -105,7 +107,7 @@
   }
 
   function range(v) {
-    const rings = v.rings, peak = v.gridPeak || 1, radii = [0, ...rings.map(rOf), R];
+    const rings = v.rings, radii = [0, ...rings.map(rOf), R];
     const spokes = POINTS.map((p, i) => {
       const [x, y] = xy(i, R), [lx, ly] = xy(i, R + 16);
       return `<line class="rose-spoke" x1="${C}" y1="${C}" x2="${f1(x)}" y2="${f1(y)}"/>` +
@@ -117,10 +119,9 @@
       const [x0, y0] = at(a0, r1), [x1, y1] = at(a1, r1), [x2, y2] = at(a1, r0), [x3, y3] = at(a0, r0);
       const d = `M${f1(x0)},${f1(y0)} A${f1(r1)},${f1(r1)} 0 0 1 ${f1(x1)},${f1(y1)} L${f1(x2)},${f1(y2)}` +
         (r0 ? ` A${f1(r0)},${f1(r0)} 0 0 0 ${f1(x3)},${f1(y3)}` : "") + " Z";
-      const t = Math.sqrt(g.n / peak);
       const tip = `${POINTS[i]}, ${ringLabel(rings, j)}: ${g.n.toLocaleString()} QSO${g.n > 1 ? "s" : ""}, ${db(g.snr)}` +
         (g.far ? `; farthest ${g.far}, ${km(g.km)}` : "");
-      return `<path class="rose-cell" d="${d}" style="fill-opacity:${(0.06 + 0.9 * t).toFixed(2)}"><title>${esc(tip)}</title></path>`;
+      return `<path class="rose-cell q${g.cls}" d="${d}"><title>${esc(tip)}</title></path>`;
     }).join("")).join("");
     const circles = radii.slice(1).map((r) => `<circle class="rose-ring" cx="${C}" cy="${C}" r="${f1(r)}"/>`).join("");
     const labels = rings.map((k) => `<text class="rose-rk" x="${C + 2}" y="${f1(C - rOf(k) - 1.5)}">${short(k)}</text>`).join("");   // the unit is the Units chip's
@@ -132,6 +133,14 @@
     const max = Math.max(1, ...v.bands.map((b) => b.n)), all = v.bands.reduce((t, b) => t + b.n, 0) || 1;
     return v.bands.map((b) => `<li class="${b.band === pick.band ? "on" : ""}" data-band="${esc(b.band)}"><b>${esc(b.band)}</b>` +
       `<span>${b.n.toLocaleString()} (${f1(100 * b.n / all)}%)</span><i style="width:${f1(100 * b.n / max)}%"></i></li>`).join("");
+  }
+
+  // The Range view's legend: one swatch per shading class, its count range.
+  function steps(br) {
+    return br.map((hi, i) => {
+      const lo = i ? br[i - 1] + 1 : 1;
+      return `<span><i class="rose-q q${i}"></i>${lo === hi ? hi.toLocaleString() : `${lo.toLocaleString()}–${hi.toLocaleString()}`}</span>`;
+    }).join("");
   }
 
   function byRing(v) {
@@ -163,10 +172,10 @@
       <div class="rose-main">
         <figure class="rose-fig">${isRange ? range(v) : rose(v)}
           <figcaption><b>${v.total.toLocaleString()}</b> QSOs placed (${esc(scope)}).
-            ${isRange ? "Rings are distance (regional, one F2 hop, two hops, long haul, beyond); the brighter a cell, the more QSOs there (square-root scale, so the thin cells still show)."
+            ${isRange ? "Rings are distance (regional, one F2 hop, two hops, long haul, beyond); the brighter a cell, the more QSOs there, in five steps that each hold about a fifth of the cells shown."
                       : "Lobe length is QSOs that way; colour is the mean SNR you were given (data modes)."}
             ${snap.unplaced ? `${Number(snap.unplaced).toLocaleString()} of ${Number(snap.qsos).toLocaleString()} in the log have no grid at one end and aren't drawn.` : ""}
-            ${isRange ? `<span class="rose-legend"><span><i class="rose-ramp"></i>1 to ${v.gridPeak.toLocaleString()} QSOs a cell</span></span>`
+            ${isRange ? `<span class="rose-legend">${steps(v.gridBreaks)}<span>QSOs a cell</span></span>`
                       : `<span class="rose-legend">${TONES.map(([t, l]) => `<span><i class="${t}"></i>${l}</span>`).join("")}</span>`}
           </figcaption>
         </figure>

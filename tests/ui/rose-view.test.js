@@ -73,7 +73,7 @@ test("range: the sector-by-ring grid sums the same cells, its peak the busiest c
   assert.equal(v.grid.length, 16);
   assert.equal(v.grid[2].length, 5);
   assert.deepEqual(v.grid[2].map((g) => g.n), [0, 2, 0, 6, 0]);
-  assert.deepEqual(v.grid[2][3], { n: 6, snr: -10, snrN: 6, km: 12000, far: "N9ABD", tone: "fair" });
+  assert.deepEqual(v.grid[2][3], { n: 6, snr: -10, snrN: 6, km: 12000, far: "N9ABD", tone: "fair", cls: 2 });
   assert.equal(v.grid[12][2].n, 3);
   assert.equal(v.gridPeak, 6);
   assert.equal(v.grid.flat().reduce((t, g) => t + g.n, 0), v.total);
@@ -91,4 +91,24 @@ test("range: a ring past the edges lands in the last; a snapshot without rings i
   const v = roseView({ snap: { ...SNAP, rings: undefined }, now: NOW });
   assert.equal(v.grid[2].length, 1);
   assert.equal(v.grid[2][0].n, 8);
+});
+
+test("shading classes: quantiles of the non-empty cells, each cell in the class its count falls in", () => {
+  const counts = [1, 2, 3, 5, 8, 13, 40, 120, 400, 1500];
+  const snap = { bands: ["20m"], modes: ["FT8"], months: ["2026-12"], rings: [1000, 4000, 8000, 13000],
+                 cells: counts.map((n, i) => [0, 0, i, 0, 1, n, 0, 0, 1, "N9ABC"]) };
+  const v = roseView({ snap, now: NOW });
+  assert.deepEqual(v.gridBreaks, [2, 5, 13, 120, 1500]);
+  assert.deepEqual(counts.map((_, i) => v.grid[i][1].cls), [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+  assert.equal(v.grid[0][0].cls, -1);
+  assert.equal(v.grid[15][1].cls, -1);
+});
+
+test("shading classes: few distinct counts give fewer classes; none give none", () => {
+  const snap = { bands: ["20m"], modes: ["FT8"], months: ["2026-12"], rings: [1000],
+                 cells: [[0, 0, 0, 0, 0, 3, 0, 0, 1, "N9ABC"], [0, 0, 1, 0, 0, 3, 0, 0, 1, "N9ABD"]] };
+  const v = roseView({ snap, now: NOW });
+  assert.deepEqual(v.gridBreaks, [3]);
+  assert.equal(v.grid[0][0].cls, 0);
+  assert.deepEqual(roseView({ snap: {}, now: NOW }).gridBreaks, []);
 });

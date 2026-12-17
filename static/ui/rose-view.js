@@ -21,6 +21,11 @@
 //   grid     [16 sectors][rings.length + 1] of {n, snr, snrN, km, far, tone}:
 //            the Range view's cells, bearing by distance
 //   gridPeak the busiest grid cell's count
+//   gridBreaks the upper count of each shading class, ascending (at most
+//            CLASSES): quantiles of the non-empty cells shown, so each class
+//            holds about as many cells. Counts this skewed (1 to ~1,500) in
+//            a smooth fade left a 40 and a 400 looking alike (2026-12-16).
+//            Each grid cell carries cls: its class, or -1 when empty.
 //   snr      the mean dB report over the sector's data-mode QSOs, or null
 //   tone     "good" >= 0 dB, "fair" to -10, "weak" to -18, "faint" below,
 //            "none" without an SNR (the four steps rose panels commonly use)
@@ -31,6 +36,21 @@
   const BAND_ORDER = ["2200m", "630m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "4m", "2m", "1.25m", "70cm"];
   const MODE_FIRST = ["FT8", "FT4", "SSB", "CW", "JS8", "RTTY"];
   const N_SECTORS = 16;
+  const CLASSES = 5;
+
+  // Upper bounds of up to `k` classes over the counts: quantiles, deduped, the
+  // last always the largest. [] for no counts.
+  function breaks(counts, k) {
+    const xs = counts.filter((n) => n > 0).sort((a, b) => a - b);
+    if (!xs.length) return [];
+    const out = [];
+    for (let i = 1; i <= k; i++) {
+      const b = xs[Math.min(xs.length - 1, Math.ceil((i / k) * xs.length) - 1)];
+      if (!out.length || b > out[out.length - 1]) out.push(b);
+    }
+    return out;
+  }
+  const classOf = (n, br) => (n > 0 ? br.findIndex((b) => n <= b) : -1);
 
   function tone(snr) {
     if (snr === null) return "none";
@@ -75,6 +95,8 @@
     };
     const sectors = acc.map(done);
     const grid = cellAcc.map((row) => row.map(done));
+    const gridBreaks = breaks(grid.flat().map((g) => g.n), CLASSES);
+    for (const row of grid) for (const g of row) g.cls = classOf(g.n, gridBreaks);
     const rank = (b) => (BAND_ORDER.includes(b) ? BAND_ORDER.indexOf(b) : 99);
     const mrank = (m) => (MODE_FIRST.includes(m) ? MODE_FIRST.indexOf(m) : 99);
     return {
@@ -87,6 +109,7 @@
       rings,
       grid,
       gridPeak: Math.max(0, ...grid.flat().map((g) => g.n)),
+      gridBreaks,
     };
   }
 
