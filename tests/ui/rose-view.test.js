@@ -133,3 +133,20 @@ test("day windows: the last N UTC days, today included; month keys filter with d
   assert.equal(roseView({ snap, months: 3, now: NOW }).total, 15);
   assert.equal(roseView({ snap, now: NOW }).total, 15);
 });
+
+test("hour windows: the last N hours, this one included; days and months left out", () => {
+  const snap = {
+    bands: ["20m"], modes: ["FT8"], months: ["2026-11", "2026-12-15", "2026-12-15T13", "2026-12-16T11"], rings: [1000],
+    cells: [
+      [0, 0, 0, 0, 0, 1, 0, 0, 500, "N9ABC"],      // November
+      [0, 0, 0, 1, 0, 2, 0, 0, 500, "N9ABD"],      // 15 Dec, folded into its day
+      [0, 0, 0, 2, 0, 4, 0, 0, 500, "N9ABE"],      // 15 Dec 13 UTC: 23 hours before NOW + 12 h
+      [0, 0, 0, 3, 0, 8, 0, 0, 500, "N9ABF"],      // 16 Dec 11 UTC
+    ],
+  };
+  const now = new Date(Date.UTC(2026, 11, 16, 12, 30));
+  assert.equal(roseView({ snap, hours: 24, now }).since, "2026-12-15T13");
+  assert.equal(roseView({ snap, hours: 24, now }).total, 12);
+  assert.equal(roseView({ snap, hours: 1, now }).total, 0);
+  assert.equal(roseView({ snap, days: 7, now }).total, 14);
+});

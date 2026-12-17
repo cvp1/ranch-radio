@@ -7,7 +7,7 @@
 //             of your signal, counted by the station as they come in), view
 //             (Count or Range), band (All or one), mode (All, FT8, FT4,
 //             SSB...), and window (Worked: this month, 3 months, 12 months,
-//             all, calendar months UTC; Heard: today, 7 days, this month, all)
+//             all, calendar months UTC; Heard: the last 24 hours, 7 days, this month, all)
 //   Count     16 lobes from your grid: length is QSOs that way (rings at a
 //             quarter, half, three quarters and all of the busiest lobe), the
 //             dot's colour the mean SNR they gave you there, data modes only.
@@ -38,14 +38,15 @@
   const TONES = [["good", "≥ 0 dB"], ["fair", "0 to −10"], ["weak", "−10 to −18"], ["faint", "< −18"], ["none", "no SNR"]];
   const VIEWS = [["count", "Count"], ["range", "Range"]];
   const SOURCES = [["worked", "Worked"], ["heard", "Heard"]];
-  const HEARD_WINDOWS = [["d1", "Today"], ["d7", "7 days"], ["m1", "Month"], ["all", "All"]];
+  const HEARD_WINDOWS = [["h24", "24 h"], ["d7", "7 days"], ["m1", "Month"], ["all", "All"]];
   const ANTIPODE_KM = 20000;
   const C = 130, R = 100;                          // the rose's centre and outer ring, in SVG units
   let body = null, snap = {};
   const pick = { band: store.get("rose.band", "All"), mode: store.get("rose.mode", "All"), months: Number(store.get("rose.months", 0)) || 0,
                  view: store.get("rose.view", "count") === "range" ? "range" : "count",
                  source: store.get("rose.source", "worked") === "heard" ? "heard" : "worked",
-                 hwin: HEARD_WINDOWS.some(([v]) => v === store.get("rose.hwin", "")) ? store.get("rose.hwin", "") : "all" };
+                 hwin: (({ d1: "h24" })[store.get("rose.hwin", "")] || store.get("rose.hwin", "")) };   // d1 was "Today" (a UTC day) until 2026-12-17
+  if (!HEARD_WINDOWS.some(([v]) => v === pick.hwin)) pick.hwin = "all";
   const heard = () => pick.source === "heard";
   const noun = (n) => (heard() ? `spot${n === 1 ? "" : "s"}` : `QSO${n === 1 ? "" : "s"}`);
 
@@ -189,7 +190,7 @@
     const idx = src.idx;
     if (pick.band !== "All" && !(idx.bands || []).includes(pick.band)) pick.band = "All";
     if (pick.mode !== "All" && !(idx.modes || []).includes(pick.mode)) pick.mode = "All";
-    const win = heard() ? { days: pick.hwin[0] === "d" ? Number(pick.hwin.slice(1)) : 0, months: pick.hwin === "m1" ? 1 : 0 } : { months: pick.months };
+    const win = heard() ? { hours: pick.hwin === "h24" ? 24 : 0, days: pick.hwin === "d7" ? 7 : 0, months: pick.hwin === "m1" ? 1 : 0 } : { months: pick.months };
     const v = RRUI.roseView({ snap: idx, band: pick.band, mode: pick.mode, ...win });
     const bandList = [["All", "All"], ...(idx.bands || []).slice().sort((a, b) => parseFloat(b) - parseFloat(a)).map((b) => [b, b])];
     const modeList = [["All", "All"], ...v.modes.map((m) => [m, m])];

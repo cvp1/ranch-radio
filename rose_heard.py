@@ -21,10 +21,13 @@ from your locator as the reports give it (the commonest senderLocator) to
 the receiver's, through grid_geo, the worked layer's geometry. A receiver
 with no locator, or in your own square, is counted unplaced.
 
-Periods: the last DAYS_KEEP days by UTC day ("2026-12-17"), older ones
-folded into their month ("2026-11"), and months over MONTHS_KEEP dropped.
+Periods: the last HOURS_KEEP hours by UTC hour ("2026-12-17T15", so the
+page's "24 h" window is a true last 24 hours, not a UTC day that empties
+at 17:00 in Arizona: 2026-12-17), then by UTC day ("2026-12-17") for
+DAYS_KEEP days, then by month ("2026-11"); months over MONTHS_KEEP go.
 The page compares period keys as strings, so a month window ("since
-2026-11") keeps both kinds and a day window ("since 2026-12-11") only days.
+2026-11") keeps every kind, a day window ("since 2026-12-11") days and
+hours, and an hour window ("since 2026-12-16T16") only hours.
 That bounds the store to a few thousand cells whatever the spot rate (an
 FT8 station is heard by hundreds of receivers an hour), where keeping raw
 spots would grow by tens of thousands a day. PSKReporter keeps the reports
@@ -42,6 +45,7 @@ import time
 from grid_geo import RING_EDGES, place
 
 SEEN_KEEP_S = 6 * 3600         # a report is skipped while it could still come back in a poll
+HOURS_KEEP = 48                # by hour this long, then by day
 DAYS_KEEP = 31                 # by day this long, then by month
 MONTHS_KEEP = 25               # months older than this go
 SNR_RANGE = (-40, 40)
@@ -55,6 +59,10 @@ CREATE TABLE IF NOT EXISTS cell (period TEXT, band TEXT, mode TEXT, sector INTEG
     PRIMARY KEY (period, band, mode, sector, ring));
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER);
 """
+
+
+def _hour(t):
+    return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H")
 
 
 def _day(t):
@@ -113,7 +121,7 @@ class HeardStore:
                     sec, rg, km = at
                     snr = r.get("snr")
                     ok = isinstance(snr, int) and not isinstance(snr, bool) and SNR_RANGE[0] <= snr <= SNR_RANGE[1]
-                    key = (_day(t), band, _mode(r.get("mode")), sec, rg)
+                    key = (_hour(t), band, _mode(r.get("mode")), sec, rg)
                     self._merge(db, key, 1, snr if ok else 0, 1 if ok else 0, km, call)
                     if not db.execute("SELECT 1 FROM meta WHERE k='first'").fetchone():
                         db.execute("INSERT INTO meta VALUES ('first', ?)", (t,))
@@ -140,13 +148,14 @@ class HeardStore:
                    (n, snr_sum, snr_n, km_max, far_old, *key))
 
     def _fold(self, db, now):
-        """Days past DAYS_KEEP into their months; months past MONTHS_KEEP out."""
-        cut = _day(now - DAYS_KEEP * 86400)
-        old = db.execute("SELECT period, band, mode, sector, ring, n, snr_sum, snr_n, km_max, far FROM cell "
-                         "WHERE length(period) = 10 AND period < ?", (cut,)).fetchall()
-        for p, *rest in old:
-            db.execute("DELETE FROM cell WHERE period=? AND band=? AND mode=? AND sector=? AND ring=?", (p, *rest[:4]))
-            self._merge(db, (p[:7], *rest[:4]), *rest[4:])
+        """Hours past HOURS_KEEP into their days, days past DAYS_KEEP into
+        their months; months past MONTHS_KEEP out."""
+        for size, cut, to in ((13, _hour(now - HOURS_KEEP * 3600), 10), (10, _day(now - DAYS_KEEP * 86400), 7)):
+            old = db.execute("SELECT period, band, mode, sector, ring, n, snr_sum, snr_n, km_max, far FROM cell "
+                             "WHERE length(period) = ? AND period < ?", (size, cut)).fetchall()
+            for p, *rest in old:
+                db.execute("DELETE FROM cell WHERE period=? AND band=? AND mode=? AND sector=? AND ring=?", (p, *rest[:4]))
+                self._merge(db, (p[:to], *rest[:4]), *rest[4:])
         db.execute("DELETE FROM cell WHERE period < ?", (_month_cut(now, MONTHS_KEEP),))
 
     def view(self, now=None):

@@ -14,10 +14,12 @@
 //   mode     an operating mode ("FT8") or "All"
 //   months   0 for all of it, else the last N calendar months (UTC), this one
 //            included: 1 is this month so far
-//   days     instead of months: the last N UTC days, today included. Periods
-//            are compared as strings, so day keys ("2026-12-17": the heard
-//            layer's recent days: rose_heard) and month keys ("2026-11")
-//            filter together: a month window keeps both, a day window days.
+//   days     instead of months: the last N UTC days, today included
+//   hours    instead of either: the last N hours, this one included. Periods
+//            are compared as strings, so hour keys ("2026-12-17T15"), day keys
+//            ("2026-12-17": the heard layer's, rose_heard) and month keys
+//            ("2026-11") filter together: a month window keeps all three, a
+//            day window days and hours, an hour window hours.
 //   now      a Date (tests pass one)
 //
 // -> {sectors: [16 x {n, snr, snrN, km, far, tone}], total, peak, bands:
@@ -76,9 +78,13 @@
     return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (days - 1))).toISOString().slice(0, 10);
   }
 
-  function roseView({ snap = {}, band = "All", mode = "All", months = 0, days = 0, now = new Date() } = {}) {
+  function firstHour(now, hours) {
+    return new Date(now.getTime() - (hours - 1) * 3600e3).toISOString().slice(0, 13);
+  }
+
+  function roseView({ snap = {}, band = "All", mode = "All", months = 0, days = 0, hours = 0, now = new Date() } = {}) {
     const bands = snap.bands || [], modes = snap.modes || [], ms = snap.months || [];
-    const since = days ? firstDay(now, days) : firstMonth(now, months);
+    const since = hours ? firstHour(now, hours) : days ? firstDay(now, days) : firstMonth(now, months);
     const rings = snap.rings || [];
     const blank = () => ({ n: 0, sum: 0, snrN: 0, km: 0, far: "" });
     const acc = Array.from({ length: N_SECTORS }, blank);
