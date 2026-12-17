@@ -40,8 +40,17 @@
 .rose-far li b { width: 2.6rem; color: var(--muted); font-weight: 500; }
 .rose-far li span { margin-left: auto; color: var(--muted); }
 .rose-note { color: var(--muted); font-size: 11.5px; margin: 0; }
-.rose-cell { fill: var(--accent); stroke: var(--bg); stroke-width: 0.4; }
-.rose-cell:hover { stroke: var(--text); stroke-width: 0.8; }
-.rose-legend i.rose-ramp { width: 48px; height: 8px; border-radius: 2px; background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.12), var(--accent)); }
+.rose-cell { stroke: var(--bg); stroke-width: 0.9; }
+.rose-cell:hover { stroke: var(--text); stroke-width: 1.2; }
+/* The Range view's five steps: one blue, dim to bright (the dataviz reference
+   ramp's 600, 500, 400, 300 and 150), fixed across themes like the SNR scale.
+   Checked as an ordinal ramp against the darkest page: monotone, visible gaps,
+   the dimmest 2.8:1 on #060a18 (2026-12-16). */
+.rose-cell.q0, .rose-q.q0 { fill: #1757ac; background: #1757ac; }
+.rose-cell.q1, .rose-q.q1 { fill: #2370cd; background: #2370cd; }
+.rose-cell.q2, .rose-q.q2 { fill: #338ced; background: #338ced; }
+.rose-cell.q3, .rose-q.q3 { fill: #6aabf1; background: #6aabf1; }
+.rose-cell.q4, .rose-q.q4 { fill: #b6d5f8; background: #b6d5f8; }
+.rose-legend i.rose-q { width: 14px; height: 10px; border-radius: 2px; }
 .rose-dist li { cursor: default; }
 .rose-rk { fill: var(--text); font-size: 6px; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--bg); stroke-width: 2px; }
