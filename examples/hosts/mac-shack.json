@@ -28,6 +28,11 @@
               "qrz": {"key_file": "~/.config/ranch-radio/qrz-key"},
               "lotw": {"tqsl": "/Applications/TrustedQSL/tqsl.app/Contents/MacOS/tqsl", "location": "Home",
                        "login": "N0CALL", "password_file": "~/.config/ranch-radio/lotw-password"}},
+  "antennas": {"list": [{"id": "efhw", "label": "80 m EFHW",
+                         "bands": ["80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m"]},
+                        {"id": "fan", "label": "40/20 m fan dipole", "bands": ["40m", "20m"]}],
+               "radios": {"ic7300": ["efhw", "fan"]}, "logsync_radio": "ic7300",
+               "advice_file": "~/.config/ranch-radio/antenna-advice.json"},
   "addons": {
     "opengd77": {"enabled": true, "port": "auto", "label": "MD-UV390", "poll": 2,
                  "dmrconf": "/opt/homebrew/bin/dmrconf"}

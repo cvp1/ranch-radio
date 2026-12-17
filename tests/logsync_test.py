@@ -37,6 +37,9 @@ group per run).
               is fed one way. Unicast relay: GridTracker's Reply reaches JTDX;
               Reply from anyone else, or with another id, or a non-reply type,
               is dropped; nothing goes back to a forward target; idle clients expire
+  antenna     a JTDX QSO is stamped MY_ANTENNA (antennas.py) in the safety
+              copy, ledger, Wavelog, QRZ and TQSL's file; nothing when
+              unknown, off band, typed by hand or the lookup raises
   station     logsync failing to start (or a bad block) -> the station, its
               radio and the Logbook tab are up; switching the Logbook tab off
               doesn't stop logging; its snapshot carries the status
@@ -380,6 +383,76 @@ check("  then QRZ gets the edited record",
 check("  QRZ kept the original (a duplicate): held, not sent",
       testkit.wait_for(lambda: h.state("N9ABC", "qrz", ts(T0)) == ["held"], 5), True)
 check("  Wavelog untouched without its own Send correction", len(h.wl_posts()), before[0])
+h.close()
+
+
+# ================================================================ MY_ANTENNA (antennas.py, 2026-12-16)
+#
+# The station's antennas block hands record() a stamp: a JTDX QSO gets the
+# antenna the switch is on, in the safety copy, the ledger and what each
+# destination is handed; nothing (and the QSO still logs) when the antenna is
+# unknown, the band isn't one it works, the QSO was typed on the QSO tab, or
+# the lookup raises; a MY_ANTENNA already there is kept.
+
+import antennas as ANT  # noqa: E402
+
+ant_cfg = ANT.Config({"list": [{"id": "efhw", "label": "80 m EFHW", "bands": ["80m", "40m", "30m", "20m"]},
+                               {"id": "fan", "label": "40/20 m fan dipole", "bands": ["40m", "20m"]}],
+                      "radios": {"r1": ["efhw", "fan"]}})
+ant_clock = [T0.timestamp() - 600]
+ant_state = ANT.State(ant_cfg, tempfile.mkdtemp(prefix="logsync-ant-"), clock=lambda: ant_clock[0])
+ant_state.set("r1", "fan")
+ant_bands = []
+
+
+def ant_cb(fields, band):
+    ant_bands.append(band)
+    return ANT.stamp(ant_cfg, ant_state, fields, band)
+
+
+h = H(start=False)
+h.start(antenna_cb=ant_cb)
+h.send(J.logged_adif(T0, call="N9ABC", dial=7074000, band="40m"))
+check("MY_ANTENNA: the JTDX QSO reaches every destination", testkit.wait_for(lambda: done(h, "N9ABC"), 15), True)
+check("  the QSO's band reached the stamp", ant_bands[:1], ["40m"])
+ANT_TAG = "<MY_ANTENNA:18>40/20 m fan dipole"
+check("  in the safety copy", ANT_TAG in (Path(h.block["ledger"]).parent / "logsync-safety.adi").read_text(), True)
+check("  in the ledger's record", ANT_TAG in h.db("SELECT adif FROM qso WHERE call='N9ABC'")[0]["adif"], True)
+check("  in Wavelog's post", any(ANT_TAG in s for s in h.wl_posts("N9ABC")), True)
+check("  in QRZ's INSERT", any(ANT_TAG in s for s in h.qrz.inserts), True)
+check("  in the file TQSL is handed (LoTW's signed record keeps no antenna)",
+      any(ANT_TAG in (r.get("adif") or "") for r in h.tqsl_runs()), True)
+
+
+def ant_record(fields, source):
+    return BG.call(h.eng.record, fields, source)
+
+
+def ant_adif(call):
+    return h.db("SELECT adif FROM qso WHERE call=? ORDER BY id DESC", call)[0]["adif"]
+
+
+ant_t = T0 + dt.timedelta(minutes=5)
+ant_base = {"QSO_DATE": ant_t.strftime("%Y%m%d"), "TIME_ON": ant_t.strftime("%H%M%S"), "MODE": "FT8",
+            "FREQ": "7.074000", "STATION_CALLSIGN": "N0CALL"}
+ant_record({**ant_base, "CALL": "N9ABD"}, "manual")
+check("MY_ANTENNA: a QSO typed on the QSO tab is logged, unstamped", "MY_ANTENNA" in ant_adif("N9ABD"), False)
+ant_record({**ant_base, "CALL": "N9ABE", "FREQ": "10.136000"}, "jtdx5")
+check("  30 m on the fan (not its band): logged, unstamped", "MY_ANTENNA" in ant_adif("N9ABE"), False)
+check("  a warning says why", any("N9ABE" in ln and "not one of fan's bands" in ln for ln in LOG_LINES), True)
+check("  the band came from FREQ when BAND was absent", ant_bands[-1], "30m")
+ant_record({**ant_base, "CALL": "N9ABF", "MY_ANTENNA": "JTDX own"}, "jtdx12")
+check("  a MY_ANTENNA already there is kept", "<MY_ANTENNA:8>JTDX own" in ant_adif("N9ABF"), True)
+h.eng.antenna_cb = lambda f, b: 1 / 0
+ant_record({**ant_base, "CALL": "N9ABG"}, "jtdx12")
+check("  a lookup that raises: logged, unstamped", "MY_ANTENNA" in ant_adif("N9ABG"), False)
+h.eng.antenna_cb = ant_cb
+ant_state.cur.clear()                          # as after a corrupt state file
+ant_record({**ant_base, "CALL": "N9ABH"}, "jtdx12")
+check("  the antenna unknown: logged, unstamped", "MY_ANTENNA" in ant_adif("N9ABH"), False)
+h.eng.antenna_cb = None
+ant_record({**ant_base, "CALL": "N9ABJ"}, "jtdx12")
+check("  no antennas block: record() as before", "MY_ANTENNA" in ant_adif("N9ABJ"), False)
 h.close()
 
 

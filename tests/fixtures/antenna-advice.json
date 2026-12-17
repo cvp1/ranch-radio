@@ -1,0 +1,731 @@
+{
+ "version": 1,
+ "generated": "2026-12-01T00:00:00+00:00",
+ "confidence": "modeled",
+ "confidence_note": "NEC2 model, not yet confirmed on air. Trust an A/B session over this table.",
+ "antennas": {
+  "efhw": "80 m EFHW",
+  "fan": "40/20 m fan dipole"
+ },
+ "path_kinds": {
+  "dx": "takeoff 5-12 deg",
+  "regional": "takeoff 20-45 deg"
+ },
+ "min_margin_db": 2.0,
+ "bands": {
+  "40m": {
+   "dx": [
+    {
+     "from_deg": 0,
+     "to_deg": 30,
+     "gain_dbi": {
+      "efhw": -11.0,
+      "fan": -15.4
+     },
+     "pick": "efhw",
+     "margin_db": 4.4
+    },
+    {
+     "from_deg": 30,
+     "to_deg": 60,
+     "gain_dbi": {
+      "efhw": -5.1,
+      "fan": -12.7
+     },
+     "pick": "efhw",
+     "margin_db": 7.6
+    },
+    {
+     "from_deg": 60,
+     "to_deg": 90,
+     "gain_dbi": {
+      "efhw": -6.5,
+      "fan": -8.8
+     },
+     "pick": "efhw",
+     "margin_db": 2.3
+    },
+    {
+     "from_deg": 90,
+     "to_deg": 120,
+     "gain_dbi": {
+      "efhw": -9.2,
+      "fan": -6.3
+     },
+     "pick": "fan",
+     "margin_db": 2.9
+    },
+    {
+     "from_deg": 120,
+     "to_deg": 150,
+     "gain_dbi": {
+      "efhw": -3.9,
+      "fan": -6.0
+     },
+     "pick": "efhw",
+     "margin_db": 2.1
+    },
+    {
+     "from_deg": 150,
+     "to_deg": 180,
+     "gain_dbi": {
+      "efhw": -4.9,
+      "fan": -7.8
+     },
+     "pick": "efhw",
+     "margin_db": 2.9
+    },
+    {
+     "from_deg": 180,
+     "to_deg": 210,
+     "gain_dbi": {
+      "efhw": -5.2,
+      "fan": -9.6
+     },
+     "pick": "efhw",
+     "margin_db": 4.4
+    },
+    {
+     "from_deg": 210,
+     "to_deg": 240,
+     "gain_dbi": {
+      "efhw": -3.8,
+      "fan": -8.8
+     },
+     "pick": "efhw",
+     "margin_db": 5.0
+    },
+    {
+     "from_deg": 240,
+     "to_deg": 270,
+     "gain_dbi": {
+      "efhw": -7.5,
+      "fan": -5.6
+     },
+     "pick": "either",
+     "margin_db": 1.9
+    },
+    {
+     "from_deg": 270,
+     "to_deg": 300,
+     "gain_dbi": {
+      "efhw": -7.9,
+      "fan": -3.7
+     },
+     "pick": "fan",
+     "margin_db": 4.2
+    },
+    {
+     "from_deg": 300,
+     "to_deg": 330,
+     "gain_dbi": {
+      "efhw": -4.6,
+      "fan": -5.0
+     },
+     "pick": "either",
+     "margin_db": 0.4
+    },
+    {
+     "from_deg": 330,
+     "to_deg": 360,
+     "gain_dbi": {
+      "efhw": -9.5,
+      "fan": -9.6
+     },
+     "pick": "either",
+     "margin_db": 0.1
+    }
+   ],
+   "regional": [
+    {
+     "from_deg": 0,
+     "to_deg": 30,
+     "gain_dbi": {
+      "efhw": 1.0,
+      "fan": -3.0
+     },
+     "pick": "efhw",
+     "margin_db": 4.0
+    },
+    {
+     "from_deg": 30,
+     "to_deg": 60,
+     "gain_dbi": {
+      "efhw": 3.4,
+      "fan": -1.8
+     },
+     "pick": "efhw",
+     "margin_db": 5.2
+    },
+    {
+     "from_deg": 60,
+     "to_deg": 90,
+     "gain_dbi": {
+      "efhw": 0.9,
+      "fan": 0.8
+     },
+     "pick": "either",
+     "margin_db": 0.1
+    },
+    {
+     "from_deg": 90,
+     "to_deg": 120,
+     "gain_dbi": {
+      "efhw": -2.8,
+      "fan": 2.5
+     },
+     "pick": "fan",
+     "margin_db": 5.3
+    },
+    {
+     "from_deg": 120,
+     "to_deg": 150,
+     "gain_dbi": {
+      "efhw": 2.9,
+      "fan": 2.3
+     },
+     "pick": "either",
+     "margin_db": 0.6
+    },
+    {
+     "from_deg": 150,
+     "to_deg": 180,
+     "gain_dbi": {
+      "efhw": 2.4,
+      "fan": 0.3
+     },
+     "pick": "efhw",
+     "margin_db": 2.1
+    },
+    {
+     "from_deg": 180,
+     "to_deg": 210,
+     "gain_dbi": {
+      "efhw": 2.1,
+      "fan": -1.8
+     },
+     "pick": "efhw",
+     "margin_db": 3.9
+    },
+    {
+     "from_deg": 210,
+     "to_deg": 240,
+     "gain_dbi": {
+      "efhw": 3.1,
+      "fan": -0.7
+     },
+     "pick": "efhw",
+     "margin_db": 3.8
+    },
+    {
+     "from_deg": 240,
+     "to_deg": 270,
+     "gain_dbi": {
+      "efhw": -1.1,
+      "fan": 2.7
+     },
+     "pick": "fan",
+     "margin_db": 3.8
+    },
+    {
+     "from_deg": 270,
+     "to_deg": 300,
+     "gain_dbi": {
+      "efhw": -0.6,
+      "fan": 4.7
+     },
+     "pick": "fan",
+     "margin_db": 5.3
+    },
+    {
+     "from_deg": 300,
+     "to_deg": 330,
+     "gain_dbi": {
+      "efhw": 3.6,
+      "fan": 3.9
+     },
+     "pick": "either",
+     "margin_db": 0.3
+    },
+    {
+     "from_deg": 330,
+     "to_deg": 360,
+     "gain_dbi": {
+      "efhw": 1.6,
+      "fan": 0.5
+     },
+     "pick": "either",
+     "margin_db": 1.1
+    }
+   ]
+  },
+  "30m": {
+   "dx": [
+    {
+     "from_deg": 0,
+     "to_deg": 30,
+     "gain_dbi": {
+      "efhw": -6.7
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 30,
+     "to_deg": 60,
+     "gain_dbi": {
+      "efhw": -1.7
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 60,
+     "to_deg": 90,
+     "gain_dbi": {
+      "efhw": -7.3
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 90,
+     "to_deg": 120,
+     "gain_dbi": {
+      "efhw": -5.9
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 120,
+     "to_deg": 150,
+     "gain_dbi": {
+      "efhw": -1.4
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 150,
+     "to_deg": 180,
+     "gain_dbi": {
+      "efhw": -0.6
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 180,
+     "to_deg": 210,
+     "gain_dbi": {
+      "efhw": -1.4
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 210,
+     "to_deg": 240,
+     "gain_dbi": {
+      "efhw": -1.4
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 240,
+     "to_deg": 270,
+     "gain_dbi": {
+      "efhw": -4.8
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 270,
+     "to_deg": 300,
+     "gain_dbi": {
+      "efhw": -5.5
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 300,
+     "to_deg": 330,
+     "gain_dbi": {
+      "efhw": -1.6
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 330,
+     "to_deg": 360,
+     "gain_dbi": {
+      "efhw": -5.1
+     },
+     "pick": "efhw",
+     "margin_db": null
+    }
+   ],
+   "regional": [
+    {
+     "from_deg": 0,
+     "to_deg": 30,
+     "gain_dbi": {
+      "efhw": 3.2
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 30,
+     "to_deg": 60,
+     "gain_dbi": {
+      "efhw": 4.0
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 60,
+     "to_deg": 90,
+     "gain_dbi": {
+      "efhw": -1.9
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 90,
+     "to_deg": 120,
+     "gain_dbi": {
+      "efhw": 0.9
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 120,
+     "to_deg": 150,
+     "gain_dbi": {
+      "efhw": 2.9
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 150,
+     "to_deg": 180,
+     "gain_dbi": {
+      "efhw": 4.8
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 180,
+     "to_deg": 210,
+     "gain_dbi": {
+      "efhw": 4.3
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 210,
+     "to_deg": 240,
+     "gain_dbi": {
+      "efhw": 3.3
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 240,
+     "to_deg": 270,
+     "gain_dbi": {
+      "efhw": 1.6
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 270,
+     "to_deg": 300,
+     "gain_dbi": {
+      "efhw": 0.6
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 300,
+     "to_deg": 330,
+     "gain_dbi": {
+      "efhw": 3.8
+     },
+     "pick": "efhw",
+     "margin_db": null
+    },
+    {
+     "from_deg": 330,
+     "to_deg": 360,
+     "gain_dbi": {
+      "efhw": 3.8
+     },
+     "pick": "efhw",
+     "margin_db": null
+    }
+   ]
+  },
+  "20m": {
+   "dx": [
+    {
+     "from_deg": 0,
+     "to_deg": 30,
+     "gain_dbi": {
+      "efhw": -2.4,
+      "fan": -8.4
+     },
+     "pick": "efhw",
+     "margin_db": 6.0
+    },
+    {
+     "from_deg": 30,
+     "to_deg": 60,
+     "gain_dbi": {
+      "efhw": 1.6,
+      "fan": -7.7
+     },
+     "pick": "efhw",
+     "margin_db": 9.3
+    },
+    {
+     "from_deg": 60,
+     "to_deg": 90,
+     "gain_dbi": {
+      "efhw": -3.8,
+      "fan": -5.8
+     },
+     "pick": "efhw",
+     "margin_db": 2.0
+    },
+    {
+     "from_deg": 90,
+     "to_deg": 120,
+     "gain_dbi": {
+      "efhw": -4.0,
+      "fan": -6.2
+     },
+     "pick": "efhw",
+     "margin_db": 2.2
+    },
+    {
+     "from_deg": 120,
+     "to_deg": 150,
+     "gain_dbi": {
+      "efhw": -0.5,
+      "fan": -5.9
+     },
+     "pick": "efhw",
+     "margin_db": 5.4
+    },
+    {
+     "from_deg": 150,
+     "to_deg": 180,
+     "gain_dbi": {
+      "efhw": 1.5,
+      "fan": -5.0
+     },
+     "pick": "efhw",
+     "margin_db": 6.5
+    },
+    {
+     "from_deg": 180,
+     "to_deg": 210,
+     "gain_dbi": {
+      "efhw": 0.9,
+      "fan": -5.6
+     },
+     "pick": "efhw",
+     "margin_db": 6.5
+    },
+    {
+     "from_deg": 210,
+     "to_deg": 240,
+     "gain_dbi": {
+      "efhw": 0.6,
+      "fan": -3.6
+     },
+     "pick": "efhw",
+     "margin_db": 4.2
+    },
+    {
+     "from_deg": 240,
+     "to_deg": 270,
+     "gain_dbi": {
+      "efhw": -3.7,
+      "fan": -2.5
+     },
+     "pick": "either",
+     "margin_db": 1.2
+    },
+    {
+     "from_deg": 270,
+     "to_deg": 300,
+     "gain_dbi": {
+      "efhw": -3.7,
+      "fan": -3.4
+     },
+     "pick": "either",
+     "margin_db": 0.3
+    },
+    {
+     "from_deg": 300,
+     "to_deg": 330,
+     "gain_dbi": {
+      "efhw": 0.5,
+      "fan": -2.8
+     },
+     "pick": "efhw",
+     "margin_db": 3.3
+    },
+    {
+     "from_deg": 330,
+     "to_deg": 360,
+     "gain_dbi": {
+      "efhw": -0.4,
+      "fan": -5.0
+     },
+     "pick": "efhw",
+     "margin_db": 4.6
+    }
+   ],
+   "regional": [
+    {
+     "from_deg": 0,
+     "to_deg": 30,
+     "gain_dbi": {
+      "efhw": 5.4,
+      "fan": 0.5
+     },
+     "pick": "efhw",
+     "margin_db": 4.9
+    },
+    {
+     "from_deg": 30,
+     "to_deg": 60,
+     "gain_dbi": {
+      "efhw": 4.3,
+      "fan": 0.8
+     },
+     "pick": "efhw",
+     "margin_db": 3.5
+    },
+    {
+     "from_deg": 60,
+     "to_deg": 90,
+     "gain_dbi": {
+      "efhw": 0.6,
+      "fan": 2.6
+     },
+     "pick": "fan",
+     "margin_db": 2.0
+    },
+    {
+     "from_deg": 90,
+     "to_deg": 120,
+     "gain_dbi": {
+      "efhw": -0.5,
+      "fan": 2.5
+     },
+     "pick": "fan",
+     "margin_db": 3.0
+    },
+    {
+     "from_deg": 120,
+     "to_deg": 150,
+     "gain_dbi": {
+      "efhw": 0.4,
+      "fan": 2.0
+     },
+     "pick": "either",
+     "margin_db": 1.6
+    },
+    {
+     "from_deg": 150,
+     "to_deg": 180,
+     "gain_dbi": {
+      "efhw": 4.4,
+      "fan": 1.8
+     },
+     "pick": "efhw",
+     "margin_db": 2.6
+    },
+    {
+     "from_deg": 180,
+     "to_deg": 210,
+     "gain_dbi": {
+      "efhw": 4.3,
+      "fan": 1.0
+     },
+     "pick": "efhw",
+     "margin_db": 3.3
+    },
+    {
+     "from_deg": 210,
+     "to_deg": 240,
+     "gain_dbi": {
+      "efhw": 1.5,
+      "fan": 3.2
+     },
+     "pick": "either",
+     "margin_db": 1.7
+    },
+    {
+     "from_deg": 240,
+     "to_deg": 270,
+     "gain_dbi": {
+      "efhw": 0.2,
+      "fan": 4.7
+     },
+     "pick": "fan",
+     "margin_db": 4.5
+    },
+    {
+     "from_deg": 270,
+     "to_deg": 300,
+     "gain_dbi": {
+      "efhw": 0.7,
+      "fan": 4.3
+     },
+     "pick": "fan",
+     "margin_db": 3.6
+    },
+    {
+     "from_deg": 300,
+     "to_deg": 330,
+     "gain_dbi": {
+      "efhw": 2.5,
+      "fan": 4.6
+     },
+     "pick": "fan",
+     "margin_db": 2.1
+    },
+    {
+     "from_deg": 330,
+     "to_deg": 360,
+     "gain_dbi": {
+      "efhw": 5.8,
+      "fan": 3.0
+     },
+     "pick": "efhw",
+     "margin_db": 2.8
+    }
+   ]
+  }
+ }
+}

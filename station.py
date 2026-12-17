@@ -23,6 +23,10 @@ transmit safety. This process is the front of the station:
   Logsync every QSO JTDX logs, to Wavelog, QRZ and LoTW (logsync.py), from
           station.json's "logsync" block. Not an add-on: the Logbook tab only
           shows its status, and a broken logsync is reported, never fatal.
+  Antennas which antenna each radio's mechanical coax switch is on, as the
+          operator says (antennas.py, station.json's "antennas" block): each
+          flip timestamped, each JTDX QSO stamped MY_ANTENNA, the model's
+          advice shown. Nothing here touches a radio.
 
 Safety the radio servers rely on: a session's lane is armed over this
 process's WebSocket to that radio's server, so if this process dies the
@@ -530,6 +534,10 @@ class Station:
         self.logsync = None           # logsync.LogSync from the config's "logsync" block
         self.logsync_error = None     # why it isn't running: shown on the Logbook tab
         self.settings_plans = None    # logsync_settings.Plans: the Logbook tab's planned host-file edits
+        self.antennas = None          # SimpleNamespace(cfg, state, advice) from the config's "antennas" block
+        self.antennas_error = None    # why it isn't loaded: the rig bar says so
+        if cfg.get("antennas") is not None:
+            self.make_antennas(cfg["antennas"])
         self.vara_plans = None        # ranch_radio.vara_switch.Plans: the Winlink page's VARA HF modem switch
         self.wavelog_cat = None       # wavelog_cat.WavelogCat: each radio's frequency to Wavelog, its clicks back
         self.wavelog_cat_error = None # why it isn't running
@@ -849,6 +857,7 @@ class Station:
                                       "mesh": self.addons.own_snapshot("mesh") if self.addons else None,
                                       "addons": self.addons.snapshot() if self.addons else {},
                                       "logsync": self.logsync_status(),
+                                      "antennas": self.antennas_view(),
                                       "wavelog_cat": self.wavelog_cat_status(),
                                       "js8": self.js8_status()}))
         try:
@@ -923,6 +932,8 @@ class Station:
                 self.notice(why or f"Correction queued for {m['dest']}.", "warn" if why else "info", ws)
         elif t == "logsync_settings":
             await self._logsync_settings(ws, m)
+        elif t == "antenna_set":
+            self.antenna_set(ws, m)
         elif t == "vara_switch":
             await self._vara_switch(ws, m)
         elif t == "js8":
@@ -1051,9 +1062,12 @@ class Station:
         broken block must not take the station down."""
         self.logsync, self.logsync_error = None, None
         try:
+            # The antenna stamp only with an antennas block: without one the
+            # call is exactly as before (ranch_radio/demo.py's stand-in too).
+            kw = {"antenna": self.antenna_stamp} if self.antennas is not None else {}
             self.logsync = _logsync_module().LogSync(block, notify=self.logsync_changed,
                                                      alert=lambda msg: self.notice(msg, "warn"),
-                                                     roster=self.roster_changed, rig=self.rig_changed)
+                                                     roster=self.roster_changed, rig=self.rig_changed, **kw)
         except Exception as e:
             try:
                 why = _logsync_module().scrub(f"{type(e).__name__}: {e}", cap=200)
@@ -1062,6 +1076,64 @@ class Station:
             self.logsync_error = f"not loaded: {why}"
             log.error("logsync %s", self.logsync_error)
         return self.logsync
+
+    # --- antennas (antennas.py): the operator says which antenna each radio's
+    # mechanical switch is on; the station keeps it, logs each flip, stamps
+    # JTDX's QSOs and shows the model's advice. Read-only toward the radios.
+
+    def make_antennas(self, block):
+        """The antennas block, loaded; a broken one is said, never fatal."""
+        self.antennas, self.antennas_error = None, None
+        try:
+            A = _antennas_module()
+            c = A.Config(block, {r.id for r in self.radios})
+            self.antennas = SimpleNamespace(A=A, cfg=c, state=A.State(c), advice=A.Advice(c.advice_file))
+            if self.antennas.state.note:
+                log.warning("antennas: %s", self.antennas.state.note)
+        except Exception as e:
+            self.antennas_error = f"not loaded: {type(e).__name__}: {e}"[:200]
+            log.error("antennas %s", self.antennas_error)
+
+    def antennas_view(self):
+        """None without an antennas block (the page shows nothing), else
+        antennas.view(), or {"error"} when the block didn't load."""
+        if self.antennas is None:
+            return {"error": self.antennas_error} if self.antennas_error else None
+        a = self.antennas
+        try:
+            return a.A.view(a.cfg, a.state, a.advice)
+        except Exception as e:                # the advice panel must never take the hello down
+            log.error("antennas: view: %s", type(e).__name__)
+            return {"error": f"view failed: {type(e).__name__}"}
+
+    def antenna_set(self, ws, m):
+        """{"t": "antenna_set", "radio", "antenna"}: the operator flipped the
+        switch. Operator-only (not in READONLY_OK). Every page hears it."""
+        if self.antennas is None:
+            self.notice("No antenna switch is configured on this station.", "warn", ws)
+            return
+        radio, ant = m.get("radio"), m.get("antenna")
+        if not isinstance(radio, str) or not isinstance(ant, str):
+            raise ValueError("antenna_set needs a radio and an antenna")
+        try:
+            old, new = self.antennas.state.set(radio, ant)
+        except ValueError as e:
+            self.notice(f"Antenna not changed: {e}.", "warn", ws)
+            return
+        except OSError as e:              # the state file: said, and the page keeps the old antenna
+            log.error("antennas: state write: %s", type(e).__name__)
+            self.notice(f"Antenna not changed: the state file couldn't be written ({type(e).__name__}).", "warn", ws)
+            return
+        if old != new:
+            log.info("antennas: %s switched %s -> %s", radio, old or "unknown", new)
+        self._broadcast(json.dumps({"t": "antennas", "antennas": self.antennas_view()}))
+
+    def antenna_stamp(self, fields, band):
+        """logsync's MY_ANTENNA for a JTDX QSO (antennas.stamp)."""
+        a = self.antennas
+        if a is None:
+            return None, "no antennas block"
+        return a.A.stamp(a.cfg, a.state, fields, band)
 
     async def restart_logsync(self, block):
         """The settings changed: stop the sync, start it on the new block.
@@ -1504,6 +1576,13 @@ def make_app(station, args):
     app.on_shutdown.append(on_shutdown)
     app.on_cleanup.append(on_cleanup)
     return app
+
+
+def _antennas_module():
+    """antennas.py, loaded by name like logsync: only a station with an
+    antennas block imports it, and tests/affected.py keeps it a seam."""
+    import importlib
+    return importlib.import_module("antennas")
 
 
 def _logsync_module():

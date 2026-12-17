@@ -13,6 +13,9 @@ function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
 const station = (() => {
   let radios = [], sharedPort = 0, packet = { present: false, configured: false };
   let cfg = {}, meshOn = false, meshConnected = false, wlOn = false, wlArmed = false;
+  // The station's antennas view (antennas.py view(), 2026-12-16): which antenna
+  // each radio's mechanical switch is on, and the model's advice. null: none.
+  let antennas = null;
   // Mesh is up while any of its nodes is; meshDown names the ones that are not.
   // Every node's status event used to set meshConnected, whichever node sent
   // it: with two nodes, one whose cable was out overnight (2026-11-22) said
@@ -1259,10 +1262,14 @@ const station = (() => {
         `<path class="rb-shackle" d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg></button>`
         : `<span class="rb-f"></span>`) +
       `<span class="rb-mode"></span><span class="rb-band"></span>` +
+      // The antenna the switch is on (2026-12-16): the focus radio's, when it has a switch.
+      (focus && r.present ? `<button type="button" class="rb-ant" aria-haspopup="dialog" aria-expanded="false" hidden></button>` : "") +
       `<span class="rb-meter" aria-hidden="true"><i></i></span><span class="rb-lvl"></span>` +
       `<a class="rb-tag" hidden></a><span class="rb-air" hidden>ON AIR</span>` +
       `<button type="button" class="rb-release" hidden title="Unkey the ${esc(r.name)} (anyone may unkey)">Release TX</button>`;
     d.querySelector(".rb-release").onclick = () => release(r.id);
+    const ant = d.querySelector(".rb-ant");
+    if (ant) ant.onclick = () => antOpen(antPop.open ? null : r.id);
     const ls = d.querySelector(".rb-listen");
     if (ls) ls.onclick = () => toggleListen(r);
     if (focus && r.present) bindEntry(d, r);
@@ -1311,6 +1318,8 @@ const station = (() => {
     }
     d.querySelector(".rb-meter i").style.width = `${clamp(pct, 0, 100).toFixed(0)}%`;
     put(".rb-lvl", lvl);
+    const ab = d.querySelector(".rb-ant");
+    if (ab) fillAnt(ab, r);
     // Lane state: STOP TX latched (on this socket; PR 1b), or a Winlink session
     // armed here. The tag opens the radio's tab, where Resume and its confirm are.
     const tag = d.querySelector(".rb-tag");
@@ -1339,6 +1348,135 @@ const station = (() => {
       const t = listening[r.id] ? `Stop listening to the ${r.name}` : `Listen to the ${r.name} (receive audio; volume on its page)`;
       if (ls.title !== t) { ls.title = t; ls.setAttribute("aria-label", t); }
     }
+  }
+
+  // ---------- The antenna switch (antennas.py, 2026-12-16)
+  //
+  // The HF antennas are switched by a mechanical coax switch the computer
+  // can't read: the operator says which one is connected, per radio, here.
+  // The chip in the focus radio's entry says what the station believes
+  // (UNKNOWN loudly when it doesn't know: nothing is guessed); its panel
+  // sets it (antenna_set, operator-only: a read-only page is refused by the
+  // station) and shows the model's pick by compass sector for the radio's
+  // band, marking the sectors where the other antenna is modeled better.
+  // The decisions are RRUI.antennaAdvice's (static/ui/antenna-advice.js).
+  const antPop = { open: false, radio: null, sig: "" };
+
+  function antView(r) {
+    if (!r || !globalThis.RRUI?.antennaAdvice) return null;
+    const S = (r.present && live[r.id]?.S) || {};
+    const b = r.present && S.connected !== false && S.freq ? bandOf(S.freq) : null;
+    return RRUI.antennaAdvice({ antennas, radio: r.id, band: b ? `${b.n}m` : null });
+  }
+
+  function fillAnt(btn, r) {
+    const v = antView(r);
+    btn.hidden = !v;
+    if (!v) { if (antPop.open && antPop.radio === r.id) antOpen(null); return; }
+    const text = v.unknown ? "ANT ?" : `Ant ${v.label}`;
+    if (btn.textContent !== text) btn.textContent = text;
+    btn.classList.toggle("unknown", v.unknown);
+    btn.classList.toggle("offband", !v.unknown && !!v.band && !v.bandOk);
+    btn.classList.toggle("differs", !v.unknown && v.advice.differs > 0);
+    const t = v.unknown ? `The ${r.name}'s antenna is unknown: say which one the switch is on (QSOs get no MY_ANTENNA until then)`
+      : !v.bandOk && v.band ? `The ${r.name} is on the ${v.label}, which isn't listed for ${v.band}: QSOs here get no MY_ANTENNA`
+      : `The ${r.name} is on the ${v.label}${v.since ? ` (since ${v.since.slice(11, 16)} UTC)` : ""}: click to change it or see the model's advice`;
+    if (btn.title !== t) btn.title = t;
+    btn.setAttribute("aria-expanded", String(antPop.open && antPop.radio === r.id));
+    if (antPop.open && antPop.radio === r.id) antDraw();
+  }
+
+  function antOpen(radioId) {
+    const pop = $("#st-ant-pop");
+    antPop.open = !!radioId;
+    antPop.radio = radioId || null;
+    antPop.sig = "";
+    pop.hidden = !antPop.open;
+    const btn = document.querySelector("#rig-bar .rb-rig.focus .rb-ant");
+    if (btn) btn.setAttribute("aria-expanded", String(antPop.open));
+    if (!antPop.open) return;
+    antDraw();
+    const r = (btn || $("#rig-bar")).getBoundingClientRect(), w = Math.min(440, innerWidth - 16);
+    pop.style.width = `${w}px`;
+    pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+    pop.style.top = `${r.bottom + 6}px`;
+    pop.style.maxHeight = `${Math.max(160, innerHeight - r.bottom - 16)}px`;
+  }
+
+  function antDraw() {
+    const pop = $("#st-ant-pop");
+    const r = radios.find((x) => x.id === antPop.radio);
+    const v = antView(r);
+    if (!v) { antOpen(null); return; }
+    const sig = JSON.stringify(v);
+    if (sig === antPop.sig) return;           // redrawn only when what it shows changed
+    antPop.sig = sig;
+    const el = (tag, cls, text) => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text != null) e.textContent = text;
+      return e;
+    };
+    pop.textContent = "";
+    const head = el("div", "sb-head");
+    head.append(el("span", "", `Antenna · ${r.name}`));
+    const close = el("button", "chip chip-mini", "Close");
+    close.type = "button";
+    close.onclick = () => antOpen(null);
+    head.append(close);
+    pop.append(head);
+    pop.append(el("div", `ap-now${v.unknown ? " unknown" : ""}`, v.unknown
+      ? "UNKNOWN: say which antenna the switch is on. Until then no QSO is stamped."
+      : `On the ${v.label}${v.since ? ` since ${v.since.slice(0, 16).replace("T", " ")} UTC` : ""}`));
+    if (v.note) pop.append(el("div", "ap-warn", v.note));
+    const opts = el("div", "ap-opts");
+    opts.setAttribute("role", "group");
+    opts.setAttribute("aria-label", "The antenna the switch is on");
+    for (const o of v.options) {
+      const b = el("button", `chip${o.on ? " on" : ""}`, o.label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(o.on));
+      b.title = o.on ? "The switch is here now"
+        : `I switched the ${r.name} to the ${o.label}${v.band && !o.works ? ` (not listed for ${v.band})` : ""}`;
+      b.onclick = () => {
+        if (o.on) return;
+        if (!ws || ws.readyState !== 1) { toast("Not connected to the station: nothing changed.", "warn"); return; }
+        ws.send(JSON.stringify({ t: "antenna_set", radio: r.id, antenna: o.id }));
+      };
+      opts.append(b);
+    }
+    pop.append(opts);
+    if (!v.unknown && v.band && !v.bandOk) {
+      pop.append(el("div", "ap-warn", `${v.band} isn't one of the ${v.label}'s bands: QSOs here get no MY_ANTENNA.`));
+    }
+    const a = v.advice;
+    pop.append(el("div", "sb-head", `Model's pick${v.band ? ` · ${v.band}` : ""}`));
+    if (a.note || a.confidence) {
+      pop.append(el("div", "ap-conf", `${(a.confidence || "modeled").toUpperCase()}: ${a.note || "not yet confirmed on air"}`));
+    }
+    if (a.state !== "ok") {
+      pop.append(el("div", "sb-clear", a.why || "No advice."));
+      return;
+    }
+    for (const k of a.kinds) {
+      const row = el("div", "ap-kind");
+      row.append(el("div", "ap-kind-name", `${k.kind === "dx" ? "DX" : "Regional"}${k.desc ? ` · ${k.desc}` : ""}`));
+      const grid = el("div", "ap-secs");
+      for (const s of k.sectors) {
+        const c = el("div", `ap-sec${s.differs ? " differs" : ""}${s.pick === "either" ? " either" : ""}`);
+        c.append(el("small", "", `${s.from}°`));
+        c.append(el("b", "", s.pick === "either" ? "≈" : s.pick.slice(0, 4).toUpperCase()));
+        c.append(el("small", "", s.margin == null ? "–" : s.margin.toFixed(1)));
+        c.title = `${s.from}–${s.to}°: ${s.pick === "either" ? "either antenna (within the margin)"
+          : `the ${s.pickLabel}`}${s.margin == null ? "" : ` by ${s.margin.toFixed(1)} dB`}${s.differs ? " (not the one on now)" : ""}`;
+        grid.append(c);
+      }
+      row.append(grid);
+      pop.append(row);
+    }
+    const legend = el("div", "ap-legend", `Bearing from here, 30° sectors; dB is the pick's margin. ` +
+      `Outlined: the other antenna is modeled better there.${a.generated ? ` Model of ${a.generated.slice(0, 10)}.` : ""}`);
+    pop.append(legend);
   }
 
   // ---------- STOP TX for every HF radio (UX plan PR 1b, 2026-11-19)
@@ -2235,7 +2373,12 @@ const station = (() => {
         addons.hello(cfg.addons, m.addons);
         for (const n of ["roster", "map", "cw"]) spotsTake(n, m.addons?.[n]);
         modules.hello(cfg);
+        antennas = m.antennas || null;
         applyRadios(m);
+        renderBar();
+      } else if (m.t === "antennas") {
+        antennas = m.antennas || null;
+        renderBar();
       } else if (m.t === "radios") {
         applyRadios(m);
       } else if (m.t === "winlink") {
@@ -2398,6 +2541,12 @@ const station = (() => {
     // More (the phone's bar, PR 6a): Escape closes it and gives the focus back to More.
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#st-more").hidden) setMore(false, true); });
     window.addEventListener("resize", () => { if (attn.open) bellOpen(false); });
+    document.addEventListener("click", (e) => {
+      if (antPop.open && !e.target.closest?.("#st-ant-pop, .rb-ant")) antOpen(null);
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && antPop.open) antOpen(null); });
+    // A resize re-places the panel, never closes it: a phone fires one when its address bar hides.
+    window.addEventListener("resize", () => { if (antPop.open) antOpen(antPop.radio); });
     clock();
     setInterval(clock, 1000);
     connect();
