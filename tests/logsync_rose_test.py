@@ -13,7 +13,9 @@
   - cells add up: count, SNR sum and count, farthest distance and its call;
     keyed by band, operating mode (FT4 from MFSK), sector and month
   - view() indexes bands, modes and months and points each cell at them
-  - from_ledger reads the sync's real schema, read-only
+  - from_ledger reads the columns the sync's ledger has (logsync_ledger.SCHEMA's
+    qso table, restated here: importing the ledger would pull logsync_config's
+    edge onto this test; affected_test), read-only
 
     python3 tests/logsync_rose_test.py
 """
@@ -25,7 +27,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import logsync_ledger  # noqa: E402
 import logsync_rose as R  # noqa: E402
 
 fails = 0
@@ -96,7 +97,8 @@ check("view: each cell points at its band, mode and month",
 with tempfile.TemporaryDirectory() as d:
     path = os.path.join(d, "logsync.db")
     db = sqlite3.connect(path)
-    db.executescript(logsync_ledger.SCHEMA)
+    db.execute("CREATE TABLE qso(id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, call TEXT, band TEXT, "
+               "mode TEXT, submode TEXT, ts TEXT, adif TEXT NOT NULL)")
     db.execute("INSERT INTO qso(key, call, band, mode, submode, ts, adif) VALUES (?,?,?,?,?,?,?)",
                ("k1", "N9ABC", "40m", "FT8", "", "20250301010000", adif(call="N9ABC", my_gridsquare="EM12", gridsquare="FM12", rst_rcvd="-7")))
     db.execute("INSERT INTO qso(key, call, band, mode, submode, ts, adif) VALUES (?,?,?,?,?,?,?)",
@@ -104,7 +106,7 @@ with tempfile.TemporaryDirectory() as d:
     db.commit()
     db.close()
     r = R.RoseIndex.from_ledger(path)
-    check("from_ledger: the sync's schema, one placed and one not", (r.summary(), list(r._cells)),
+    check("from_ledger: the ledger's columns, one placed and one not", (r.summary(), list(r._cells)),
           ({"qsos": 2, "unplaced": 1, "cells": 1}, [("40m", "FT8", 4, "2025-03")]))
 
 print(f"\n{'all passed' if not fails else f'{fails} FAILED'}")

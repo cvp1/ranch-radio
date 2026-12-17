@@ -17,7 +17,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import logsync_rose  # noqa: E402
 from addons import Addons  # noqa: E402
 from addons import rose as RO  # noqa: E402
 from ranch_radio import catalog, manifest  # noqa: E402
@@ -53,6 +52,18 @@ class Sync:
         self.rose = None
 
 
+class Index:
+    """The sync's rose index as the add-on sees it: view() and nothing else.
+    A fake, not logsync_rose: the add-on never imports it, and importing it
+    here would make every needs/roster change select this test (affected_test)."""
+    def __init__(self, qsos):
+        self.qsos = qsos
+
+    def view(self):
+        return {"qsos": self.qsos, "unplaced": 0, "bands": ["20m"], "modes": ["FT8"], "months": ["2026-12"],
+                "cells": [[0, 0, 2, 0, self.qsos, -8, 1, 2000, "N9ABC"]] if self.qsos else []}
+
+
 class Broken:
     def view(self):
         raise RuntimeError("index broke")
@@ -83,9 +94,7 @@ check("index not built yet: not ready", a.snapshot(), {"ready": False})
 a.tick()
 check("index not built yet: tick sends nothing", host.sent, [])
 
-idx = logsync_rose.RoseIndex()
-idx.add("N9ABC", "20m", "FT8", "", "20261201120000", "<MY_GRIDSQUARE:4>EM12<GRIDSQUARE:4>FN31<RST_RCVD:3>-08")
-sync.rose = idx
+sync.rose = Index(1)
 s = a.snapshot()
 check("ready, with the index's view whole", (s["ready"], {k: s[k] for k in ("qsos", "unplaced", "bands", "modes", "months")}, len(s["cells"])),
       (True, {"qsos": 1, "unplaced": 0, "bands": ["20m"], "modes": ["FT8"], "months": ["2026-12"]}, 1))
@@ -95,7 +104,7 @@ check("first tick: the index, once", [p.get("ready") for p in host.sent], [True]
 host.sent.clear()
 a.tick()
 check("nothing changed: tick sends nothing", host.sent, [])
-sync.rose = logsync_rose.RoseIndex()        # the sync rebuilt its index
+sync.rose = Index(0)                         # the sync rebuilt its index
 a.tick()
 check("a rebuilt index: sent again", [(p.get("ready"), p.get("qsos")) for p in host.sent], [(True, 0)])
 
