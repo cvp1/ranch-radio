@@ -51,6 +51,10 @@ SPLIT_ONLY = {"tests/ci/shard.py": "ci_shard_test", "tests/ci/durations.json": "
 # Docs pick nothing (README.md picks nothing), except the one a test checks:
 # code_map_test holds CLAUDE.md's map to the tree (2026-11-22).
 DOC_CHECKS = {"CLAUDE.md": "code_map_test"}
+# A changelog fragment is checked too: changelog_fold_test folds every one
+# (2026-12-18: a fragment without its ### heading passed locally, because
+# nothing picked the fold test, and failed its CI shard).
+DOC_PREFIX_CHECKS = {"changelog.d/": "changelog_fold_test"}
 PACKAGES = ("addons", "ranch_radio")
 PATH_TOKEN = re.compile(r"[\w./-]+\.(?:py|js|css|html|sh|json|csv|bin|c|swift|qml|conf|rules|plist)\b")
 
@@ -237,6 +241,8 @@ def select(changed):
     memo = {}
     picked = {SPLIT_ONLY[c]: c for c in changed if c in SPLIT_ONLY}
     picked.update({DOC_CHECKS[c]: c for c in changed if c in DOC_CHECKS})
+    picked.update({t: c for c in changed for pre, t in DOC_PREFIX_CHECKS.items()
+                   if c.startswith(pre) and c.endswith(".md")})
     # A page test drives Chromium: named *_page_test, or importing the browser
     # helper (2026-12-12: demo_test clicks the Roster, and a roster.js change
     # didn't pick it).
