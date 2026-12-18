@@ -44,7 +44,8 @@
   const busy = () => !!S.status?.busy;
   const facts = () => S.radio || {};
   const ctl = () => S.control || {};
-  const canChange = () => !busy() && !!S.info && !!ctl().settings && !ctl().why_not;
+  // RadioFoundry: no OpenGD77 settings block, but zone, channel and VFO changes go live
+  const canChange = () => !busy() && !!S.info && (ctl().live || (!!ctl().settings && !ctl().why_not));
   const mhz = (hz, d = 5) => (hz / 1e6).toFixed(d);
   const hhmm = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? " selected" : ""}>${esc(label)}</option>`;
@@ -1012,7 +1013,7 @@
   function event(m) {
     const wasConnected = connected();
     if (m.snapshot) S = { ...m.snapshot };
-    for (const k of ["status", "info", "vfos", "codeplug", "now", "layout", "control", "radio", "last_change"])
+    for (const k of ["status", "info", "vfos", "codeplug", "now", "layout", "control", "radio", "last_change", "screen_size"])
       if (m[k] !== undefined) S[k] = m[k];
     if (m.codeplug_yaml !== undefined) {
       const ta = root && q(".gd-yaml");
