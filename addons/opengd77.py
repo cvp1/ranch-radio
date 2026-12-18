@@ -59,8 +59,19 @@ Config (station.json "addons", or the host file's "addons" on a Mac):
       "screen_bgr": false,         # true if the screen picture's red and blue are swapped
       "dmrconf": "/opt/homebrew/bin/dmrconf",   # qdmr 0.15.1+ (brew install qdmr)
       "codeplugs": "~/.local/state/radio-remote/opengd77",   # memory backups in its memory/
-      "restart_wait": 30           # seconds to wait for the radio after a restart
+      "restart_wait": 30,          # seconds to wait for the radio after a restart
+      "firmware": "auto"           # or "opengd77" / "radiofoundry"; auto reads the USB manufacturer
     }
+
+RadioFoundry (radiofoundry.org) runs on the same radios, keeps OpenGD77's USB
+ID and CPS reads (so the codeplug through dmrconf, the VFO and table reads
+work unchanged), and adds a debug link (rfoundry.py). On it this add-on reads
+what the radio is on from the radio itself (GET_VIEW) instead of off its
+screen, captures the screen through the link, and makes zone, channel and
+VFO changes live (RADIO requests, no flash patch and no restart), each read
+back before it is called done. OpenGD77's settings block, memory backups and
+clock do not exist there and are refused with a notice, never sent: the
+radio would acknowledge them and change nothing.
 """
 
 import asyncio
@@ -74,8 +85,10 @@ import opengd77_mem as mem
 import opengd77_screen
 import qdmr
 import qdmr_yaml
+import rfoundry
 from addons import Addon
 from opengd77 import SCREEN_H, SCREEN_W, OpenGD77, OpenGD77Error, find_port
+from rfoundry import RadioFoundry
 
 log = logging.getLogger("opengd77")
 
@@ -90,6 +103,9 @@ UV380_TYPE = 6               # radio-info radioType of the MD-UV380 / MD-UV390
 RESTART_GONE_S = 1.5         # the radio leaves USB ~0.5 s after C 6 1; don't catch it on the way out
 RESTART_WAIT_S = 30.0        # and is back in ~5 s; give up (and say so) after this
 MEMORY_BACKUPS = 30          # radio-memory backups kept (one per change)
+FIRMWARES = ("auto", "opengd77", "radiofoundry")
+RF_SETTLE_S = 3.0            # how long a live change has to show in GET_VIEW
+RF_VFO_KEYS = {"rx_hz", "tx_hz", "mode", "colour_code", "timeslot", "rx_tone", "tx_tone", "wide"}
 
 
 def _ranges(nums):
@@ -118,6 +134,10 @@ class OpenGD77Addon(Addon):
         self.title = f"{self.label} (OpenGD77): front panel, settings and codeplug"
         self.poll = max(MIN_POLL_S, float(opts.get("poll", 2)))
         self.bgr = bool(opts.get("screen_bgr", False))
+        self.firmware_want = str(opts.get("firmware", "auto"))
+        if self.firmware_want not in FIRMWARES:
+            raise ValueError(f'"firmware": one of {", ".join(FIRMWARES)}')
+        self.firmware = None         # what the radio runs, found at connect
         self.radio = OpenGD77(port)
         self.dmrconf = qdmr.Dmrconf(opts.get("dmrconf", "/opt/homebrew/bin/dmrconf"))
         self.codeplugs = os.path.expanduser(opts.get("codeplugs", "~/.local/state/radio-remote/opengd77"))
@@ -183,8 +203,15 @@ class OpenGD77Addon(Addon):
     async def _supervise(self):
         while True:
             try:
-                await self._watch_call(self.radio.open)
+                await self._watch_call(self._open)
                 self.info = await self._watch_call(self.radio.info)
+                if self.rf:
+                    v = await self._watch_call(self.radio.version)
+                    self.info.update(firmware="RadioFoundry", release=v.get("release") or v.get("git"),
+                                     features=v.get("features"), screen=True)
+                    self.title = f"{self.label} (RadioFoundry): front panel, live channel and VFO, codeplug"
+                else:
+                    self.info["firmware"] = "OpenGD77"
                 log.info("%s: %s, firmware %s built %s", self.radio.port, self.info["model"],
                          self.info["revision"], self.info["built"])
                 self.connected, self.error = True, None
@@ -196,14 +223,20 @@ class OpenGD77Addon(Addon):
                     self.layout = None
                     log.warning("%s: channel and zone tables not read: %s", self.radio.port, e)
                 self.emit({"layout": self._layout_out()})
-                await self._read_memory()
+                if self.rf:
+                    self.control = self._rf_control()
+                    self.emit({"control": self.control})
+                else:
+                    await self._read_memory()
                 while True:
                     vfos = await self._watch_call(self.radio.vfos)
                     self.read_at = time.time()
                     if vfos != self.vfos:
                         self.vfos = vfos
                         self.emit({"vfos": vfos})
-                    if self.info.get("screen") and time.monotonic() - self._now_at >= NOW_S:
+                    if self.rf:
+                        await self._rf_read_now()
+                    elif self.info.get("screen") and time.monotonic() - self._now_at >= NOW_S:
                         await self._read_now()
                     await asyncio.sleep(self.poll)
             except asyncio.CancelledError:
@@ -216,6 +249,47 @@ class OpenGD77Addon(Addon):
                 self._emit_status()
             await self._watch_call(self._close)
             await asyncio.sleep(RETRY_S)
+
+    @property
+    def rf(self):
+        return self.firmware == "radiofoundry"
+
+    def _open(self):
+        """Pick the backend and open it, as one watch call (a job waits for
+        both, _settle)."""
+        self._pick_backend()
+        self.radio.open()
+
+    def _pick_backend(self):
+        """Which firmware the radio runs: the config's, or on "auto" the USB
+        manufacturer string (read from the OS: nothing goes to the radio to
+        find out, so OpenGD77 never sees a debug-link byte). Swaps self.radio
+        to match; runs with the port closed."""
+        want = getattr(self.radio, "want", self.radio.port)
+        fw = self.firmware_want
+        if fw == "auto":
+            fw = rfoundry.firmware(None if want == "auto" else want) or "opengd77"
+        if fw != self.firmware:
+            if isinstance(self.radio, RadioFoundry) != (fw == "radiofoundry"):     # swap only on a change
+                with self.radio.lock:
+                    self.radio.close()
+                self.radio = (RadioFoundry if fw == "radiofoundry" else OpenGD77)(want)
+            if self.firmware:
+                log.info("%s: firmware is now %s (was %s)", self.radio.want, fw, self.firmware)
+            self.firmware = fw
+
+    async def _rf_read_now(self):
+        """RadioFoundry: what the radio is on, from GET_VIEW core."""
+        core = await self._watch_call(self.radio.view, rfoundry.VIEW_CORE)
+        now = rfoundry.now_from_view(core, self.layout)
+        self._now_at = time.monotonic()
+        if {k: v for k, v in now.items() if k not in ("at", "rssi_dbm", "state")} != \
+                {k: v for k, v in (self.now or {}).items() if k not in ("at", "rssi_dbm", "state")}:
+            now["at"] = time.time()
+            self.now = now
+            self.emit({"now": now})
+        elif self.now:
+            self.now.update(rssi_dbm=now["rssi_dbm"], state=now["state"])
 
     async def _read_now(self, raw=None):
         """What the radio is on, read off its screen (the only live view of
@@ -238,7 +312,8 @@ class OpenGD77Addon(Addon):
 
     def snapshot(self):
         return {"status": self.status_out(), "info": self.info, "vfos": self.vfos, "now": self.now,
-                "screen_size": [SCREEN_W, SCREEN_H], "screen_bgr": self.bgr,
+                "screen_size": list(self.radio.display) if self.rf else [SCREEN_W, SCREEN_H],
+                "screen_bgr": self.bgr, "firmware": self.firmware,
                 "codeplug": self._codeplug_out(), "layout": self._layout_out(), "control": self.control,
                 "radio": self._radio_facts(), "last_change": self.last_change}
 
@@ -262,6 +337,12 @@ class OpenGD77Addon(Addon):
             self._load_file(ws, m)
         elif verb == "codeplug_render":
             self._render_model(ws, m)
+        elif self.rf and verb in ("memory_refresh", "clock_sync", "memory_restore"):
+            self.notice(f"{self.label}: not on RadioFoundry: it keeps its settings in a store of its own, which "
+                        "the OpenGD77 memory records and clock command don't reach (the radio would acknowledge "
+                        "them and change nothing). Set those at the radio.", "warn", ws)
+        elif verb == "apply" and self.rf:
+            await self._rf_apply(ws, m)
         elif verb == "apply":
             await self._apply(ws, m)
         elif verb == "memory_refresh":
@@ -906,6 +987,128 @@ class OpenGD77Addon(Addon):
             raise OpenGD77Error(f"restored, but after its restart the radio holds something else: {drift}")
         return f"restored {os.path.basename(path)}; the radio restarted."
 
+    # ---------------------------------------------------------- RadioFoundry: live changes
+
+    def _rf_control(self):
+        """The control block the page gets on RadioFoundry: no OpenGD77
+        settings, but changes go live ("live"), so the channel and VFO
+        controls stay on."""
+        return {"live": True, "at": time.time(),
+                "why_not": "RadioFoundry keeps its settings in a store of its own; set them at the radio. "
+                           "Zone, channel and VFO changes from here are live (no restart)"}
+
+    async def _rf_apply(self, ws, m):
+        if (self.info or {}).get("type") != UV380_TYPE:
+            self.notice(f"{self.label}: not changed: the radio has not reported itself as an MD-UV380/390.",
+                        "warn", ws)
+            return
+        try:
+            plan = self._plan(m)
+            self._rf_check(plan)
+        except (ValueError, TypeError, AttributeError, KeyError) as e:
+            self.notice(f"{self.label}: not changed: {e}.", "warn", ws)
+            return
+        await self._job(ws, "changing the radio", self._rf_apply_job, plan, kind="control")
+
+    def _rf_check(self, plan):
+        """What RadioFoundry's RADIO requests can do, checked before anything is sent."""
+        sets, vfos, goto = plan
+        extra = set(sets) - {"mode", "vfo"}
+        if extra:
+            raise ValueError(f"{', '.join(sorted(extra))}: set at the radio on RadioFoundry")
+        if sets.get("mode") not in (None, "vfo", "channel"):
+            raise ValueError(f"mode {sets.get('mode')!r}")
+        if goto and goto[0] == "all":
+            raise ValueError("All Channels is not reachable from here on RadioFoundry yet: pick a zone")
+        for k, ch in vfos.items():
+            cur = (self.vfos or [{}, {}])[k]
+            other = {f for f in ch if f not in RF_VFO_KEYS and ch[f] != cur.get(f)}
+            if other:
+                raise ValueError(f"VFO {'AB'[k]}: {', '.join(sorted(other))} can't be set over RadioFoundry's "
+                                 "link; set at the radio")
+            rx = ch.get("rx_hz", cur.get("rx_hz"))
+            if "tx_hz" in ch and ch["tx_hz"] != rx:
+                raise ValueError(f"VFO {'AB'[k]}: a split (TX {ch['tx_hz'] / 1e6:.5f} MHz) is set at the radio; "
+                                 "the link tunes simplex")
+            if "rx_hz" in ch:
+                v = ch["rx_hz"]
+                if not isinstance(v, int) or not any(lo <= v <= hi for lo, hi in mem.BANDS_HZ):
+                    raise ValueError(f"RX {v!r} Hz is outside the radio's bands")
+            if ch.get("mode") not in (None, "FM", "DMR"):
+                raise ValueError(f"mode {ch.get('mode')!r}")
+            for t in ("rx_tone", "tx_tone"):
+                if t in ch:
+                    rfoundry.tone_arg(ch[t])          # raises ValueError on a tone it can't send
+
+    def _rf_wait(self, ok, what):
+        """Read GET_VIEW core until ok(core), bounded; the change is done only
+        when the radio says so (a RADIO reply means queued, not done)."""
+        end = time.monotonic() + RF_SETTLE_S
+        core = {}
+        while time.monotonic() < end:
+            core = self.radio.view(rfoundry.VIEW_CORE)
+            if ok(core):
+                return core
+            time.sleep(0.15)
+        now = rfoundry.now_from_view(core)
+        where = (f"{now.get('zone')} Ch {now.get('number')} {now.get('channel')!r}" if now["mode"] == "channel"
+                 else f"VFO {'AB'[now.get('vfo_index', 0)]} {now['rx_hz'] / 1e6:.5f} MHz {now.get('radio_mode')}")
+        raise rfoundry.RadioFoundryError(f"asked for {what}; after {RF_SETTLE_S:.0f} s the radio is on {where}")
+
+    def _rf_apply_job(self, plan):
+        sets, vfos, goto = plan
+        r = self.radio
+        r.open()
+        if r.info().get("type") != UV380_TYPE:
+            raise rfoundry.RadioFoundryError("the radio has not reported itself as an MD-UV380/390")
+        done = []
+        if goto:
+            z, i = goto
+            zone = self.layout["zones"][z]
+            name = zone["name"]
+            core = r.view(rfoundry.VIEW_CORE)
+            if rfoundry._int(core.get("vfo")):
+                r.radio(rfoundry.OP_VFO, 0)
+            r.radio(rfoundry.OP_ZONE, z)
+            r.radio(rfoundry.OP_ZONE_POS, i)
+            self._rf_wait(lambda c: not rfoundry._int(c.get("vfo")) and c.get("zone_name") == name
+                          and rfoundry._int(c.get("zone_pos"), -1) == i, f"{name} Ch {i + 1}")
+            done.append(self._describe({}, {}, goto))
+        want_vfo = sets.get("vfo") if sets.get("mode") == "vfo" else None
+        for k, ch in sorted(vfos.items()) or ([(want_vfo, {})] if want_vfo is not None else []):
+            core = r.view(rfoundry.VIEW_CORE)
+            if not rfoundry._int(core.get("vfo")):
+                r.radio(rfoundry.OP_VFO, 1)
+                core = self._rf_wait(lambda c: rfoundry._int(c.get("vfo")) == 1, "VFO mode")
+            if rfoundry._int(core.get("vfo_index")) != k:
+                raise rfoundry.RadioFoundryError(
+                    f"the radio is on VFO {'AB'[rfoundry._int(core.get('vfo_index'))]}, not VFO {'AB'[k]}: "
+                    "switch VFOs at the radio, then change it from here")
+            if "rx_hz" in ch:
+                r.radio(rfoundry.OP_VFO_SET, ch["rx_hz"])
+            if "mode" in ch or "colour_code" in ch or "timeslot" in ch:
+                cur = {**((self.vfos or [{}, {}])[k]), **ch}
+                r.radio(rfoundry.OP_MODE, 1 if cur.get("mode") == "DMR" else 0,
+                        int(cur.get("colour_code") or 1), int(cur.get("timeslot") or 1))
+            for key, which in (("rx_tone", 2), ("tx_tone", 1)):
+                if key in ch:
+                    r.radio(rfoundry.OP_TONE, which, *rfoundry.tone_arg(ch[key]))
+            if "wide" in ch:
+                r.radio(rfoundry.OP_BW, 1 if ch["wide"] else 0)
+            rx = ch.get("rx_hz")
+            mode = ch.get("mode")
+            self._rf_wait(lambda c: rfoundry._int(c.get("vfo")) == 1
+                          and (rx is None or rfoundry._int(c.get("rx_hz")) == rx)
+                          and (mode is None or (c.get("mode") or "").upper() == mode),
+                          f"VFO {'AB'[k]}" + (f" {rx / 1e6:.5f} MHz" if rx else "") + (f" {mode}" if mode else ""))
+            done.append(self._describe({}, {k: ch}, None) if ch else f"VFO {'AB'[k]}")
+        if sets.get("mode") == "channel" and not goto:
+            r.radio(rfoundry.OP_VFO, 0)
+            self._rf_wait(lambda c: not rfoundry._int(c.get("vfo")), "channel mode")
+            done.append("channel mode")
+        self.control = self._rf_control()
+        return f"{'; '.join(done) or 'change'}: done, live (read back from the radio, no restart)."
+
     async def _screen(self, ws):
         if not self.connected:
             self.notice(f"{self.label} is not connected.", "warn", ws)
@@ -922,8 +1125,10 @@ class OpenGD77Addon(Addon):
         except (OSError, OpenGD77Error) as e:
             self.notice(f"{self.label}: screen not read: {e}", "warn", ws)
             return
-        self.emit({"screen": base64.b64encode(raw).decode(), "screen_at": time.time()}, ws)
-        await self._read_now(raw)
+        self.emit({"screen": base64.b64encode(raw).decode(), "screen_at": time.time(),
+                   "screen_size": list(self.radio.display) if self.rf else [SCREEN_W, SCREEN_H]}, ws)
+        if not self.rf:
+            await self._read_now(raw)
 
 
 ADDON = OpenGD77Addon
