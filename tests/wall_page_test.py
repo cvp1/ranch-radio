@@ -377,6 +377,8 @@ try:
     check("  and says the screen may sleep",
           bool(b.wait("window.__wake[0] === 'request:screen' && document.querySelector('#wall-foot').textContent.includes('refused')", 5)), True)
     b.js("localStorage.removeItem('wall-test-wake')")
+    # Slice 06 (2026-12-19): no Rose add-on here, so no direction line.
+    check("6. no Rose: no direction line on the wall", b.js("document.querySelector('#wall-dir')?.hidden ?? 'absent'"), True)
     print(f"     {time.monotonic() - started:.0f} s")
 finally:
     b.close()

@@ -63,7 +63,9 @@
     <div class="mc-band">
       <div class="mc-air" id="mc-air" aria-live="polite"></div>
       <div class="mc-needs" id="mc-needs" aria-live="polite"></div>
-      <a class="mc-companion" id="mc-companion" href="#/home/companion" title="The focus radio, where apps' CAT goes, in a narrow window">Companion</a>
+      <!-- Where the station was heard (2026-12-19): one line from Companion's own model; none without the Rose module. -->
+      <div class="mc-dir" id="mc-dir" hidden><span class="mc-dir-text"></span> <a class="mc-dir-rose" href="#/rose" hidden>Open Rose</a></div>
+      <a class="mc-companion" id="mc-companion" href="#/home/companion" title="The focus radio, where apps' CAT goes, in a narrow window">Open Companion</a>
     </div>
     <!-- Now: fresh decodes with strong needs, a click is the Roster's own
          Reply; Log: the needs index's totals, opening the Logbook tab (UX
@@ -112,6 +114,7 @@
     <div class="wall-radio" id="wall-radio"></div>
     <div class="wall-scope" id="wall-scope"></div>
     <div class="wall-scope-note" id="wall-scope-note" hidden></div>
+    <div class="wall-dir" id="wall-dir" hidden></div>
     <div class="mc-bands wall-bands" id="wall-bands" hidden></div>
     <ol class="wall-ticker" id="wall-ticker" aria-label="Latest events"></ol>
     <div class="wall-foot" id="wall-foot" role="status"></div>

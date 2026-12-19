@@ -31,7 +31,7 @@
 const wall = (() => {
   const TICKER_MAX = 8;
   const events = [];              // [{t, text, level}], newest first: page memory only
-  let on = false, host = { scope: () => null, radio: () => null, range: () => null, linked: () => true };
+  let on = false, host = { scope: () => null, radio: () => null, range: () => null, linked: () => true, direction: () => null };
   let tickT = 0;
 
   // ?wall: the kiosk's start page. The route is #/wall; leaving drops the
@@ -146,6 +146,13 @@ const wall = (() => {
     const sw = $("#wall-scope-note");
     sw.textContent = !r ? "" : !s?.at ? "No spectrum from this radio" : !s.live ? "Spectrum stopped: no scope frames in 5 s" : "";
     sw.hidden = !sw.textContent;
+    // Where the station was heard (2026-12-19): Companion's own summary, only
+    // when it has reports (a count of none, waiting or unavailable is not
+    // worth a wall's line); text only, no link, nothing to click.
+    const d = host.direction(), dir = $("#wall-dir");
+    const dt = d && d.state === "ok" ? `${d.text} · ${d.source}` : "";
+    if (dir.textContent !== dt) dir.textContent = dt;
+    dir.hidden = !dt;
     const list = $("#wall-ticker");
     const html = events.map((e) => `<li class="${esc(e.level)}"><time>${new Date(e.t).toISOString().slice(11, 16)}</time>` +
       `<span>${esc(e.text)}</span></li>`).join("") || `<li class="dim"><span>Nothing yet since this page opened</span></li>`;
@@ -162,7 +169,10 @@ const wall = (() => {
     if (!text) return;
     events.unshift({ t: Date.now(), text: String(text).slice(0, 160), level });
     if (events.length > TICKER_MAX) events.length = TICKER_MAX;
-    draw();
+    // After the message that raised it has been taken (2026-12-19): a note
+    // comes from inside a radio's message, before the Shack's state has the
+    // new frequency, so drawing now put the old band beside the new one.
+    queueMicrotask(draw);
   }
 
   return { show, mount, note, shown: () => on, setHost(h) { host = { ...host, ...h }; } };

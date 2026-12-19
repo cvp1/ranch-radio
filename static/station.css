@@ -452,6 +452,11 @@ a.rb-tag { text-decoration: none; }
 .mc-needs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 /* Companion's door on the Shack (2026-12-19); slice 06 places it by the focus radio. */
 .mc-companion { grid-column: 1 / -1; justify-self: start; font-size: 13px; color: var(--muted); }
+/* The direction line (2026-12-19): quiet, below what is on the air and what
+   needs you, never in their place; it wraps rather than truncating. */
+.mc-dir { grid-column: 1 / -1; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.mc-dir[hidden] { display: none; }
+.mc-dir[data-state="ok"] .mc-dir-text { color: var(--text); }
 .mc-need { padding: 5px 12px; border-radius: 999px; font: 600 13px var(--sans); text-decoration: none;
   border: 1px solid var(--line-hi, var(--line)); color: var(--text); background: rgba(255,255,255,.03);
   transition: transform .15s, border-color .15s; }
@@ -707,6 +712,9 @@ body.wall .topbar { display: none; }
 .wall-scope .mc-scope { display: block; width: 100%; height: 100%; }
 .wall-scope-note { margin-top: -6px; font: 500 12px var(--mono); color: #ffb547; }
 .wall-scope-note[hidden] { display: none; }
+.wall-dir { font: 500 15px var(--mono); color: var(--muted); }
+.wall-dir[hidden] { display: none; }
+@media (max-height: 700px) { .wall-dir { display: none; } }   /* only where it fits */
 .wall-bands .bs-cells { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
 .wall-ticker { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px;
   font: 500 clamp(12px, .9vw, 16px)/1.35 var(--mono); color: var(--muted); }

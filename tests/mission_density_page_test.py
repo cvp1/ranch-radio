@@ -333,6 +333,12 @@ try:
     check("  still Not known after the station has dropped it",
           b.js("(() => { const t = document.querySelector('#mc-air').textContent; "
                "return [/No HF radios transmitting/.test(t), /Not known for QMX/.test(t)]; })()"), [False, True])
+    # Slice 06 (2026-12-19): no Rose add-on on this station, so no direction
+    # line and no empty box; Open Companion is in the band, outside the cards.
+    check("direction: no Rose here, no line", b.js("document.querySelector('#mc-dir').hidden"), True)
+    check("  Open Companion, outside the radio cards",
+          b.js("[document.querySelector('#mc-companion').textContent, !!document.querySelector('#mc-companion').closest('#st-cards')]"),
+          ["Open Companion", False])
 finally:
     b.close()
     stop(front)

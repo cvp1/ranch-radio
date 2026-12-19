@@ -27,6 +27,12 @@ Nothing transmits; no geolocation, no PSKReporter. Checks:
   H10. Rose not on this station: "Reports unavailable", no Rose link
   H11. the rose's drawing code fails to load: "Reports unavailable", and the
       rest of Companion still reads
+  S1. (slice 06) the Shack: one line, Companion's own summary and words, with
+      Open Rose and Open Companion, outside the radio cards
+  S2. that line is below the on-air line, never in its place
+  S3. Rose off: no line and no empty box
+  W1. the Wall: the same summary, text only, nothing in it takes input
+  W2. no reports on the focus radio's band: no Wall line
   H12. no command to any radio or the station throughout
 
     python3 tests/companion_rose_page_test.py [screenshot-dir]
@@ -213,6 +219,68 @@ try:
     # H9. The Rose tab's choices are as they were.
     after = b.js("JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter((k) => k.includes('rose.')).sort().map((k) => [k, localStorage.getItem(k)])))")
     check("H9 the Rose tab's saved choices are unchanged", after, before)
+    # S1-S3 (slice 06). The Shack: one line, Companion's own summary; Open
+    # Rose and Open Companion beside it, outside the cards.
+    DIR = "document.querySelector('#mc-dir .mc-dir-text')?.textContent || ''"
+    b.js("location.hash = '#/home/companion'")
+    b.wait("!document.querySelector('#view-companion').hidden", 5)
+    b.wait(f"document.querySelector({json.dumps(PEAK)})?.textContent.includes('reports')", 10)
+    cp_peak = q(PEAK)
+    cp_title = q(TITLE)
+    b.js("location.hash = '#/home'")
+    check("S1 the Shack says where the station was heard, as Companion does", b.wait(
+        f"({DIR}) === {json.dumps(f'{cp_title}: {cp_peak} · PSKReporter · station-wide')}", 10) and True, True)
+    check("S1 Open Rose and Open Companion, outside the cards",
+          b.js("[!document.querySelector('#mc-dir .mc-dir-rose').hidden, document.querySelector('#mc-dir .mc-dir-rose').getAttribute('href'), "
+               "document.querySelector('#mc-companion').textContent, !!document.querySelector('#mc-companion').closest('#st-cards'), "
+               "!!document.querySelector('#mc-dir').closest('#st-cards')]"),
+          [True, "#/rose", "Open Companion", False, False])
+    check("S2 it sits below what is on the air, not in its place", b.js(
+        "(() => { const a = document.querySelector('#mc-air').getBoundingClientRect(), d = document.querySelector('#mc-dir').getBoundingClientRect(); "
+        "return d.top >= a.bottom - 1; })()"), True)
+    st.station({"t": "addon", "addon": "rose", "on": False})
+    check("S3 Rose off: no line, no empty box", b.wait("document.querySelector('#mc-dir').hidden", 5) and True, True)
+    st.station({"t": "addon", "addon": "rose", "on": True, "snapshot": world["rose"]})
+    b.wait("!document.querySelector('#mc-dir').hidden", 10)
+    shot("shack-480-direction")
+    check("S2 key 1 still opens the first card", b.js(
+        "(() => { const h = document.querySelector('#st-cards .mc-card[data-href]').dataset.href; "
+        "document.dispatchEvent(new KeyboardEvent('keydown', {key: '1', bubbles: true})); return location.hash === h; })()"), True)
+    b.js("location.hash = '#/home'")
+
+    # W1-W2 (slice 06). The Wall: the same line, text only, when it has reports.
+    b.call("Emulation.setDeviceMetricsOverride", width=1366, height=768, deviceScaleFactor=1, mobile=False)
+    b.js("location.hash = '#/wall'")
+    b.wait("document.body.classList.contains('wall')", 5)
+    check("W1 the Wall shows the same summary", b.wait(
+        f"document.querySelector('#wall-dir').textContent === ({DIR})", 10) and True, True)
+    check("W1 display only: nothing in it takes input", b.js(
+        "document.querySelector('#wall-dir').querySelectorAll('a, button, input, [tabindex]').length"), 0)
+    st.radio("a", {"t": "state", "d": {"freq": 28_074_000}})
+    check("W2 no reports on the band: no line", b.wait("document.querySelector('#wall-dir').hidden", 5) and True, True)
+    shot("wall-1366-no-direction")
+    # Watch first, then retune: the header as it was when the line appeared.
+    b.js("(() => { const d = document.querySelector('#wall-dir'); window.__wallAgree = undefined; "
+         "const o = new MutationObserver(() => { if (!d.hidden) { o.disconnect(); "
+         "window.__wallAgree = document.querySelector('#wall-radio').textContent.includes('14.074'); } }); "
+         "o.observe(d, {attributes: true}); })()")
+    st.radio("a", {"t": "state", "d": {"freq": 14_074_000}})
+    b.wait("window.__wallAgree !== undefined", 5)
+    check("W2 the line and the header agree the moment it shows", b.js("window.__wallAgree ?? 'never shown'"), True)
+    shot("wall-1366-direction")
+    check("W3 not a live region: changing counts are not announced", b.js(
+        "!document.querySelector('#wall-dir').closest('[aria-live], [role=status], [role=log], [role=alert]')"), True)
+    canv = "document.querySelectorAll('canvas').length"
+    n0 = b.js(canv)
+    b.call("Emulation.setDeviceMetricsOverride", width=1920, height=1080, deviceScaleFactor=1, mobile=False)
+    check("W3 1920 x 1080: shown, same canvases", b.wait(
+        f"getComputedStyle(document.querySelector('#wall-dir')).display !== 'none' && {canv} === {n0}", 5) and True, True)
+    b.call("Emulation.setDeviceMetricsOverride", width=1366, height=700, deviceScaleFactor=1, mobile=False)
+    check("W3 too short to fit (1366 x 700): not drawn", b.wait(
+        "getComputedStyle(document.querySelector('#wall-dir')).display === 'none'", 5) and True, True)
+    b.js("location.hash = '#/home/companion'")
+    b.call("Emulation.setDeviceMetricsOverride", width=480, height=820, deviceScaleFactor=1, mobile=False)
+
     # H12.
     check("H12 no command to any radio", st.commands(), [])
     check("H12 no command to the station", st.station_sent, [])
