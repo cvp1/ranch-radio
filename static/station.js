@@ -284,7 +284,7 @@ const station = (() => {
     renderNav();
     renderBar();
     if (r === "home") renderCards();
-    if (r !== COMPANION) cpView.hide();
+    if (r !== COMPANION) { cpView.hide(); companionMountScope(null); }
     refreshWlCounts();                    // unread mail is the bell's on every view (at most once a minute)
   }
 
@@ -824,16 +824,27 @@ const station = (() => {
       if (live[r.id]) continue;
       // helloWs: the socket whose hello is in (tuneFocus sends only on that
       // one). waiters: tuneFocus's answers in flight (PR 1d, 2026-11-19).
-      const l = live[r.id] = { S: {}, ws: null, cfg: {}, armed: false, helloWs: null, waiters: new Set() };
+      // instrument / frameWs: Companion's view of this socket only (2026-12-19,
+      // takeInstrument below); S stays the merged state other features read.
+      const l = live[r.id] = { S: {}, ws: null, cfg: {}, armed: false, helloWs: null, waiters: new Set(),
+                               instrument: null, frameWs: null };
       const open = () => {
         if (live[r.id] !== l) return;
         const w = new WebSocket(withToken(`r/${encodeURIComponent(r.id)}/ws`));
         w.binaryType = "arraybuffer";
         l.ws = w;
+        l.instrument = null;            // a new socket proves nothing until its hello
+        l.frameWs = null;
         w.onmessage = (e) => {
           // A scope frame: the Shack's mini spectrum (drawn only while shown).
-          if (typeof e.data !== "string") { mission.scopeOf(r.id).push(e.data); return; }
+          // Companion shows it only once one has come on the current socket.
+          if (typeof e.data !== "string") {
+            if (w === l.ws && l.frameWs !== w) { l.frameWs = w; companionChanged(); }
+            mission.scopeOf(r.id).push(e.data);
+            return;
+          }
           const m = JSON.parse(e.data);
+          takeInstrument(l, w, m);
           if (m.t === "state") { tickerState(r, l.S, m.d); Object.assign(l.S, m.d); }
           // tuneFocus's waiters see each message on their socket after the state
           // has taken it; one that claims a notice keeps it out of the toasts
@@ -853,7 +864,7 @@ const station = (() => {
             l.cfg = m.config || l.cfg;
             mission.scopeOf(r.id).setCaps(l.cfg.caps);
             if (latch[r.id]?.ws === w) stopHeard(r.id, w, l.cfg.tx_stopped || null, false);
-            renderBar();
+            renderBar();                  // and Companion: caps.scope may have changed
             return;
           }
           else if (m.t === "winlink") { if ("armed" in m) { l.armed = !!m.armed; renderBar(); } return; }
@@ -900,6 +911,8 @@ const station = (() => {
           // unknown until the next socket's hello (UX plan PR 1b, 2026-11-19).
           if (latch[r.id]?.ws === w) { delete latch[r.id]; renderBar(); }
           if (l.helloWs === w) l.helloWs = null;
+          // Companion: its readings and trace end with the socket (2026-12-19).
+          if (l.ws === w) { l.instrument = null; l.frameWs = null; companionChanged(); }
           for (const fn of [...l.waiters]) fn(w, { t: "closed" });
           homeChanged();                  // its TX state is unknown now, not what it last said (2026-11-23)
           if (live[r.id] === l) setTimeout(open, 2000);
@@ -969,6 +982,7 @@ const station = (() => {
     opFollow();
     rigsMoved();                  // the QSO log follows the focus radio (2026-12-05)
     relayout();                   // Operate's radio pane is the focus radio's frame (PR 2b)
+    drawCompanion();              // now, not next frame: no other radio's trace for one frame
   }
 
   // ---------- tuneFocus: the one way the station page retunes a radio
@@ -1512,6 +1526,63 @@ const station = (() => {
   const COMPANION = "home/companion";
   const cpView = companionView.create();
 
+  // Companion's own reading of a radio socket (2026-12-19). l.S is merged
+  // across sockets and kept for other features; this is only what the
+  // current socket said since its hello, so a field from an earlier socket
+  // never stands as proof (a tx: true from a socket that closed, say).
+  function takeInstrument(l, w, m) {
+    if (w !== l.ws) return;
+    if (m.t === "hello") l.instrument = { ...(m.state || {}) };
+    else if (m.t === "state" && l.helloWs === w && l.instrument) Object.assign(l.instrument, m.d);
+  }
+  function instrumentState(l) {
+    const s = l?.ws?.readyState === 1 && l.helloWs === l.ws ? l.instrument : null;
+    if (!s || s.connected === false) return { phase: "TX unknown", data: null, why: s ? "The radio isn't answering its server" : "" };
+    return { phase: s.tx === true ? "ON AIR" : s.tx === false ? "RX" : "TX unknown", data: s, why: "" };
+  }
+  // The focus radio's readings for the view, each with its unit; absent: none.
+  function companionInst(f) {
+    const l = f?.present ? live[f.id] : null;
+    const st = f?.present ? instrumentState(l) : { phase: "TX unknown", data: null, why: "" };
+    const d = st.data;
+    if (!d || !d.freq) return { phase: st.phase, why: st.why || (f?.present && !d ? "Waiting for the radio" : "") };
+    const s = fmtFreq(d.freq), cut = s.lastIndexOf(".");
+    const band = bandOf(d.freq);
+    const tx = st.phase === "ON AIR";
+    let pct = 0, level = null;
+    if (tx && Number.isFinite(d.po)) {
+      pct = poPct(d.po);
+      level = `${Math.round((pct / 100) * (l?.cfg?.caps?.max_watts || 100))} W`;
+    } else if (!tx && Number.isFinite(d.smeter)) {
+      pct = (d.smeter / 241) * 100;
+      level = sUnits(d.smeter).text;
+    }
+    return { phase: st.phase, why: st.why, tx, main: s.slice(0, cut), fine: s.slice(cut), pct, level,
+      bandMode: [band ? band.label || `${band.n} m` : "", d.mode ? `${d.mode}${d.data ? "-D" : ""}` : ""].filter(Boolean).join(" · ") };
+  }
+  // The spectrum: shown only from a frame on the current socket, newer than
+  // MiniScope.live's 5 s; clock() re-checks each second, so a feed that stops
+  // is said even when no frame comes to say it.
+  function companionScope(f) {
+    const l = f?.present ? live[f.id] : null, s = f ? mission.scopes[f.id] : null;
+    const cur = !!l && l.ws?.readyState === 1 && l.helloWs === l.ws;
+    if (!f || !f.present) return { id: null, note: "" };
+    if (cur && l.frameWs === l.ws && s?.at && s.live) return { id: f.id, note: "" };
+    if (cur && l.frameWs === l.ws) return { id: null, note: "Spectrum stopped" };
+    if (cur && l.cfg?.caps?.scope === false) return { id: null, note: "No RF spectrum" };
+    return { id: null, note: "Waiting for RF spectrum" };
+  }
+  // mission.js's canvas into Companion's slot, or out of it: another radio's
+  // canvas is taken out (its owner keeps it), never destroyed.
+  function companionMountScope(id) {
+    const slot = cpView.scopeSlot();
+    if (!slot) return;
+    const s = id ? mission.scopes[id] : null, want = s?.el || null;
+    for (const c of [...slot.children]) if (c !== want) c.remove();
+    if (want && want.parentNode !== slot) { slot.append(want); s.dirty = true; }
+    slot.hidden = !want;
+  }
+
   function companionModel() {
     const fn = globalThis.RRUI?.companionRoute;
     const pref = focusPref();
@@ -1526,18 +1597,37 @@ const station = (() => {
     const status = linkDown ? "No link to the station: routing and readings are not current"
       : !present().length ? "No HF radio connected" : "";
     const others = radios.filter((r) => r.id !== rt.focusId).map((r) => {
-      const S = (r.present && live[r.id]?.helloWs && live[r.id]?.S) || {};
-      return { id: r.id, name: r.name, present: !!r.present,
-        reading: !r.present ? "offline" : S.connected === false ? "no answer" : S.freq ? fmtFreq(S.freq) : "" };
+      const st = r.present ? instrumentState(live[r.id]) : { phase: "", data: null };
+      const S = st.data || {};
+      return { id: r.id, name: r.name, present: !!r.present, tx: st.phase === "ON AIR",
+        reading: !r.present ? "offline" : st.phase === "ON AIR" ? `ON AIR · ${fmtFreq(S.freq)}` : st.why ? "no answer"
+          : S.freq ? fmtFreq(S.freq) : "" };
     });
+    // The focus radio's STOP TX state, from the bar's own reading of it.
+    const sw = f ? stopWord(f) : { k: "none" };
+    const stop = { keyed: "STOP TX latched but still keyed: check the radio", stopped: "STOP TX latched · Resume is on its page",
+      pending: `STOP TX ${sw.text}`, expired: "STOP TX not delivered (expired)", restarted: "No longer stopped (its server restarted)" }[sw.k] || "";
+    const fv = f ? { id: f.id, name: f.name, present: !!f.present } : null;
     return { route: rt, words, status, statusLevel: linkDown ? "alarm" : status ? "warn" : "",
-      focus: f ? { id: f.id, name: f.name, present: !!f.present } : null, others, use: setFocus };
+      focus: fv, inst: companionInst(fv), scope: companionScope(fv), locked: tuneLocked(),
+      stop, stopLevel: sw.k === "keyed" || sw.k === "expired" ? "alarm" : stop ? "warn" : "", others, use: setFocus };
   }
 
-  // Once a frame, with the rig bar (renderBar), and only while it is shown.
+  // Once a frame, with the rig bar (renderBar), and only while it is shown;
+  // the canvas is re-claimed every time (the Shack's redraw moves it).
   function drawCompanion() {
     if (route() !== COMPANION) return;
-    cpView.update(companionModel());
+    const m = companionModel();
+    companionMountScope(m.scope.id);
+    cpView.update(m);
+  }
+  // A change only Companion shows (a first frame, a socket closing, the
+  // clock): one draw in the next frame, none while it is hidden.
+  let cpQueued = false;
+  function companionChanged() {
+    if (cpQueued || route() !== COMPANION) return;
+    cpQueued = true;
+    requestAnimationFrame(() => { cpQueued = false; drawCompanion(); });
   }
 
   // ---------- STOP TX for every HF radio (UX plan PR 1b, 2026-11-19)
@@ -2504,6 +2594,7 @@ const station = (() => {
     // Local time and the date on hover (2026-11-23): the Shack's own large
     // clock, which carried them, is gone; this one is on every view.
     u.title = `${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} local · ${now.toISOString().slice(0, 10)} UTC`;
+    companionChanged();
   }
 
   function start() {
@@ -2584,7 +2675,8 @@ const station = (() => {
     });
     modules.mount($("#modules"), { changed: renderNav, visible: () => route() === "modules" });
     window.addEventListener("hashchange", show);
-    mission.hooks.firstFrame = homeChanged;
+    mission.hooks.firstFrame = () => { homeChanged(); companionChanged(); };
+    document.addEventListener("visibilitychange", companionChanged);
     $("#st-cards").addEventListener("click", openCard);
     $("#st-cards").addEventListener("keydown", openCard);
     document.addEventListener("keydown", hotkey);

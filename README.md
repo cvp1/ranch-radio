@@ -261,6 +261,16 @@ browser, as in the rig bar; a radio's name opens its page without changing
 the focus. Neither sends anything to a radio. Without a link to the station
 the routes read unknown rather than what they last were.
 
+Under the name, the focus radio's readings: **ON AIR**, **RX** or **TX
+unknown**, the band and mode, the dial in MHz (a link to its page), the
+S-meter or power with its unit, and whether page tuning is locked, plus
+its spectrum. They come only from the radio's current connection: when it
+closes, or before the new one says hello, Companion reads **TX unknown** and
+withdraws the trace rather than show what it was. A spectrum that stops says
+**Spectrum stopped**, and a radio without one says **No RF spectrum**.
+Companion has no transmit control; **Open radio controls** goes to the
+radio's own page, and a pending or partial **STOP TX** is said here too.
+
 </details>
 
 <details>

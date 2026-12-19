@@ -54,8 +54,10 @@ class FakeStation:
         self.station_sent = []                 # messages the page sent the station
         self.radio_connects = {}               # radio id -> sockets opened
         self.station_connects = 0
-        self._radio_ws = {}                    # id -> the current socket
-        self._station_ws = None
+        # Every open socket, as a server broadcasts to every client: a second
+        # window (an iframe in R12) must not take the first window's place.
+        self._radio_ws = {}                    # id -> [open sockets]
+        self._station_wss = []
         self._loop = None
         self._runner = None
         self._ready = threading.Event()
@@ -86,7 +88,7 @@ class FakeStation:
             raise web.HTTPServiceUnavailable()
         ws = web.WebSocketResponse()
         await ws.prepare(request)
-        self._station_ws = ws
+        self._station_wss.append(ws)
         self.station_connects += 1
         h = self.hello()
         if h is not None:
@@ -94,8 +96,7 @@ class FakeStation:
         async for m in ws:
             if m.type == WSMsgType.TEXT:
                 self.station_sent.append(json.loads(m.data))
-        if self._station_ws is ws:
-            self._station_ws = None
+        self._station_wss.remove(ws)
         return ws
 
     async def _radio_socket(self, request):
@@ -104,7 +105,7 @@ class FakeStation:
             raise web.HTTPServiceUnavailable()
         ws = web.WebSocketResponse()
         await ws.prepare(request)
-        self._radio_ws[rid] = ws
+        self._radio_ws.setdefault(rid, []).append(ws)
         self.radio_connects[rid] = self.radio_connects.get(rid, 0) + 1
         h = self.radio_hello[rid]()
         if h is not None:
@@ -112,8 +113,7 @@ class FakeStation:
         async for m in ws:
             if m.type == WSMsgType.TEXT:
                 self.sent.setdefault(rid, []).append(json.loads(m.data))
-        if self._radio_ws.get(rid) is ws:
-            del self._radio_ws[rid]
+        self._radio_ws[rid].remove(ws)
         return ws
 
     def _run(self):
@@ -143,9 +143,8 @@ class FakeStation:
             return
 
         async def down():
-            for ws in [self._station_ws, *self._radio_ws.values()]:
-                if ws is not None:
-                    await ws.close()
+            for ws in [*self._station_wss, *(w for v in self._radio_ws.values() for w in v)]:
+                await ws.close()
             await self._runner.cleanup()
         try:
             asyncio.run_coroutine_threadsafe(down(), self._loop).result(10)
@@ -159,29 +158,30 @@ class FakeStation:
 
     def connected(self, rid=None):
         """The station socket (rid None) or radio rid's socket is open now."""
-        return (self._station_ws if rid is None else self._radio_ws.get(rid)) is not None
+        return bool(self._open(rid))
+
+    def _open(self, rid=None):
+        return [w for w in (self._station_wss if rid is None else self._radio_ws.get(rid, [])) if not w.closed]
 
     def station(self, msg):
         """A message on the station socket; False when none is open."""
         async def go():
-            ws = self._station_ws
-            if ws is None or ws.closed:
-                return False
-            await ws.send_str(json.dumps(msg))
-            return True
+            wss = self._open()
+            for ws in wss:
+                await ws.send_str(json.dumps(msg))
+            return bool(wss)
         return self._do(go())
 
     def radio(self, rid, msg):
         """A message (dict: JSON; bytes: a scope frame) on radio rid's socket."""
         async def go():
-            ws = self._radio_ws.get(rid)
-            if ws is None or ws.closed:
-                return False
-            if isinstance(msg, (bytes, bytearray)):
-                await ws.send_bytes(bytes(msg))
-            else:
-                await ws.send_str(json.dumps(msg))
-            return True
+            wss = self._open(rid)
+            for ws in wss:
+                if isinstance(msg, (bytes, bytearray)):
+                    await ws.send_bytes(bytes(msg))
+                else:
+                    await ws.send_str(json.dumps(msg))
+            return bool(wss)
         return self._do(go())
 
     def close_radio(self, rid, refuse=False):
@@ -190,8 +190,7 @@ class FakeStation:
             self.down.add(rid)
 
         async def go():
-            ws = self._radio_ws.get(rid)
-            if ws is not None:
+            for ws in self._open(rid):
                 await ws.close()
         self._do(go())
 
@@ -199,8 +198,8 @@ class FakeStation:
         self.station_down = refuse
 
         async def go():
-            if self._station_ws is not None:
-                await self._station_ws.close()
+            for ws in self._open():
+                await ws.close()
         self._do(go())
 
     def commands(self, rid=None):
