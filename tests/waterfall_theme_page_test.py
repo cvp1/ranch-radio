@@ -21,6 +21,8 @@ browser as "rr.wf". Against a simulated IC-7300's page, with real clicks:
       the old palette)
   W7. the 3D view takes a picked palette, and its own Strength ramp again
       under "Match theme"
+  W9. the Ranch theme: Match theme is the page's own palette; a picked one
+      stays through the change
 
     python3 tests/waterfall_theme_page_test.py [screenshot-dir]
 """
@@ -166,6 +168,17 @@ try:
     check("W7. 3D takes a picked palette", b.js("scope.d3.pal[0]"), [68, 1, 84])
     pick("data-wf-id", "theme")
     check("W7. Match theme: 3D's own Strength ramp", b.js("scope.d3.pal === scope3d.PAL"), True)
+
+    # W9. The Ranch theme (2026-12-19) brings no palette of its own: under
+    # Match theme, the page's own; a picked palette stays; the waterfall
+    # palette that shares the name is not chosen for it.
+    b.js("theme.set('ranch')")
+    check("W9. Ranch, Match theme: the page's own palette", (b.js("theme.wfGet()"), b.js(FIRST)), ("theme", [4, 6, 10]))
+    pick("data-wf-id", "viridis")
+    b.js("theme.set('midnight'); theme.set('ranch')")
+    check("W9. a picked palette survives a change to Ranch", (b.js("theme.wfGet()"), b.js(FIRST)), ("viridis", [68, 1, 84]))
+    pick("data-wf-id", "theme")
+    b.js("theme.set('midnight')")
 
     # W5. The pick survives a reload.
     pick("data-wf-id", "inferno")

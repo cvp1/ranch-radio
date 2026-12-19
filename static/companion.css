@@ -2,7 +2,7 @@
    narrow window beside another program. Everything here is scoped to
    #view-companion; the theme's variables colour it. */
 
-#view-companion { max-width: 1040px; margin-inline: auto; padding: 4px 12px 24px; color: var(--text); }
+#view-companion { container-type: inline-size; max-width: 1040px; margin-inline: auto; padding: 4px 12px 24px; color: var(--text); }
 #view-companion .cp-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
   border-block-end: 1px solid var(--line); padding-block: 2px 8px; }
 #view-companion h2 { margin: 0; font: 600 11px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
@@ -44,8 +44,8 @@
 #view-companion .cp-phase[data-phase="unknown"] { color: var(--warm); border-color: rgba(var(--warm-rgb), .55); border-style: dashed; }
 #view-companion .cp-phase:empty { display: none; }
 #view-companion .cp-bm { margin-inline-start: auto; font: 600 12px/1.4 var(--mono); letter-spacing: .06em; color: var(--muted); }
-#view-companion .cp-dial { display: block; color: var(--text); text-decoration: none; font: 600 clamp(1.75rem, 11vw, 4.5rem)/1.12 var(--mono);
-  font-variant-numeric: tabular-nums; letter-spacing: -.04em; overflow-wrap: anywhere; }
+#view-companion .cp-dial { display: block; color: var(--text); text-decoration: none; font: 600 clamp(1.75rem, 12cqi, 4.5rem)/1.12 var(--mono);
+  font-variant-numeric: tabular-nums; letter-spacing: -.045em; overflow-wrap: anywhere; }
 #view-companion .cp-dial[href]:hover .cp-unit { text-decoration: underline; }
 #view-companion .cp-fine { font-size: .68em; color: var(--accent); }
 #view-companion .cp-unit { font-size: .4em; margin-inline-start: .35em; color: var(--muted); letter-spacing: 0; }
@@ -75,12 +75,12 @@
 #view-companion .cp-ring { fill: none; stroke: var(--line-hi); stroke-width: 1; stroke-dasharray: 2 3; }
 #view-companion .cp-pt { fill: var(--muted); font: 600 13px var(--mono); text-anchor: middle; }
 #view-companion .cp-lobe { fill: rgba(var(--accent-rgb), .55); stroke: var(--accent); stroke-width: 1; stroke-linejoin: round; }
-#view-companion .cp-lobe.peak { fill: var(--warm); stroke: var(--warm); }
+#view-companion .cp-lobe.peak { fill: var(--accent); stroke: var(--accent); }   /* the theme's mark; --warm means attention */
 #view-companion .cp-me { fill: var(--warm); }
 #view-companion .cp-r-cap { font-size: 11px; color: var(--muted); margin-block-start: 4px; }
 #view-companion .cp-r-text { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
 #view-companion .cp-r-text p { margin: 0 0 6px; }
-#view-companion .cp-r-peak { font: 600 1.35rem/1.2 var(--mono); color: var(--warm); }
+#view-companion .cp-r-peak { font: 600 1.35rem/1.2 var(--mono); color: var(--accent); }
 #view-companion .cp-r-peak:not([data-state="ok"]) { font: 600 14px/1.4 var(--sans); color: var(--text); }
 #view-companion .cp-r-src { color: var(--text); }
 #view-companion .cp-r-caveat { color: var(--warm); }
@@ -98,3 +98,9 @@
 #view-companion .cp-model p { margin: 4px 0; }
 #view-companion .cp-m-rows { margin: 0; padding-inline-start: 1.1em; }
 @media (max-width: 340px) { #view-companion .cp-r-body { flex-direction: column; align-items: stretch; } #view-companion .cp-rose { max-width: none; } }
+
+/* Slice 04 (2026-12-19): the dial sized from Companion's own width (12cqi,
+   not the window's), and its groups kept whole: MHz moves to its own line
+   before a long frequency is clipped. */
+#view-companion .cp-main, #view-companion .cp-fine { white-space: nowrap; }
+#view-companion .cp-unit { display: inline-block; }

@@ -51,6 +51,12 @@ Instruments (slice 02): the focus radio's readings, from its current socket.
   I8. a radio without a scope: "No RF spectrum"
   I9. the radio not answering its server: the reason, no reading
 
+Ranch (slice 04):
+  T1. the default theme: the page's own mark, no Ranch mark
+  T2. Ranch: the bearing mark shown (decorative), the page's mark hidden, the
+      station's name unchanged
+  T3. at 390, a long frequency in Ranch: nothing clipped, the MHz group whole
+
     python3 tests/companion_page_test.py [screenshot-dir]
 """
 import json
@@ -411,6 +417,31 @@ try:
     click("#view-companion .cp-use[data-id='a']")
     wait_line("fixed", "Fixed IC-7300 4533")
     st.sent.clear()                                 # R14 below counts from here: STOP TX was the press above
+
+    # ---------- Slice 04: the Ranch theme's mark and Companion's dial.
+    VIS = "(() => {{ const e = document.querySelector({sel!r}); return !!e && getComputedStyle(e).display !== 'none'; }})()"
+    check("T1 Midnight blue (the default): the page's own mark, no Ranch mark",
+          [b.js("document.documentElement.dataset.theme"), b.js(VIS.format(sel=".brand-mark")), b.js(VIS.format(sel=".brand-ranch"))],
+          ["midnight", True, False])
+    b.js("theme.set('ranch')")
+    b.wait("document.querySelector('.brand-ranch')?.complete && document.querySelector('.brand-ranch').naturalWidth > 0", 5)
+    check("T2 Ranch: the bearing mark shown, decorative, the page's mark not",
+          [b.js(VIS.format(sel=".brand-ranch")), b.js("document.querySelector('.brand-ranch').getAttribute('alt')"),
+           b.js("document.querySelector('.brand-ranch').naturalWidth > 0"), b.js(VIS.format(sel=".brand-mark"))],
+          [True, "", True, False])
+    check("T2 the station's name is still the identity", b.js("document.querySelector('#st-name').textContent"), "Test Station")
+    b.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=False)
+    st.radio("a", {"t": "state", "d": {"freq": 144_174_000}})
+    b.wait("document.querySelector('#view-companion [data-k=dial]').textContent.startsWith('144.174')", 5)
+    check("T3 at 390, a long frequency: nothing clipped or scrolled sideways", b.js(
+        "(() => { const v = document.querySelector('#view-companion'), d = v.querySelector('[data-k=dial]'); "
+        "return v.scrollWidth <= v.clientWidth && d.scrollWidth <= d.clientWidth + 1; })()"), True)
+    check("T3 the MHz group is kept whole", b.js(
+        "document.querySelector('#view-companion [data-k=dial] .cp-main').getClientRects().length"), 1)
+    shot("companion-390-ranch-long-freq")
+    st.radio("a", {"t": "state", "d": {"freq": 14_074_000}})
+    b.call("Emulation.setDeviceMetricsOverride", width=480, height=820, deviceScaleFactor=1, mobile=False)
+    b.js("theme.set('midnight')")
 
     # R14. Not one command to any radio, and none to the station.
     check("R14 radios got no command", st.commands(), [])
