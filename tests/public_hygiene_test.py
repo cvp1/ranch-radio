@@ -33,7 +33,13 @@ check("no real host files tracked (examples only)",
 check("no logs, packet captures or certificates tracked",
       [f for f in files if re.search(r"(\.log$|^packet-logs/|^certs/|\.pem$|\.key$)", f)], [])
 
-HOME = re.compile(r"(/Users|/home)/(?!you\b)[a-z][a-z0-9_-]+")
+# (?<!#): a page route such as #/home/companion is a URL fragment, never a
+# home directory; the self-checks below keep real paths caught.
+HOME = re.compile(r"(?<!#)(/Users|/home)/(?!you\b)[a-z][a-z0-9_-]+")
+check("home pattern still catches real home paths",
+      [bool(HOME.search(s)) for s in ("/home/alice/x", "/Users/bob", "cd /home/carol", "#/home/companion",  # ranch-radio: allow
+                                      "/home/you/x")],
+      [True, True, True, False, False])
 LAN = re.compile(r"\b(192\.168\.(?!1\.)\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)\b")
 LABEL = re.compile(r"\bcom\.[a-z0-9-]+\.(ic7300|ardopcf|uvpro|radio|widget)")
 hits = {"home": [], "lan": [], "label": []}

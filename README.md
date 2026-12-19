@@ -91,6 +91,8 @@ or larger.
 - **Operate** puts the radio beside what the mode you are working needs.
 - **On a phone** the tabs move to the bottom. **On a spare screen,** `#/wall`
   is a read-only wall view.
+- **Companion** (`#/home/companion`) fits a narrow window beside the
+  program running the contact: the focus radio and where apps' CAT goes.
 
 <details>
 <summary><b>The rig bar, STOP TX all HF and the bell</b></summary>
@@ -233,6 +235,31 @@ focus radio's waterfall and recent events. Only STOP TX and Exit wall take
 input, and the screen is kept awake.
 
 ![The wall view: a large map of who you hear and who hears you, a big UTC clock, the focus radio's spectrum and waterfall, and the band strip](docs/images/wall.png)
+
+</details>
+
+<details>
+<summary><b>Companion, beside another program</b></summary>
+
+**Companion** is for a narrow browser window beside the program that runs
+the contact (Nexus, JTDX, a logger). Open it from **Companion** on the Shack
+or under Tools, or bookmark `#/home/companion`; the window keeps it across a
+reload, and **Shack** (or key 0) leaves it. The rig bar, **STOP TX all HF**
+and the bell stay above it.
+
+It names the focus radio and the two places an app's CAT can point:
+
+- **Fixed**: the focus radio's own rigctl port. An app set to it always
+  reaches that radio.
+- **Shared** (Linux): the station's shared port takes a *new* client to the
+  radio connected longest, which may not be the focus radio; Companion says
+  **Different radio** then. Changing focus never moves an app that is
+  already connected, and Companion never claims one is.
+
+**Use** beside another radio makes it the focus, for every window of this
+browser, as in the rig bar; a radio's name opens its page without changing
+the focus. Neither sends anything to a radio. Without a link to the station
+the routes read unknown rather than what they last were.
 
 </details>
 

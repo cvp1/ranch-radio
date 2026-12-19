@@ -137,8 +137,9 @@ try:
     b.goto(f"http://127.0.0.1:{WEB}/")
     b.wait(f"({TEXT})('#conn b') === 'Connected'")
     b.wait(f"{TABS}.length >= 4")
-    check("nav, grouped: Shack, Radios, Winlink, Mesh (Packet's hub is down: no tab)",
-          [x.split()[0] for x in tabs()], ["Shack", "Radios", "Winlink", "Mesh"])
+    # Companion (2026-12-19) is the station's own Tools item, on every station.
+    check("nav, grouped: Shack, Radios, Winlink, Mesh, Companion (Packet's hub is down: no tab)",
+          [x.split()[0] for x in tabs()], ["Shack", "Radios", "Winlink", "Mesh", "Companion"])
     check("  Radios is a closed group with both radios in its title",
           b.js(f"(() => {{ const t = {TABS}[1]; return [t.classList.contains('st-group-tab'), t.title]; }})()"),
           [True, "Radios: G90, QMX"])
@@ -158,7 +159,7 @@ try:
     check("opening Radios opens its first radio; the group stays one button, named for it",
           b.wait(f"{TABS}.length === {home_count} && {TABS}[1].querySelector('span').textContent === 'Radios · G90' && "
                  f"{TABS}.map((t) => t.querySelector('span').textContent)"),
-          ["Shack", "Radios · G90", "Winlink", "Mesh"])
+          ["Shack", "Radios · G90", "Winlink", "Mesh", "Companion"])
     check("  the bar has as many tabs on a radio as on the Shack", b.js(f"{TABS}.length"), home_count)
     MENU = "document.querySelector('#st-nav .st-menu[data-group=\"radios\"]')"
     CHEV = "document.querySelector('#st-nav .st-chev[data-group=\"radios\"]')"

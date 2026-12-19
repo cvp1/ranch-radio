@@ -273,9 +273,10 @@ try:
           b.js("[[...document.querySelectorAll('#st-nav > *')].slice(0, 2).map((e) => e.dataset.group || e.getAttribute('href')), "
                "document.querySelector('#st-nav .st-split[data-group=\"operate\"] .st-group-tab').getAttribute('href')]"),
           [["#/home", "operate"], "#/operate"])
-    check("  CW, QSO and Imaging left their drawers; the Roster and the Map stay in Tools",
+    # Companion (2026-12-19) is the station's own Tools item, after the add-ons.
+    check("  CW, QSO and Imaging left their drawers; the Roster, the Map and Companion stay in Tools",
           (b.js(f"{MENU}('tools')"), b.js("!!document.querySelector('#st-nav a[href=\"#/qso\"], #st-nav a[href=\"#/cw\"], #st-nav a[href=\"#/imaging\"]')")),
-          (["#/roster", "#/map"], False))
+          (["#/roster", "#/map", "#/home/companion"], False))
 
     # 2 and 3. #/operate follows the radio.
     b.js("location.hash = '#/operate'")
