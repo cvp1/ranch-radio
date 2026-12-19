@@ -1557,7 +1557,7 @@ const station = (() => {
       pct = (d.smeter / 241) * 100;
       level = sUnits(d.smeter).text;
     }
-    return { phase: st.phase, why: st.why, tx, main: s.slice(0, cut), fine: s.slice(cut), pct, level,
+    return { phase: st.phase, why: st.why, tx, main: s.slice(0, cut), fine: s.slice(cut), pct, level, band: band ? `${band.n}m` : null,
       bandMode: [band ? band.label || `${band.n} m` : "", d.mode ? `${d.mode}${d.data ? "-D" : ""}` : ""].filter(Boolean).join(" · ") };
   }
   // The spectrum: shown only from a frame on the current socket, newer than
@@ -1583,6 +1583,66 @@ const station = (() => {
     slot.hidden = !want;
   }
 
+  // Where the station was heard (slice 03): the Rose add-on's own Heard
+  // snapshot (RRUI.readHeard, static/addons/rose.js), counted with its own
+  // RRUI.roseView for the focus radio's band, every mode, this UTC hour and
+  // the 23 before. Only a snapshot installed on the current station socket
+  // counts: after a reconnect the old one waits for the new hello's.
+  let heardTrust = false;
+  const heardMemo = { heard: null, band: null, hour: "", view: null };
+  function heardSource() {
+    const d = addons.list().find((x) => x.name === "rose");
+    if (!d) return { state: "absent" };
+    if (d.error) return { state: "error", why: d.error };
+    if (!d.on) return { state: "off" };
+    const h = globalThis.RRUI?.readHeard?.();
+    if (!h) return { state: "loading" };
+    if (h.helper === "failed") return { state: "error", why: "The rose's drawing code didn't load" };
+    if (!h.ready) return { state: "loading" };
+    return { state: "ok", heard: h.heard, reason: h.reason, stale: !heardTrust || !hailed.synced };
+  }
+  function companionReports(band) {
+    const src = heardSource();
+    const fn = globalThis.RRUI;
+    if (!fn?.companionHeard) return { heard: { state: "unavailable", title: "Heard you · 24 h", peak: "Reports unavailable",
+      source: "PSKReporter · station-wide", caveat: "", sectors: [] }, href: null };
+    let view = null;
+    if (src.state === "ok" && src.heard && band && !src.stale) {
+      const hour = new Date().toISOString().slice(0, 13);
+      if (heardMemo.heard !== src.heard || heardMemo.band !== band || heardMemo.hour !== hour) {
+        Object.assign(heardMemo, { heard: src.heard, band, hour, view: fn.companionRose({ heard: src.heard, band, now: new Date() }) });
+      }
+      view = heardMemo.view;
+    }
+    const d = addons.list().find((x) => x.name === "rose");
+    return { heard: fn.companionHeard({ src, band, view }), href: d?.on && !d.error && document.getElementById("view-addon-rose") ? "#/rose" : null };
+  }
+  // The switch the operator last recorded for the focus radio, and apart
+  // from it the model's estimate: antennas.py's view through
+  // RRUI.antennaAdvice, as the rig bar's chip has it. null: no switch here.
+  function companionAntenna(f) {
+    if (!f?.present) return null;
+    const r = radios.find((x) => x.id === f.id);
+    const v = antView(r);
+    if (!v) return null;
+    const at = v.since ? Date.parse(v.since) / 1000 : NaN;
+    const now = v.unknown ? "Switch unknown" : `${v.label}${Number.isFinite(at) ? ` · ${ago(at)}` : ""}`;
+    const warn = !v.unknown && v.band && !v.bandOk ? `Not listed for ${v.band}: QSOs here get no MY_ANTENNA` : "";
+    const a = v.advice, rows = [];
+    if (a.state === "ok") {
+      for (const k of a.kinds) {
+        for (const s of k.sectors) {
+          const alts = v.options.filter((o) => o.id !== s.pick && s.pick !== "either").map((o) => o.label);
+          rows.push(`${k.kind === "dx" ? "DX" : "Regional"} ${s.from}–${s.to}°: ` +
+            (s.pick === "either" ? "either antenna, within the margin" : `${s.pickLabel}${s.only ? " (the only one modeled)" : s.margin == null ? "" : ` by ${s.margin.toFixed(1)} dB`}`) +
+            (alts.length && !s.only ? ` · also ${alts.join(", ")}` : ""));
+        }
+      }
+    } else rows.push(a.why || "No estimate");
+    return { now, unknown: v.unknown, warn, conf: (a.confidence || "").toUpperCase(),
+      note: a.note || (a.state === "ok" ? "Modeled, not measured on the air" : ""), rows };
+  }
+
   function companionModel() {
     const fn = globalThis.RRUI?.companionRoute;
     const pref = focusPref();
@@ -1594,7 +1654,7 @@ const station = (() => {
       : { focus: names[rt.focusId] || null, fixed: "Fixed port unknown", shared: "Shared destination unknown", kept: "" };
     const f = radios.find((r) => r.id === rt.focusId) || null;
     const linkDown = !ws || ws.readyState !== 1 || !hailed.synced;
-    const status = linkDown ? "No link to the station: routing and readings are not current"
+    const status = linkDown ? "No link to the station: CAT routes and reports are not current"
       : !present().length ? "No HF radio connected" : "";
     const others = radios.filter((r) => r.id !== rt.focusId).map((r) => {
       const st = r.present ? instrumentState(live[r.id]) : { phase: "", data: null };
@@ -1608,9 +1668,19 @@ const station = (() => {
     const stop = { keyed: "STOP TX latched but still keyed: check the radio", stopped: "STOP TX latched · Resume is on its page",
       pending: `STOP TX ${sw.text}`, expired: "STOP TX not delivered (expired)", restarted: "No longer stopped (its server restarted)" }[sw.k] || "";
     const fv = f ? { id: f.id, name: f.name, present: !!f.present } : null;
+    const inst = companionInst(fv);
+    let reports;
+    try { reports = companionReports(inst.band || null); } catch (e) {
+      console.warn("Companion: reports", e);
+      reports = { heard: { state: "unavailable", title: "Heard you · 24 h", peak: "Reports unavailable", source: "PSKReporter · station-wide",
+        caveat: "", sectors: [] }, href: null };
+    }
+    let antenna = null;
+    try { antenna = companionAntenna(fv); } catch (e) { console.warn("Companion: antenna", e); }
     return { route: rt, words, status, statusLevel: linkDown ? "alarm" : status ? "warn" : "",
-      focus: fv, inst: companionInst(fv), scope: companionScope(fv), locked: tuneLocked(),
-      stop, stopLevel: sw.k === "keyed" || sw.k === "expired" ? "alarm" : stop ? "warn" : "", others, use: setFocus };
+      focus: fv, inst, scope: companionScope(fv), locked: tuneLocked(),
+      stop, stopLevel: sw.k === "keyed" || sw.k === "expired" ? "alarm" : stop ? "warn" : "", others, use: setFocus,
+      heard: reports.heard, roseHref: reports.href, antenna, openAnt: () => { if (fv?.present) antOpen(fv.id); } };
   }
 
   // Once a frame, with the rig bar (renderBar), and only while it is shown;
@@ -2508,7 +2578,7 @@ const station = (() => {
     // The socket's life, for what a snapshot from it may still offer (the
     // Roster's Reply: static/addons/roster.js) and for who this page is
     // (static/auth.js asks again after a reconnect). 2026-12-12.
-    ws.onopen = () => { wsBackoff = 500; hailed.synced = false; hailed.port = undefined; setConn(true); dispatchEvent(new Event("rr:station-open")); };
+    ws.onopen = () => { wsBackoff = 500; hailed.synced = false; hailed.port = undefined; heardTrust = false; setConn(true); dispatchEvent(new Event("rr:station-open")); };
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.t === "hello") {
@@ -2579,6 +2649,7 @@ const station = (() => {
       ws = null;
       hailed.synced = false;
       hailed.port = undefined;
+      heardTrust = false;
       setConn(false);
       renderBar();                // Companion: the route is not known now
       dispatchEvent(new Event("rr:station-closed"));
@@ -2677,6 +2748,9 @@ const station = (() => {
     window.addEventListener("hashchange", show);
     mission.hooks.firstFrame = () => { homeChanged(); companionChanged(); };
     document.addEventListener("visibilitychange", companionChanged);
+    // The Rose add-on's Heard changed (rose.js heardChanged): installed on
+    // this socket once its hello is in.
+    window.addEventListener("rr:heard-changed", () => { if (hailed.synced) heardTrust = true; companionChanged(); });
     $("#st-cards").addEventListener("click", openCard);
     $("#st-cards").addEventListener("keydown", openCard);
     document.addEventListener("keydown", hotkey);
@@ -2701,7 +2775,8 @@ const station = (() => {
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#st-more").hidden) setMore(false, true); });
     window.addEventListener("resize", () => { if (attn.open) bellOpen(false); });
     document.addEventListener("click", (e) => {
-      if (antPop.open && !e.target.closest?.("#st-ant-pop, .rb-ant")) antOpen(null);
+      // Its openers (the rig bar's chip, Companion's Antenna panel) are not "outside".
+      if (antPop.open && !e.target.closest?.("#st-ant-pop, .rb-ant, .cp-a-edit")) antOpen(null);
     });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && antPop.open) antOpen(null); });
     // A resize re-places the panel, never closes it: a phone fires one when its address bar hides.

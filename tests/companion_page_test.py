@@ -201,7 +201,9 @@ try:
     st.close_station(refuse=True)
     check("R7 link lost: unknown", wait_line("shared", "Shared destination unknown"), "Shared destination unknown")
     check("R7 link lost: the fixed port is not claimed", wait_line("fixed", "Fixed port unknown"), "Fixed port unknown")
-    check("R7 link lost: said", b.wait("document.querySelector('#cp-status').textContent.startsWith('No link to the station')", 5) or False, True)
+    # Only what the station link carries is called stale: each radio's readings come over its own socket (I2).
+    check("R7 link lost: said", b.wait("document.querySelector('#cp-status').textContent === "
+                                       "'No link to the station: CAT routes and reports are not current'", 5) or False, True)
     shot("companion-480-link-lost")
     st.station_down = False
     b.wait("document.querySelector('#conn b').textContent === 'Connected'", 15)

@@ -59,5 +59,69 @@
     const kept = route.fallback && preferredId ? `Temporary focus ${focus || "none"} · preferred ${n(preferredId)} retained` : "";
     return { focus, fixed, shared, kept };
   }
-  Object.assign(globalThis.RRUI ??= {}, { companionRoute, companionWords });
+  // The Heard rose for Companion (slice 03): PSKReporter's reports of this
+  // station's signal (the Rose add-on's heard layer), on one band, every
+  // mode, the current UTC hour and the 23 before it. null when it can't be
+  // drawn honestly: no band (never broadened to All), no helper, or an index
+  // that is not the shape the Rose tab sends (a count that is not a finite,
+  // non-negative number included).
+  function companionRose({ heard, band, now } = {}) {
+    const view = globalThis.RRUI?.roseView;
+    if (!view || !band || band === "All" || !Array.isArray(heard?.cells) ||
+        !Array.isArray(heard.bands) || !Array.isArray(heard.months)) return null;
+    for (const c of heard.cells) {
+      if (!Array.isArray(c) || !(Number.isFinite(c[5]) && c[5] >= 0) || !Number.isInteger(c[2])) return null;
+    }
+    return view({ snap: heard, band, mode: "All", hours: 24, now });
+  }
+
+  const POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+
+  // What Companion says about where the station was heard. Every state is a
+  // different sentence: off, unavailable, waiting, and none in the window are
+  // not the same fact.
+  //   src     {state: "absent" | "off" | "error" | "loading" | "ok", why,
+  //            heard, reason, stale}: the Rose add-on as the station sees it
+  //   band    the focus radio's band ("20m") or null
+  //   view    companionRose's result for it, or null
+  // -> {state, title, peak, total, source, caveat, sectors: [{i, point, n, max}]}
+  //   state   "ok" | "none" (no reports in the window) | "off" | "unavailable" | "waiting" | "no-band"
+  function companionHeard({ src = {}, band = null, view = null } = {}) {
+    const b = band ? band.replace(/m$/, " m").replace(/cm$/, " cm") : "";
+    const out = { state: "unavailable", title: `${b ? `${b} · ` : ""}Heard you · 24 h`, peak: "", total: 0,
+      source: "PSKReporter · station-wide", caveat: "", sectors: [] };
+    if (src.state === "off") return { ...out, state: "off", peak: "Rose is off" };
+    if (src.state === "absent" || src.state === "error") {
+      return { ...out, peak: "Reports unavailable", caveat: src.why || "" };
+    }
+    if (src.state === "loading" || src.stale) return { ...out, state: "waiting", peak: "Waiting for reports" };
+    if (!src.heard) {
+      return src.reason ? { ...out, peak: "Reports unavailable", caveat: src.reason } : { ...out, state: "waiting", peak: "Waiting for reports" };
+    }
+    if (!band) return { ...out, state: "no-band", peak: "No band to report on", caveat: "The focus radio's band is not known now." };
+    if (!view) return { ...out, peak: "Reports unavailable", caveat: "The reports index could not be read." };
+    const caveat = src.reason || "";
+    if (!view.total) return { ...out, state: "none", peak: `No reports on ${b} in 24 h`, caveat };
+    const max = view.peak;
+    const tops = view.sectors.map((s, i) => [i, s.n]).filter(([, n]) => n === max).map(([i]) => POINTS[i]);
+    const unit = (n) => `report${n === 1 ? "" : "s"}`;
+    const peak = tops.length === 1 ? `${tops[0]} · ${max} of ${view.total} ${unit(view.total)}`
+      : `${tops.join(", ")} · ${max} each of ${view.total} ${unit(view.total)}`;
+    return { ...out, state: "ok", peak, total: view.total, caveat,
+      sectors: view.sectors.map((s, i) => ({ i, point: POINTS[i], n: s.n, max: s.n > 0 && s.n === max })).filter((s) => s.n > 0) };
+  }
+
+  // One lobe of the 16-sector rose in a 200-unit box centred on 0,0: north
+  // up, clockwise, its length the share of the busiest lobe (88 at the
+  // peak). "" when there is nothing to draw (an empty sector, a bad count).
+  function lobePoints(index, count, peak) {
+    if (!(peak > 0 && count > 0 && count <= peak)) return "";
+    const point = (j, radius) => {
+      const a = j * Math.PI / 8;
+      return [Math.round(radius * Math.sin(a) * 10) / 10, Math.round(-radius * Math.cos(a) * 10) / 10].join(",");
+    };
+    const r = 88 * count / peak;
+    return ["0,0", point(index - 0.40, r), point(index, r), point(index + 0.40, r)].join(" ");
+  }
+  Object.assign(globalThis.RRUI ??= {}, { companionRoute, companionWords, companionRose, companionHeard, lobePoints });
 })();

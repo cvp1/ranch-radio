@@ -20,6 +20,16 @@
 
 const companionView = (() => {
   const DASH = "—";
+  const SVG = "http://www.w3.org/2000/svg";
+  // An SVG element from finite numbers and fixed class names only.
+  const svgEl = (tag, attrs) => {
+    const e = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (typeof v === "number" && !Number.isFinite(v)) continue;
+      e.setAttribute(k, String(v));
+    }
+    return e;
+  };
 
   function create() {
     let root = null, parts = null, last = "";
@@ -91,13 +101,66 @@ const companionView = (() => {
       const rnote = el("p", "cp-note", "Changing focus moves no app already connected.");
       rt.append(rtLabel, fixed, shared, rnote);
       $$("cp-route").replaceChildren(rt);
+      // Where the station was heard: a 16-lobe rose beside the same facts in
+      // words (direction, count, window, source), then the switch record and,
+      // apart from it, the model's estimate. Nothing here ties one to the other.
+      const rep = el("div", "cp-reports cp-section");
+      const rTitle = el("div", "cp-label cp-r-title");
+      rTitle.dataset.k = "heard-title";
+      const fig = el("figure", "cp-rose");
+      const svg = document.createElementNS(SVG, "svg");
+      svg.setAttribute("viewBox", "-112 -112 224 224");
+      svg.setAttribute("aria-hidden", "true");
+      for (const r of [44, 88]) svg.append(svgEl("circle", { class: "cp-ring", cx: 0, cy: 0, r }));
+      for (const [t, x, y] of [["N", 0, -96], ["E", 100, 4], ["S", 0, 104], ["W", -100, 4]]) {
+        const tx = svgEl("text", { class: "cp-pt", x, y });
+        tx.textContent = t;
+        svg.append(tx);
+      }
+      const lobes = svgEl("g", { class: "cp-lobes" });
+      svg.append(lobes, svgEl("circle", { class: "cp-me", cx: 0, cy: 0, r: 3 }));
+      const cap = el("figcaption", "cp-r-cap", "Reports of this station's signal by direction. Not who you heard, not which antenna, not a forecast.");
+      fig.append(svg, cap);
+      const rText = el("div", "cp-r-text");
+      const rPeak = el("p", "cp-r-peak");
+      rPeak.dataset.k = "heard-peak";
+      const rSrc = el("p", "cp-r-src");
+      rSrc.dataset.k = "heard-src";
+      const rCav = el("p", "cp-r-caveat");
+      rCav.hidden = true;
+      const rList = el("ul", "cp-sr");
+      rList.setAttribute("aria-label", "Reports by direction");
+      const rLink = el("a", "cp-r-link", "Open Rose");
+      rLink.hidden = true;
+      rText.append(rPeak, rSrc, rCav, rList, rLink);
+      const rBody = el("div", "cp-r-body");
+      rBody.append(fig, rText);
+      rep.append(rTitle, rBody);
+      $$("cp-reports").replaceChildren(rep);
+      const ant = el("div", "cp-ant cp-section");
+      const aLabel = el("div", "cp-label", "Last recorded switch");
+      const aNow = el("div", "cp-a-now");
+      aNow.dataset.k = "switch";
+      const aWarn = el("p", "cp-a-warn");
+      aWarn.hidden = true;
+      const aEdit = el("button", "chip chip-mini cp-a-edit", "Antenna panel");
+      aEdit.type = "button";
+      aEdit.title = "The rig bar's antenna panel: where the switch record is changed";
+      const model = el("details", "cp-model");
+      const mSum = el("summary", "", "Model estimate");
+      const mConf = el("p", "cp-m-conf"), mRows = el("ul", "cp-m-rows");
+      model.append(mSum, mConf, mRows);
+      ant.append(aLabel, aNow, aWarn, aEdit, model);
+      $$("cp-antenna").replaceChildren(ant);
+      ant.hidden = true;
       const list = el("ul", "cp-rigs-list");
       list.setAttribute("aria-label", "Other radios");
       const rigs = $$("cp-rigs");
       rigs.replaceChildren(list);
       rigs.hidden = true;
       parts = { name, role, phase, bm, kept, why, dial, main, fine, unit, meter, mLabel, mFill, mText, lock, stop, open,
-        slot, note, fixed, shared, list, rigs, status: $$("cp-status") };
+        slot, note, fixed, shared, list, rigs, status: $$("cp-status"),
+        rep, rTitle, fig, lobes, rPeak, rSrc, rCav, rList, rLink, ant, aNow, aWarn, aEdit, model, mSum, mConf, mRows };
       last = "";
     }
 
@@ -180,6 +243,53 @@ const companionView = (() => {
       parts.shared.classList.toggle("unknown", m.route.shared == null || (m.route.shared > 0 && !m.route.targetId));
       parts.rigs.hidden = !m.others.length;
       drawRigs(m.others, m.use);
+      // Its own region: a failure here never takes the readings above with it.
+      try { drawReports(m.heard, m.roseHref); } catch (e) {
+        put(parts.rPeak, "Reports unavailable");
+        parts.fig.hidden = true;
+        console.warn("Companion: reports", e);
+      }
+      try { drawAntenna(m.antenna, m.openAnt); } catch (e) { parts.ant.hidden = true; console.warn("Companion: antenna", e); }
+    }
+
+    function drawReports(h, link) {
+      put(parts.rTitle, h.title);
+      put(parts.rPeak, h.peak);
+      parts.rPeak.dataset.state = h.state;
+      put(parts.rSrc, h.source);
+      put(parts.rCav, h.caveat || "");
+      parts.rCav.hidden = !h.caveat;
+      parts.fig.hidden = h.state !== "ok";
+      const sig = JSON.stringify(h.sectors);
+      if (parts.lobes.dataset.sig !== sig) {
+        parts.lobes.dataset.sig = sig;
+        const peak = Math.max(0, ...h.sectors.map((x) => x.n));
+        parts.lobes.replaceChildren(...h.sectors.map((x) => {
+          const pts = globalThis.RRUI?.lobePoints?.(x.i, x.n, peak) || "";
+          return svgEl("polygon", { class: `cp-lobe${x.max ? " peak" : ""}`, points: pts });
+        }).filter((e) => e.getAttribute("points")));
+        parts.rList.replaceChildren(...h.sectors.map((x) => el("li", x.max ? "peak" : "", `${x.point}: ${x.n}`)));
+      }
+      parts.rList.hidden = !h.sectors.length;
+      if (link) { parts.rLink.href = link; parts.rLink.hidden = false; } else { parts.rLink.removeAttribute("href"); parts.rLink.hidden = true; }
+    }
+
+    function drawAntenna(a, open) {
+      parts.ant.hidden = !a;
+      if (!a) return;
+      put(parts.aNow, a.now);
+      parts.aNow.classList.toggle("unknown", !!a.unknown);
+      put(parts.aWarn, a.warn || "");
+      parts.aWarn.hidden = !a.warn;
+      parts.aEdit.onclick = open;
+      put(parts.mSum, a.conf ? `Model estimate · ${a.conf}` : "Model estimate");
+      put(parts.mConf, a.note || "");
+      parts.mConf.hidden = !a.note;
+      const sig = JSON.stringify(a.rows);
+      if (parts.mRows.dataset.sig !== sig) {
+        parts.mRows.dataset.sig = sig;
+        parts.mRows.replaceChildren(...a.rows.map((r) => el("li", "", r)));
+      }
     }
 
     function hide() { last = ""; }
