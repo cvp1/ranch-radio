@@ -150,7 +150,7 @@
   }
 
   const COLS = [
-    ["Call", "rs-call"], ["To", "rs-to"], ["Entity", "rs-c-entity"], ["Grid", "rs-c-grid"], ["Distance", "rs-num rs-dist"],
+    ["Call", "rs-call"], ["To", "rs-to"], ["Entity", "rs-c-entity"], ["Grid", "rs-c-grid"], ["Distance", "rs-num rs-dist rs-c-dist"],
     ["dB", "rs-num rs-snr"], ["DF", "rs-num rs-c-df"], ["Need", "rs-need"], ["Message", "rs-msg rs-c-msg"], ["Age", "rs-num rs-c-age"],
   ];
 
@@ -160,9 +160,11 @@
     b.innerHTML = `<h2 class="rs-h" tabindex="-1">Roster</h2>
       <div class="rs-bar stat">
         <span class="rs-where"></span><span class="rs-heard"></span><span class="rs-dx"></span>
-        <label><input type="checkbox" class="rs-o rr-check" data-o="cq"> CQ only</label>
-        <label><input type="checkbox" class="rs-o rr-check" data-o="needs"> needs only</label>
-        <label>alert <select class="rs-alert rr-select">${Object.keys(ALERTS).map((k) => `<option>${k}</option>`).join("")}</select></label>
+        <details class="rs-filters"><summary>Filters<span class="rs-fcount"></span></summary><div class="rs-fbody">
+          <label><input type="checkbox" class="rs-o rr-check" data-o="cq"> CQ only</label>
+          <label><input type="checkbox" class="rs-o rr-check" data-o="needs"> needs only</label>
+          <label>alert <select class="rs-alert rr-select">${Object.keys(ALERTS).map((k) => `<option>${k}</option>`).join("")}</select></label>
+        </div></details>
       </div>
       <div class="rs-status st-empty" role="status"></div>
       <div class="rs-hint">Select a call for details. Reply asks JTDX to answer.</div>
@@ -170,16 +172,24 @@
     els = { head: b.querySelector(".rs-h"), where: b.querySelector(".rs-where"), heard: b.querySelector(".rs-heard"),
             dx: b.querySelector(".rs-dx"), status: b.querySelector(".rs-status"), hint: b.querySelector(".rs-hint"),
             table: b.querySelector(".rs-t"), tbody: b.querySelector(".rs-t tbody"), bar: b.querySelector(".rs-bar"),
-            alert: b.querySelector(".rs-alert"), checks: [...b.querySelectorAll(".rs-o")] };
+            alert: b.querySelector(".rs-alert"), checks: [...b.querySelectorAll(".rs-o")], fcount: b.querySelector(".rs-fcount") };
+    // The filters behind one labelled control (2026-12-19, slice 05: their
+    // two lines on a phone pushed the first call below the fold); how many
+    // are on stays in its label, so a hidden filter is never a surprise.
+    const fcount = () => {
+      const n = (opt.cq ? 1 : 0) + (opt.needs ? 1 : 0) + (opt.alert !== "off" ? 1 : 0);
+      els.fcount.textContent = n ? ` · ${n} on` : "";
+    };
     for (const c of els.checks) {
       c.checked = !!opt[c.dataset.o];
-      c.addEventListener("change", () => { opt[c.dataset.o] = c.checked; save(); render(); });
+      c.addEventListener("change", () => { opt[c.dataset.o] = c.checked; save(); fcount(); render(); });
     }
     els.alert.value = opt.alert;
     els.alert.addEventListener("change", () => {
-      opt.alert = els.alert.value; save();
+      opt.alert = els.alert.value; save(); fcount();
       if (opt.alert !== "off" && window.Notification && Notification.permission === "default") Notification.requestPermission();
     });
+    fcount();
     // One delegated click path (pointer, Enter and Space all arrive as a
     // click on a native button). Nested controls first; a row's empty
     // space inspects. Nothing here falls through to a Reply.
@@ -204,7 +214,9 @@
     if (!window.callcard || !btn) return;
     // Beside the whole Call cell, so the row's Reply stays in reach; focus
     // comes back to the callsign.
-    callcard.open(tr.dataset.call, btn.closest("td"), { grid: r?.grid, band: r?.band, mode: r?.mode, opener: btn, fallback: els.head });
+    // Distance travels with it: a narrow pane drops that column (roster.css).
+    const dist = r?.km != null ? `${distU(r.km)}${r.bearing != null ? ` · ${r.bearing}°` : ""}` : "";
+    callcard.open(tr.dataset.call, btn.closest("td"), { grid: r?.grid, band: r?.band, mode: r?.mode, dist, opener: btn, fallback: els.head });
   }
 
   function cell(tr, i) { return tr.children[i]; }

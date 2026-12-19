@@ -32,3 +32,5 @@
   color: var(--accent, #6ea8ff); background: transparent; border: 1px solid var(--line-hi, rgba(255, 255, 255, 0.2)); }
 .cc-act-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .cc-pop:focus { outline: none; }
+/* Distance on the card (2026-12-19): information, so muted, not dim. */
+.cc-pop .cc-dist { color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }

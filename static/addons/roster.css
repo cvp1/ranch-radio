@@ -51,3 +51,21 @@
   .rs-t th, .rs-t td { padding: 3px 4px; }
   .rs-c-brg { display: none; }
 }
+
+/* Room for operating (2026-12-19, slice 05). The filters: one labelled
+   disclosure, how many are on in its label. On a coarse pointer the callsign
+   and Reply are full targets with space between; in a very narrow pane the
+   distance steps aside first (the call card has it) so the actions keep
+   their spacing. */
+.rs-filters > summary { cursor: pointer; color: var(--muted); }
+.rs-filters[open] > summary { color: var(--text); }
+.rs-fcount { color: var(--accent); }
+.rs-fbody { display: inline-flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-left: 10px; }
+@media (pointer: coarse) {
+  .rs-callbtn, .rs-reply { min-inline-size: 44px; min-block-size: 44px; }
+  .rs-reply { margin-inline-start: 8px; font-size: 1em; }
+}
+@container (max-width: 360px) {
+  .rs-t .rs-c-dist { display: none; }   /* header and cells together: the columns stay labelled */
+  .rs-t th, .rs-t td { padding-inline: 3px; }
+}

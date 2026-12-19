@@ -572,9 +572,23 @@ const station = (() => {
     if (!laid?.radio) return;     // the wall has no radio pane and its own strip
     const el = $("#op-bands"), r = laid.radio;
     if (/^operate\|digital\|/.test(laid.sig || "")) {
+      // One pane wide (a phone), the chips are one row the operator swipes
+      // (station.css, slice 05): keep where they left it across a redraw, and
+      // bring the band being decoded into view only when that band changes.
+      const was = el.querySelector(".bs-cells")?.scrollLeft || 0;
       bandStrip.render(el, { slim: true, range: live[r]?.cfg?.caps?.freq || null,
         radio: radios.find((x) => x.id === r)?.name || "", autoTune: !!live[r]?.cfg?.auto_tune,
         tune: (band) => tuneFocus({ band }) });
+      const row = el.querySelector(".bs-cells"), cur = el.querySelector(".bs-decoding");
+      if (row) {
+        row.scrollLeft = was;
+        const band = cur?.dataset.band || "";
+        if (cur && el.dataset.keptBand !== band && row.scrollWidth > row.clientWidth) {
+          const a = cur.getBoundingClientRect(), b = row.getBoundingClientRect();
+          if (a.left < b.left || a.right > b.right) row.scrollLeft += a.left - b.left - 8;
+        }
+        el.dataset.keptBand = band;
+      }
     } else el.hidden = true;
     $("#view-operate").hidden = el.hidden && $("#op-switch").hidden;
     $(".st-main").classList.toggle("has-strip", !$("#view-operate").hidden);

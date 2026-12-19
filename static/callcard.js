@@ -156,7 +156,9 @@ const callcard = (() => {
     const actHtml = action ? `<div class="cc-act"><button type="button" class="cc-act-btn"${action.enabled ? "" : " disabled"}
       title="${esc(action.enabled ? action.label : action.why || "")}">${esc(action.label)}</button>
       ${action.enabled ? "" : `<span class="cc-dim cc-act-why">${esc(action.why || "")}</span>`}</div>` : "";
-    pop.innerHTML = `<button type="button" class="cc-x" data-cc-x title="Close" aria-label="Close">✕</button>${block("pop", "roster", call, ctx)}${actHtml}`;
+    // ctx.dist: the caller's own distance and bearing (the Roster's, whose narrow pane hides that column).
+    const distHtml = ctx.dist ? `<div class="cc-dim cc-dist">Distance ${esc(ctx.dist)}</div>` : "";
+    pop.innerHTML = `<button type="button" class="cc-x" data-cc-x title="Close" aria-label="Close">✕</button>${block("pop", "roster", call, ctx)}${distHtml}${actHtml}`;
     pop.setAttribute("aria-label", `Call card for ${call}`);
     pop.hidden = false;
     place(anchor);

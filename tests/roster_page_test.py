@@ -10,10 +10,14 @@ own CSS and script, a stub add-on registry, and send() recorded.
   controls  the Roster's checkboxes and alert select, and the Map's band and
             window selects, share one look (app.css .rr-select, .rr-check)
   narrow    at 390 px the Need column ends inside the screen: Entity, Grid,
-            DF, Message and Age step aside, Call, To, Distance, dB and Need
-            stay; at 1500 px every column shows
+            DF, Message, Age and (slice 05) Distance step aside, header and
+            cells together; Call, To, dB and Need stay; at 1500 px every
+            column shows
   inspect   a click on a callsign, or on the row's empty space, opens its
-            call card and sends no Reply (2026-12-12, UX build PR 2)
+            call card and sends no Reply (2026-12-12, UX build PR 2); the
+            card carries the row's distance and bearing (slice 05)
+  filters   CQ only, needs only and alert sit in one "Filters" disclosure
+            whose label says how many are on; open, it survives an update
   reply     each row's own Reply button ("Reply to <CALL> in JTDX") sends
             exactly one Reply with that row's key and call; a pushed update
             keeps a focused filter checkbox focused (it was replaced)
@@ -192,7 +196,14 @@ try:
     # to fit a too-wide page, which is the very thing the checks below look for.
     if not b.wait("matchMedia('(width: 390px)').matches", 5):
         raise SystemExit("setup failed: the page did not take the 390 px viewport")
-    check("narrow (390 px): Call, To, Distance, dB and Need", b.js(COLS), ["Call", "To", "Distance", "dB", "Need"])
+    # Slice 05 (2026-12-19): in a pane 360 px or narrower Distance steps aside
+    # first, header and cells together (the call card has it), so Reply keeps
+    # its spacing; the columns stay labelled.
+    check("narrow (390 px): Call, To, dB and Need; Distance in the call card", b.js(COLS), ["Call", "To", "dB", "Need"])
+    check("  every row has as many visible cells as the header",
+          b.js("(() => { const vis = (e) => getComputedStyle(e).display !== 'none'; "
+               "const h = [...document.querySelectorAll('#rs .rs-t th')].filter(vis).length; "
+               "return [...document.querySelectorAll('#rs .rs-row')].every((r) => [...r.children].filter(vis).length === h); })()"), True)
     edge = b.js("(() => { const h = [...document.querySelectorAll('#rs .rs-t th')].find((x) => x.textContent === 'Need'); "
                 "return Math.ceil(h.getBoundingClientRect().right); })()")
     check("  the Need column ends inside the screen", (edge <= 390, edge > 0), (True, True))
@@ -221,6 +232,9 @@ try:
           b.wait(f"{POP} && !{POP}.hidden && {POP}.querySelector('.cc-call')?.textContent", 5), "VK2ABC")
     check("  and sends no Reply (only the read-only lookup)", (replies(), [m["do"] for m in sent()]), ([], ["lookup"]))
     check("  focus moves into the card", b.js(f"{POP}.contains(document.activeElement)"), True)
+    vk = next(r for r in view["rows"] if r["call"] == "VK2ABC")
+    check("  the card carries the row's distance and bearing (slice 05: narrow panes drop the column)",
+          b.js(f"{POP}.querySelector('.cc-dist')?.textContent"), f"Distance {vk['km']:,} km · {vk['bearing']}°")
     b.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
     check("  Escape closes it and focus returns to the callsign",
           (b.js(f"{POP}.hidden"), b.js(f"document.activeElement === document.querySelector('{ROW} .rs-callbtn')")), (True, True))
@@ -237,6 +251,14 @@ try:
           replies(), [{"t": "addon", "addon": "roster", "do": "reply", "key": key, "call": "VK2ABC"}])
     check("  and opens no card", b.js(f"!{POP} || {POP}.hidden"), True)
 
+    # The filters (slice 05): one labelled disclosure; how many are on in its label.
+    SUM = "document.querySelector('#rs .rs-filters > summary').textContent"
+    check("filters: one disclosure, closed, labelled", (b.js(SUM), b.js("document.querySelector('#rs .rs-filters').open")), ("Filters", False))
+    b.js("document.querySelector('#rs .rs-filters > summary').click()")
+    b.js("document.querySelector('#rs .rs-o[data-o=\"needs\"]').click()")
+    check("  one on: said in its label", b.js(SUM), "Filters · 1 on")
+    b.js("document.querySelector('#rs .rs-o[data-o=\"needs\"]').click()")
+    check("  none on again", b.js(SUM), "Filters")
     b.js("document.querySelector('#rs .rs-o[data-o=\"cq\"]').focus()")
     box = b.js("window.__box = document.querySelector('#rs .rs-o[data-o=\"cq\"]'); true")
     b.js("__impl.roster.event({roster: " + json.dumps(view) + "})")
@@ -245,6 +267,7 @@ try:
     press_space = ("(() => { const e = document.activeElement; e.click(); return e === window.__box && e.isConnected && "
                    "document.activeElement === e; })()")
     check("  and through its own toggle", b.js(press_space), True)
+    check("  the open filters stay open through the update", b.js("document.querySelector('#rs .rs-filters').open"), True)
     b.js("window.__box.click()")
 
     n = len(sent())

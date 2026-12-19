@@ -26,6 +26,12 @@ their list and snapshots, and keeps what they send). Checks:
      as in 1, and Companion shows the radio receiving with its spectrum
   6. 20 round trips Companion, Shack, Wall, Operate: one spectrum canvas, the
      same frame, draft and Listen; nothing sent to the radio
+  7. (slice 05) FT8 at 1366 x 700, Controls closed, 2D: at least 80 CSS px of
+     waterfall on screen (the plan's measure through the frame and its
+     scroll containers), the spectrum too, the switch and band strip on one
+     row, PO/SWR/ALC still on screen with their values
+  8. at 390 x 844 the first full callsign row ends at y <= 422; the filters
+     are one labelled control; "Reply asks JTDX to answer" still said
 
     python3 tests/operate_widths_page_test.py
 """
@@ -97,6 +103,38 @@ ADDONS = [{"name": "qso", "label": "QSO", "title": "QSO", "group": "radios", "cs
           {"name": "map", "label": "Map", "title": "Map", "group": "tools", "css": True, "on": True, "error": None}]
 
 FRAME = "document.querySelector('#view-radio iframe[src*=\"r/ic7300/\"]')"
+# Slice 05: an FT8 roster of sample calls (tests/fixtures/roster-ft8-sample.json,
+# built by logsync_roster from fake JTDX decodes; no needs alerts).
+ROSTER = {"name": "roster", "label": "Roster", "title": "Roster", "group": "radios", "css": True, "on": True, "error": None}
+with open(os.path.join(ROOT, "tests/fixtures/roster-ft8-sample.json")) as f:
+    FT8 = json.load(f)
+WF_VISIBLE = """(() => {
+  const f = [...document.querySelectorAll("#view-radio iframe")]
+    .find(el => el.getBoundingClientRect().height > 0);
+  if (!f) return 0;
+  const doc = f.contentDocument, wf = doc.querySelector("#waterfall");
+  if (!wf || !wf.getClientRects().length) return 0;
+  let top = 0, bottom = innerHeight;
+  function clip(el, offset) {
+    for (; el; el = el.parentElement) {
+      const style = el.ownerDocument.defaultView.getComputedStyle(el);
+      if (style.visibility === "hidden" || style.opacity === "0") return false;
+      if (style.overflowY !== "visible") {
+        const y = offset + el.getBoundingClientRect().top + el.clientTop;
+        top = Math.max(top, y);
+        bottom = Math.min(bottom, y + el.clientHeight);
+      }
+    }
+    return true;
+  }
+  const y = f.getBoundingClientRect().top + f.clientTop;
+  if (!clip(f.parentElement, 0) || !clip(wf.parentElement, y)) return 0;
+  const r = wf.getBoundingClientRect();
+  return Math.max(0, Math.min(bottom, y + f.clientHeight, y + r.bottom)
+    - Math.max(top, y, y + r.top));
+})()"""
+FIRST_ROW = ("(() => { const r = [...document.querySelectorAll('#view-addon-roster .rs-row')].find((e) => e.getBoundingClientRect().height > 0); "
+             "if (!r) return null; const b = r.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight ? Math.round(b.bottom) : null; })()")
 SHOWN = "((e) => !!e && !e.closest('[hidden]') && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0)"
 # [data-op-layout, which of radio / qso / map are on screen, the switcher's buttons (pressed marked *) or null]
 STATE = (f"(() => {{ const q = (s) => document.querySelector(s), sw = q('#op-switch'); "
@@ -308,6 +346,51 @@ try:
           ("kept", "good signal, 2 el yagi", "running"))
     check("  nothing went to the radio meanwhile",
           (radio_cmds(frame_js(f"window.__sent.slice({nf})")), radio_cmds(b.js(f"window.__sent.slice({ns})"))), ([], []))
+
+    # 7. (Slice 05, 2026-12-19) FT8 at 1366 x 700, default 2D, Controls
+    # closed: the waterfall is on screen. The plan's measure: the CSS pixels
+    # of #waterfall inside the frame, its scroll containers and the window.
+    b.js("addons.hello(%s, %s)" % (json.dumps(ADDONS + [ROSTER]), json.dumps({"qso": QSO, "map": MAP, "roster": {"roster": FT8}})))
+    b.wait("document.querySelectorAll('#view-addon-roster .rs-row').length === %d" % len(FT8["rows"]), 15)
+    b.js("location.hash = '#/operate/digital'")
+    resize(1366, 700)
+    b.wait("document.querySelector('.st-main').dataset.opLayout === 'two'", 8)
+    time.sleep(1.5)                     # the layout settles; scope rows keep arriving
+    frame_js("document.querySelector('.grid').scrollTop = 0; true")   # a fresh look: earlier steps scrolled the pane
+    time.sleep(0.3)
+    check("7. FT8 at 1366 x 700: Controls closed, default 2D",
+          (frame_js("document.documentElement.classList.contains('pane-open')"), frame_js("!!scope.d3?.on")), (False, False))
+    wf = b.js(WF_VISIBLE)
+    check("  at least 80 CSS px of waterfall on screen", (wf >= 80, round(wf)), (True, round(wf)))
+    check("  and the spectrum above it, on screen", frame_js(
+        "(() => { const r = document.querySelector('#spectrum').getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; })()"), True)
+    check("  the pane switch and the band strip share a row (they overlap vertically)",
+          b.js("(() => { const s = document.querySelector('#op-switch').getBoundingClientRect(), "
+               "k = document.querySelector('#op-bands').getBoundingClientRect(); return k.top < s.bottom && s.top < k.bottom && k.left >= s.right; })()"), True)
+    check("  PO, SWR and ALC still on screen, with their values",
+          frame_js("[...document.querySelectorAll('.tx-meters .tv')].map((e) => { const r = e.getBoundingClientRect(); "
+                   "return r.height > 0 && r.bottom <= innerHeight && getComputedStyle(e).visibility !== 'hidden'; })"), [True, True, True])
+
+    # 8. At 390 x 844 the first full callsign row ends at or above y = 422:
+    # Operate as the phone's bar opens it (Auto, no mode sub-row: the plan's
+    # baseline; an explicit FT8 pick adds the mode row above).
+    b.js("location.hash = '#/operate'")
+    resize(390, 844)
+    b.wait("document.querySelector('.st-main').dataset.opLayout === 'one'", 8)
+    b.js("document.querySelector('#op-switch [data-sw=\"roster\"]')?.click()")
+    time.sleep(0.8)
+    row = b.js(FIRST_ROW)
+    check("  the band chips: one row, every band there, the band being decoded in view", b.js(
+        "(() => { const r = document.querySelector('#op-bands .bs-cells'), c = [...r.querySelectorAll('.bs-cell')], cur = r.querySelector('.bs-decoding'); "
+        "const tops = new Set(c.map((e) => Math.round(e.getBoundingClientRect().top))); const a = cur.getBoundingClientRect(), b = r.getBoundingClientRect(); "
+        "return [tops.size, c.length >= 10, a.left >= b.left && a.right <= b.right]; })()"), [1, True, True])
+    check("8. 390 x 844: the first callsign row ends at y <= 422", (row is not None and 0 < row <= 422, row), (True, row))
+    check("  the filters are one labelled control, with how many are on",
+          b.js("(() => { const s = document.querySelector('#view-addon-roster .rs-filters > summary'); return s ? s.textContent.trim() : null; })()"),
+          "Filters")
+    check("  Reply asks JTDX to answer, still said",
+          "Reply asks JTDX to answer" in (b.js("document.querySelector('#view-addon-roster .rs-hint')?.textContent") or ""), True)
+    resize(1300)
 finally:
     b.close()
     stop(front)

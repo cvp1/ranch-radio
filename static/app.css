@@ -892,11 +892,50 @@ html.pane .tm .tp { grid-area: peak; display: block; font: 500 11px var(--mono);
 html.pane .tm .tp.bad { color: var(--tx); }
 html.pane body:not(.tx) .tm .tv { color: var(--muted); }
 html.pane .tm:has(#m-swr.bad) .tv { color: var(--tx); }
+/* A short pane (2026-12-19, slice 05: at 1366 x 700 the waterfall was off
+   the bottom): PO, SWR and ALC stay on screen at full strength with their
+   values and peaks, each on one line above a thinner bar. Same elements,
+   same colours, no reflow when keying: only the sizes change. */
+@media (max-height: 720px) {
+  html.pane .tx-meters { gap: 10px; padding-top: 5px; }
+  html.pane .tm { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "label value peak" "bar bar bar"; gap: 3px 6px; }
+  html.pane .tm .label { font-size: 11px; }
+  html.pane .tm .tv { font-size: 16px; }
+  html.pane .tm .bar { height: 7px; }
+  html.pane .tm .tp { min-height: 0; align-self: end; }
+  html.pane .smeter { height: 28px; }
+  /* The scope's secondary options behind a toggle that names the mode in
+     force; the spans stay. Opened, they take a row of their own. */
+  html.pane .scope-more-toggle { display: inline-flex; }
+  html.pane .scope-more:not(.open) { display: none; }
+  html.pane .scope-more.open { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 6px; }
+  html.pane .scope-head { flex-wrap: wrap; }
+}
+.scope-more { display: contents; }
+.scope-more-toggle { display: none; }
 html.pane .grid > .scope { flex: 1 0 220px; display: flex; flex-direction: column; padding: 8px; }
 html.pane .scope-head { margin-bottom: 6px; gap: 6px; }
 html.pane .scope-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 html.pane #spectrum { flex: 2 1 0; height: auto; min-height: 0; }
 html.pane #waterfall { flex: 3 1 0; height: auto; min-height: 0; }
+/* A short pane (slice 05, with the block above): the scope takes the room
+   the meters and its folded options gave back; its label word goes (the
+   spans say what the row is). Here, after the rules it changes. */
+@media (max-height: 720px) {
+  html.pane .grid > .scope { flex-basis: 268px; }
+  /* The VFO's head (lock, mode badges, ON AIR, HELD, SPLIT) beside the
+     frequency rather than a row above it; the badges wrap in their column. */
+  html.pane .vfo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+  html.pane .vfo > .freq { grid-column: 1; grid-row: 1; }
+  html.pane .vfo > .vfo-head { grid-column: 2; grid-row: 1; flex-direction: column; align-items: flex-end; gap: 4px; }
+  html.pane .vfo > .vfo-head .spacer { display: none; }
+  html.pane .vfo > .vfo-head .badges { justify-content: flex-end; flex-wrap: wrap; }
+  html.pane .vfo > :is(.freq-entry, .vfo-foot) { grid-column: 1 / -1; }
+  html.pane .scope-head > .label { display: none; }
+  html.pane .scope-head { flex-wrap: nowrap; }
+  html.pane .scope-head:has(.scope-more.open) { flex-wrap: wrap; }
+  html.pane .scope-head #spans { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+}
 html.pane .bandmode > .label { display: none; }
 html.pane .bandmode .chips { display: flex; flex-wrap: nowrap; gap: 4px; margin: 0 0 6px; overflow-x: auto; scrollbar-width: none; }
 html.pane .bandmode #modes { margin-bottom: 0; }

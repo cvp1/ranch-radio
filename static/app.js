@@ -326,6 +326,10 @@ function render() {
   document.querySelectorAll("#steps .chip").forEach((c) => on(c, +c.dataset.v === step));
   on($("#btn-center"), S.scope_mode === "center");
   on($("#btn-fixed"), S.scope_mode === "fixed");
+  // The short pane's scope toggle names the mode in force (slice 05).
+  const sm = S.scope_mode === "fixed" ? "Fixed" : "Center";
+  if ($("#btn-scope-more").textContent !== sm) $("#btn-scope-more").textContent = sm;
+  $("#btn-scope-more").setAttribute("aria-label", `Scope options: ${sm} now; Center, Fixed, 3D and the range`);
   on($("#btn-split"), S.split);
   on($("#btn-ab"), S.vfo === "B");
 
@@ -1832,6 +1836,11 @@ function buildControls() {
   $("#btn-center").onclick = () => setRadio("scope_mode", "center");
   $("#btn-fixed").onclick = () => setRadio("scope_mode", "fixed");
   $("#btn-3d").onclick = () => wf3d.set(!wf3d.on());
+  $("#btn-scope-more").onclick = () => {
+    const b = $("#btn-scope-more"), open = b.getAttribute("aria-expanded") !== "true";
+    b.setAttribute("aria-expanded", String(open));
+    $("#scope-more").classList.toggle("open", open);
+  };
   $("#btn-split").onclick = () => setRadio("split", !S.split);
   $("#btn-ab").onclick = () => setRadio("vfo", S.vfo === "A" ? "B" : "A");
   $("#btn-swap").onclick = () => send({ t: "swap" });

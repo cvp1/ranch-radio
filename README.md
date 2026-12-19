@@ -89,6 +89,12 @@ or larger.
 - **The Shack's cards** open each radio, Winlink, Mesh and add-on. **Now**
   lists the stations on the air that you need.
 - **Operate** puts the radio beside what the mode you are working needs.
+  On a short laptop screen the radio pane keeps the waterfall in view:
+  PO, SWR and ALC sit on one line each, Center, Fixed and 3D fold behind
+  the button that names the scope mode, and the pane switch shares the band
+  strip's row. On a phone the band chips swipe sideways, and the Roster's
+  filters sit behind **Filters** (its label counts the ones on). A narrow
+  Roster drops Distance first; the call card still shows it.
 - **On a phone** the tabs move to the bottom. **On a spare screen,** `#/wall`
   is a read-only wall view.
 - **Companion** (`#/home/companion`) fits a narrow window beside the
