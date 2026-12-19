@@ -30,7 +30,26 @@ Routing (slice 01): each row of the plan's table reads as it must.
   R12. reload keeps #/home/companion; a second window on #/home stays there;
       a focus change in one window reaches the other
   R13. storage blocked: Companion works and Use focuses for this window
-  R14. through all of it no radio got a command, and the station got none
+  R14. through all of it no radio got a command but the pressed STOP TX,
+       and the station got none
+
+Instruments (slice 02): the focus radio's readings, from its current socket.
+  I0. RX from its hello; the dial in MHz linking to its page; the meter with
+      its unit; the page lock; Open radio controls; waiting, then a frame
+  I1. ON AIR, then the socket closes: TX unknown at once, trace withdrawn, no
+      dial; reopened, a frame before any hello and a hello without tx stay
+      TX unknown; an explicit tx false reads RX
+  I2. the station link drops while the radio's socket stays: routes unknown,
+      its own readings stand, no stop claimed
+  I3. A transmitting, B selected: B reads RX and never shows A's trace; A's
+      ON AIR stays in the bar and in the other radios
+  I4. STOP TX all HF with A confirmed and B hanging: partial, named; B's new
+      socket gets the pending stop; both confirmed: latched; only tx_stop sent
+  I5. Space on a focused link or the page sends nothing
+  I6. a socket replaced inside 5 s: waiting, never the old trace
+  I7. frames stop: "Spectrum stopped" on the clock, with no frame to say it
+  I8. a radio without a scope: "No RF spectrum"
+  I9. the radio not answering its server: the reason, no reading
 
     python3 tests/companion_page_test.py [screenshot-dir]
 """
@@ -38,6 +57,7 @@ import json
 import os
 import shutil
 import sys
+import time
 
 os.environ["RANCH_RADIO_HOSTS"] = ""     # never this machine's own host files
 os.environ["RANCH_RADIO_OFFLINE"] = "1"
@@ -46,7 +66,7 @@ os.environ.pop("CC_OBS_TOKENS_FILE", None)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 from cdp_browser import Browser  # noqa: E402
-from fake_station import FakeStation  # noqa: E402
+from fake_station import FakeStation, scope_frame  # noqa: E402
 import testkit  # noqa: E402
 
 CHROME = (os.environ.get("CHROME") or shutil.which("chromium") or shutil.which("google-chrome")
@@ -241,6 +261,154 @@ try:
     check("R12 the other window's route did not follow", b.js(f"{sec}.location.hash"), "#/home")
     check("R12 this window's route did not follow either", b.js("location.hash"), "#/home/companion")
     b.js("document.querySelector('#second').remove()")
+
+    # ---------- Slice 02: the focus radio's readings, from its current socket only.
+    def ph():
+        return b.js("document.querySelector('#view-companion [data-k=phase]')?.textContent ?? null")
+
+    def wait_ph(want, timeout=10):
+        b.wait(f"document.querySelector('#view-companion [data-k=phase]')?.textContent === {json.dumps(want)}", timeout)
+        return ph()
+
+    def scope_state():
+        return b.js("(() => { const s = document.querySelector('#view-companion .cp-scope-slot'), "
+                    "n = document.querySelector('#view-companion [data-k=scope]'); "
+                    "return [s.hidden ? null : (s.firstChild ? s.firstChild.className : 'empty'), n.hidden ? '' : n.textContent]; })()")
+
+    def wait_scope(want, timeout=10):
+        b.wait(f"(() => {{ const s = document.querySelector('#view-companion .cp-scope-slot'), "
+               f"n = document.querySelector('#view-companion [data-k=scope]'); "
+               f"return JSON.stringify([s.hidden ? null : (s.firstChild ? s.firstChild.className : 'empty'), n.hidden ? '' : n.textContent]) "
+               f"=== {json.dumps(json.dumps(want, separators=(',', ':')))}; }})()", timeout)
+        return scope_state()
+
+    click("#view-companion .cp-use[data-id='a']") if b.js("!!document.querySelector(\"#view-companion .cp-use[data-id='a']\")") else None
+    wait_line("fixed", "Fixed IC-7300 4533")
+    cmds0 = len(st.commands())
+    check("I0 A reads RX from its hello", wait_ph("RX"), "RX")
+    check("I0 the dial, in MHz, links to its page", b.js(
+        "(() => { const d = document.querySelector('#view-companion [data-k=dial]'); return [d.textContent, d.getAttribute('href')]; })()"),
+        ["14.074.000MHz", "#/a"])
+    check("I0 the meter has its unit", b.js("document.querySelector('#view-companion [data-k=meter]').textContent"), "S5")
+    check("I0 the page lock is mirrored", b.js("document.querySelector('#view-companion [data-k=lock]').textContent"), "Page tuning locked")
+    check("I0 Open radio controls goes to the focus radio's page", b.js(
+        "document.querySelector('#view-companion [data-k=open]').getAttribute('href')"), "#/a")
+    check("I0 no scope frame yet: waiting", wait_scope([None, "Waiting for RF spectrum"]), [None, "Waiting for RF spectrum"])
+    st.radio("a", scope_frame(peak=80))
+    check("I0 a frame on this socket: the spectrum shows", wait_scope(["mc-scope", ""]), ["mc-scope", ""])
+
+    # I1. The red case: transmitting, then the socket goes.
+    st.radio("a", {"t": "state", "d": {"tx": True, "po": 143}})
+    check("I1 A on the air", wait_ph("ON AIR"), "ON AIR")
+    check("I1 power with its unit", b.js("document.querySelector('#view-companion [data-k=meter]').textContent"), "50 W")
+    st.radio_hello["a"] = lambda: None              # its next socket says nothing
+    st.close_radio("a")
+    check("I1 socket closed: TX unknown at once", wait_ph("TX unknown", 3), "TX unknown")
+    check("I1 socket closed: the trace is withdrawn", wait_scope([None, "Waiting for RF spectrum"], 3), [None, "Waiting for RF spectrum"])
+    check("I1 socket closed: no dial (what is seen)", b.js("document.querySelector('#view-companion [data-k=dial]').innerText"), "—")
+    testkit.wait_for(lambda: st.connected("a"), 10)
+    st.radio("a", scope_frame(peak=80))              # a frame before any hello on the new socket
+    time.sleep(0.6)                                  # a quiet window: the frame must not count as a hello
+    check("I1 reopened, no hello: still TX unknown, not RX", ph(), "TX unknown")
+    hello_no_tx = {"t": "hello", "state": {"freq": 14_074_000, "mode": "USB", "connected": True, "smeter": 60},
+                   "config": {"caps": {"freq": [1_800_000, 54_000_000], "max_watts": 100}, "tx_stopped": None}}
+    st.radio("a", hello_no_tx)
+    b.wait("document.querySelector('#view-companion [data-k=dial]').textContent.startsWith('14.074')", 5)
+    check("I1 a hello without tx: TX unknown, not RX", ph(), "TX unknown")
+    st.radio("a", {"t": "state", "d": {"tx": False}})
+    check("I1 an explicit tx false: RX", wait_ph("RX"), "RX")
+    st.radio("a", scope_frame(peak=90))
+    check("I1 a frame on the current socket: the spectrum shows again", wait_scope(["mc-scope", ""]), ["mc-scope", ""])
+    st.radio_hello["a"] = radio_hello(14_074_000)
+
+    # I6. Replaced inside five seconds: the old trace is not shown as live.
+    st.close_radio("a")
+    testkit.wait_for(lambda: st.connected("a"), 10)
+    wait_ph("RX")
+    check("I6 replaced within 5 s: waiting, not the old trace", scope_state(), [None, "Waiting for RF spectrum"])
+    st.radio("a", scope_frame(peak=70))
+    wait_scope(["mc-scope", ""])
+    # I7. Frames stop: said within the 5 s window plus a clock tick, with no frame to say it.
+    check("I7 frames stopped: said", wait_scope([None, "Spectrum stopped"], 9), [None, "Spectrum stopped"])
+    st.radio("a", scope_frame(peak=60))
+    check("I7 a frame again: shown on the next tick", wait_scope(["mc-scope", ""], 3), ["mc-scope", ""])
+
+    # I9. The radio not answering its server: the reason, no reading.
+    st.radio("a", {"t": "state", "d": {"connected": False}})
+    check("I9 not answering: TX unknown", wait_ph("TX unknown"), "TX unknown")
+    check("I9 the reason is said", b.js("document.querySelector('#view-companion .cp-why').textContent"), "The radio isn't answering its server")
+    check("I9 no meter reading, a dash", b.js("document.querySelector('#view-companion [data-k=meter]').textContent"), "—")
+    st.radio("a", {"t": "state", "d": {"connected": True}})
+    wait_ph("RX")
+
+    # I3. A transmitting, B selected: B reads RX; A's ON AIR stays in the bar.
+    st.radio("a", {"t": "state", "d": {"tx": True, "po": 143}})
+    wait_ph("ON AIR")
+    click("#view-companion .cp-use[data-id='b']")
+    check("I3 B reads RX", wait_ph("RX"), "RX")
+    check("I3 B's trace or none, never A's", b.js(
+        "(() => { const c = document.querySelector('#view-companion .cp-scope-slot').firstChild; return !c || c === mission.scopes.b?.el; })()"), True)
+    check("I3 A's ON AIR is still in the rig bar", b.js(
+        "!document.querySelector(\"#rig-bar .rb-rig[data-id='a'] .rb-air\").hidden"), True)
+    check("I3 and in Companion's other radios", b.js(
+        "document.querySelector(\"#view-companion .cp-rig[data-id='a'] .cp-rig-reading\").textContent.startsWith('ON AIR')"), True)
+    shot("companion-480-a-tx-b-focus")
+    st.radio("a", {"t": "state", "d": {"tx": False}})
+
+    # I2. The station link drops while B's socket stays: routes unknown, B's own readings stand.
+    st.close_station(refuse=True)
+    check("I2 station down: shared unknown", wait_line("shared", "Shared destination unknown"), "Shared destination unknown")
+    check("I2 station down: B's socket still says RX", ph(), "RX")
+    check("I2 no stop claimed", b.js("document.querySelector('#view-companion [data-k=stop]').hidden"), True)
+    st.station_down = False
+    wait_line("shared", "Shared 4532 → IC-7300 for new clients · Different radio", 15)
+
+    # I5. Space on a focused link, and on the page: nothing keys, nothing is sent.
+    n = len(st.commands())
+    b.js("document.querySelector('#view-companion [data-k=open]').focus()")
+    for t in ("keyDown", "keyUp"):
+        b.call("Input.dispatchKeyEvent", type=t, key=" ", code="Space", windowsVirtualKeyCode=32, **({"text": " "} if t == "keyDown" else {}))
+    b.js("document.activeElement.blur()")
+    for t in ("keyDown", "keyUp"):
+        b.call("Input.dispatchKeyEvent", type=t, key=" ", code="Space", windowsVirtualKeyCode=32, **({"text": " "} if t == "keyDown" else {}))
+    check("I5 Space in Companion sends nothing", st.commands()[n:], [])
+
+    # I4. STOP TX all HF: A confirms, B hangs; success only with both.
+    check("I4 no command reached a radio before the press", st.commands()[cmds0:], [])
+    click("#rig-bar .rb-stop-btn")
+    testkit.wait_for(lambda: any(m.get("t") == "tx_stop" for m in st.commands("b")), 5)
+    check("I4 the press sent STOP TX to both", sorted({rid for rid in ("a", "b") if any(m.get("t") == "tx_stop" for m in st.commands(rid))}), ["a", "b"])
+    st.radio("a", {"t": "tx_stop", "stopped": {"at": 1, "by": "station"}})
+    b.wait("document.querySelector('#rig-bar .rb-stop-state').dataset.state === 'partial'", 5)
+    check("I4 partial: not TX STOPPED", b.js("document.querySelector('#rig-bar .rb-stop-state').textContent.includes('TX STOPPED')"), False)
+    check("I4 partial: B named as not reached", b.js("document.querySelector('#rig-bar .rb-stop-state').textContent.includes('G90 not reached')"), True)
+    check("I4 Companion says the focus radio's stop is not confirmed", b.wait(
+        "document.querySelector('#view-companion [data-k=stop]').textContent.startsWith('STOP TX not reached')", 5) and True, True)
+    shot("companion-480-stop-partial")
+    st.close_radio("b")                             # B comes back: the intent is re-sent on its hello
+    testkit.wait_for(lambda: st.radio_connects.get("b", 0) >= 2 and st.connected("b"), 10)
+    testkit.wait_for(lambda: sum(m.get("t") == "tx_stop" for m in st.commands("b")) >= 2, 5)
+    check("I4 B's new socket got the pending STOP TX", sum(m.get("t") == "tx_stop" for m in st.commands("b")) >= 2, True)
+    st.radio("b", {"t": "tx_stop", "stopped": {"at": 2, "by": "station"}})
+    check("I4 both confirmed: TX STOPPED", b.wait("document.querySelector('#rig-bar .rb-stop-state').textContent === 'TX STOPPED'", 5) and True, True)
+    check("I4 Companion: latched, Resume on its page", b.wait(
+        "document.querySelector('#view-companion [data-k=stop]').textContent === 'STOP TX latched · Resume is on its page'", 5) and True, True)
+    check("I4 only STOP TX ever went to a radio: no key, no tune, no resume",
+          sorted({m.get("t") for m in st.commands()[cmds0:]}), ["tx_stop"])
+    for rid in ("a", "b"):                          # resumed at the radios, as from their own pages
+        st.radio(rid, {"t": "tx_stop", "stopped": None})
+    b.wait("document.querySelector('#view-companion [data-k=stop]').hidden || "
+           "document.querySelector('#view-companion [data-k=stop]').textContent.includes('resumed')", 5)
+    b.js("localStorage.removeItem('rr-stop-intent')")
+
+    # I8. A radio with no scope: said so, not "waiting".
+    st.radio("b", {"t": "config", "config": {"caps": {"freq": [1_800_000, 54_000_000], "max_watts": 100, "scope": False}, "tx_stopped": None}})
+    check("I8 unsupported: No RF spectrum", wait_scope([None, "No RF spectrum"]), [None, "No RF spectrum"])
+    shot("companion-480-no-scope")
+    st.radio("b", {"t": "config", "config": {"caps": {"freq": [1_800_000, 54_000_000], "max_watts": 100}, "tx_stopped": None}})
+    click("#view-companion .cp-use[data-id='a']")
+    wait_line("fixed", "Fixed IC-7300 4533")
+    st.sent.clear()                                 # R14 below counts from here: STOP TX was the press above
 
     # R14. Not one command to any radio, and none to the station.
     check("R14 radios got no command", st.commands(), [])

@@ -22,6 +22,10 @@ their list and snapshots, and keeps what they send). Checks:
   3. at 390 the switcher's Radio, by keyboard (Enter), shows the radio pane
      alone; Space on QSO brings the log entry back; the choice of an add-on
      is kept per mode (operate.tab.phone), Radio for this visit only
+  5. (Companion) PTT held in the radio pane, then #/home/companion: released
+     as in 1, and Companion shows the radio receiving with its spectrum
+  6. 20 round trips Companion, Shack, Wall, Operate: one spectrum canvas, the
+     same frame, draft and Listen; nothing sent to the radio
 
     python3 tests/operate_widths_page_test.py
 """
@@ -259,6 +263,51 @@ try:
     check("  nothing went to the radio from the frame or the station page meanwhile",
           (radio_cmds(frame_js(f"window.__sent.slice({nf})")), radio_cmds(b.js(f"window.__sent.slice({ns})"))), ([], []))
     check("  and no add-on command", b.js("window.__addonSent.filter((m) => m.do !== 'lookup').length"), 0)
+
+    # 5. (Companion, 2026-12-19) PTT held in the radio pane, then Companion:
+    # the radio pane goes and its blur releases PTT, as in 1.
+    frame_js("document.querySelector('#btn-arm').click()")
+    frame_wait("document.querySelector('#btn-arm').getAttribute('aria-checked') === 'true'", 5)
+    b.js(f"{FRAME}.focus()")
+    frame_js("document.activeElement && document.activeElement.blur(); window.focus(); true")
+    n5 = len(frame_js("window.__sent"))
+    key("Space", "keyDown")
+    keyed = frame_wait("document.body.classList.contains('tx')", 5)
+    b.js("location.hash = '#/home/companion'")
+    b.wait("!document.querySelector('#view-companion').hidden", 5)
+    released = frame_wait("!document.body.classList.contains('tx')", 5)
+    key("Space", "keyUp")
+    time.sleep(0.3)
+    check("5. PTT held, then Companion: released (set tx false), the radio receiving",
+          (keyed, released, [m["v"] for m in radio_cmds(frame_js(f"window.__sent.slice({n5})")) if m["k"] == "tx"]),
+          (True, True, [True, False]))
+    check("  Companion shows the radio's spectrum, receiving", (
+        b.wait("document.querySelector('#view-companion [data-k=phase]')?.textContent === 'RX'", 5) and True,
+        b.wait("!!document.querySelector('#view-companion .cp-scope-slot canvas.mc-scope')", 10) and True), (True, True))
+    frame_js("document.querySelector('#btn-arm').click()")
+    frame_wait("document.querySelector('#btn-arm').getAttribute('aria-checked') === 'false'", 5)
+
+    # 6. 20 round trips Companion -> Shack -> Wall -> Operate: the same frame,
+    # draft and Listen; one spectrum canvas for the one radio; nothing sent.
+    nf, ns = len(frame_js("window.__sent")), len(b.js("window.__sent"))
+    canvases = set()
+    for _ in range(20):
+        for h, ready in (("#/home/companion", "!document.querySelector('#view-companion').hidden"),
+                         ("#/home", "!document.querySelector('#view-home').hidden"),
+                         ("#/wall", "document.body.classList.contains('wall')"),
+                         ("#/operate/phone", "!document.querySelector('#view-operate').hidden")):
+            b.js(f"location.hash = {json.dumps(h)}")
+            b.wait(ready, 5)
+            canvases.add(b.js("document.querySelectorAll('canvas.mc-scope').length"))
+    b.wait("!document.querySelector('#view-operate').hidden", 5)
+    check("6. 20 round trips: one spectrum canvas throughout", sorted(canvases), [1])
+    check("  the same frame, the same draft, still listening",
+          (frame_js("window.__widthMarker"),
+           b.js("document.querySelector('#view-addon-qso .qso-f[data-k=\"comment\"]').value"),
+           frame_js("rrFrame.listening() && audio.ctx.state")),
+          ("kept", "good signal, 2 el yagi", "running"))
+    check("  nothing went to the radio meanwhile",
+          (radio_cmds(frame_js(f"window.__sent.slice({nf})")), radio_cmds(b.js(f"window.__sent.slice({ns})"))), ([], []))
 finally:
     b.close()
     stop(front)
