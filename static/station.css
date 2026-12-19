@@ -435,6 +435,8 @@ a.rb-tag { text-decoration: none; }
   background: rgba(255,77,94,.18); color: #ffd0d5; font: 700 12px var(--mono); cursor: pointer; }
 .mc-air-row button:hover { background: #ff4d5e; color: #fff; }
 .mc-needs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+/* Companion's door on the Shack (2026-12-19); slice 06 places it by the focus radio. */
+.mc-companion { grid-column: 1 / -1; justify-self: start; font-size: 13px; color: var(--muted); }
 .mc-need { padding: 5px 12px; border-radius: 999px; font: 600 13px var(--sans); text-decoration: none;
   border: 1px solid var(--line-hi, var(--line)); color: var(--text); background: rgba(255,255,255,.03);
   transition: transform .15s, border-color .15s; }

@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="static/modules.css">
 <link rel="stylesheet" href="static/chat.css">
 <link rel="stylesheet" href="static/callcard.css">
+<link rel="stylesheet" href="static/companion.css">
 <link rel="stylesheet" href="static/themes.css">
 <script src="static/theme.js"></script>
 </head>
@@ -61,6 +62,7 @@
     <div class="mc-band">
       <div class="mc-air" id="mc-air" aria-live="polite"></div>
       <div class="mc-needs" id="mc-needs" aria-live="polite"></div>
+      <a class="mc-companion" id="mc-companion" href="#/home/companion" title="The focus radio, where apps' CAT goes, in a narrow window">Companion</a>
     </div>
     <!-- Now: fresh decodes with strong needs, a click is the Roster's own
          Reply; Log: the needs index's totals, opening the Logbook tab (UX
@@ -71,6 +73,22 @@
     </div>
     <div class="mc-lanes" id="st-cards"></div>
     <p class="st-help" id="st-help"></p>
+  </section>
+
+  <!-- Companion (static/companion.js, 2026-12-19): the station in a narrow
+       window beside the program running the contact. station.js fills it. -->
+  <section class="st-view" id="view-companion" aria-labelledby="cp-title" hidden>
+    <div class="cp-top">
+      <h2 id="cp-title">Companion</h2>
+      <a class="cp-exit" href="#/home">Shack</a>
+    </div>
+    <div id="cp-status" role="status" hidden></div>
+    <div id="cp-radio"></div>
+    <div id="cp-scope"></div>
+    <div id="cp-route"></div>
+    <div id="cp-reports"></div>
+    <div id="cp-antenna"></div>
+    <div id="cp-rigs" hidden></div>
   </section>
 
   <!-- Operate (UX plan PR 2b): the band strip (static/bands.js) over the
@@ -335,9 +353,11 @@
 <script src="static/common.js"></script>
 <script src="static/mission.js"></script>
 <script src="static/ui/radio-context.js"></script>
+<script src="static/ui/companion.js"></script>
 <script src="static/ui/operate-layout.js"></script>
 <script src="static/ui/bottom-nav.js"></script>
 <script src="static/ui/antenna-advice.js"></script>
+<script src="static/companion.js"></script>
 <script src="static/station.js"></script>
 <script src="static/winlink.js"></script>
 <script src="static/basemaps.js"></script>

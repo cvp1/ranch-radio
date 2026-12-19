@@ -16,6 +16,13 @@ const station = (() => {
   // The station's antennas view (antennas.py view(), 2026-12-16): which antenna
   // each radio's mechanical switch is on, and the model's advice. null: none.
   let antennas = null;
+  // What the current station socket's hello said about the shared rigctl
+  // port (Companion, 2026-12-19). sharedPort above keeps an old value when a
+  // message leaves the field out, and starts at 0, which means "no shared
+  // port": neither is proof. synced: this socket's hello is in. port: the
+  // value it (or a later radios message on it) gave, undefined when it said
+  // nothing (an older station). Both reset when the socket opens or closes.
+  const hailed = { synced: false, port: undefined };
   // Mesh is up while any of its nodes is; meshDown names the ones that are not.
   // Every node's status event used to set meshConnected, whichever node sent
   // it: with two nodes, one whose cable was out overnight (2026-11-22) said
@@ -81,6 +88,11 @@ const station = (() => {
     for (const d of addons.list()) {
       items.push({ id: d.name, label: d.label, group: d.group, ...(addons.tab(d.name) || {}), ...(folded.has(d.name) ? { folded: true } : {}) });
     }
+    // Companion (2026-12-19): the station's own view, so it is here whatever
+    // add-ons there are. Its route has two parts so it never meets a radio's
+    // or an add-on's name.
+    items.push({ id: COMPANION, label: "Companion", group: "tools",
+      title: "Companion: the focus radio and where apps' CAT goes, for a narrow window beside another program" });
     const end = modules.enabled() ? [{ id: "modules", label: "Modules", title: "Every module: what's on, what it needs, add or remove" }] : [];
     const nav = $("#st-nav");
     // Off or disconnected members leave the bar (nav.js tucks them); the Shack
@@ -218,7 +230,7 @@ const station = (() => {
     const addon = addons.list().find((d) => d.name === r);
     if ((r === "winlink" && !wlOn) || (r === "mesh" && !meshOn) || (r === "packet" && !packet.configured)
         || (r === "modules" && !modules.enabled())) r = "home";
-    if (!radio && !addon && !plan && !["home", "winlink", "mesh", "packet", "modules"].includes(r)) r = "home";
+    if (!radio && !addon && !plan && !["home", "winlink", "mesh", "packet", "modules", COMPANION].includes(r)) r = "home";
     for (const v of document.querySelectorAll(".st-view")) v.hidden = true;
     applyLayout(plan);
     wall.show(r === "wall");
@@ -253,6 +265,10 @@ const station = (() => {
     } else if (addon) {
       $(`#view-addon-${r}`).hidden = false;
       document.title = `${addon.label} · ${cfg.name || "Station"}`;
+    } else if (r === COMPANION) {
+      $("#view-companion").hidden = false;
+      cpView.mount($("#view-companion"));
+      document.title = `Companion · ${cfg.name || "Station"}`;
     } else {
       $(`#view-${r}`).hidden = false;
       if (r === "mesh") { meshUnread = 0; }
@@ -268,6 +284,7 @@ const station = (() => {
     renderNav();
     renderBar();
     if (r === "home") renderCards();
+    if (r !== COMPANION) cpView.hide();
     refreshWlCounts();                    // unread mail is the bell's on every view (at most once a minute)
   }
 
@@ -1153,7 +1170,7 @@ const station = (() => {
     attentionChanged();           // a radio gone, back, stopped, not answering: the bell's too
     if (barQueued) return;
     barQueued = true;
-    requestAnimationFrame(() => { barQueued = false; drawBar(); });
+    requestAnimationFrame(() => { barQueued = false; drawBar(); drawCompanion(); });
   }
 
   function drawBar() {
@@ -1481,6 +1498,46 @@ const station = (() => {
     const legend = el("div", "ap-legend", `Bearing from here, 30° sectors; dB is the pick's margin. ` +
       `Outlined: the other antenna is modeled better there.${a.generated ? ` Model of ${a.generated.slice(0, 10)}.` : ""}`);
     pop.append(legend);
+  }
+
+  // ---------- Companion (#/home/companion, 2026-12-19)
+  //
+  // A narrow window beside the program running the contact: which radio the
+  // station acts on, and where CAT goes. The focus radio's own port and the
+  // shared port are two destinations: the shared one takes a NEW client to
+  // the radio the station put there (station.py primary(): the one connected
+  // longest), and the focus never moves it. Nothing here sends: Use is
+  // setFocus, the bar's own; every reading comes from the sockets this page
+  // already has. static/ui/companion.js decides, static/companion.js draws.
+  const COMPANION = "home/companion";
+  const cpView = companionView.create();
+
+  function companionModel() {
+    const fn = globalThis.RRUI?.companionRoute;
+    const pref = focusPref();
+    const rt = fn ? fn({ radios, preferredId: pref, sharedPort: hailed.port, synced: hailed.synced })
+      : { focusId: focusId(), fallback: false, fixed: null, remote: null, shared: null, targetId: null, different: false };
+    const names = Object.fromEntries(radios.map((r) => [r.id, r.name]));
+    const words = globalThis.RRUI?.companionWords
+      ? RRUI.companionWords(rt, names, pref, hailed.synced)
+      : { focus: names[rt.focusId] || null, fixed: "Fixed port unknown", shared: "Shared destination unknown", kept: "" };
+    const f = radios.find((r) => r.id === rt.focusId) || null;
+    const linkDown = !ws || ws.readyState !== 1 || !hailed.synced;
+    const status = linkDown ? "No link to the station: routing and readings are not current"
+      : !present().length ? "No HF radio connected" : "";
+    const others = radios.filter((r) => r.id !== rt.focusId).map((r) => {
+      const S = (r.present && live[r.id]?.helloWs && live[r.id]?.S) || {};
+      return { id: r.id, name: r.name, present: !!r.present,
+        reading: !r.present ? "offline" : S.connected === false ? "no answer" : S.freq ? fmtFreq(S.freq) : "" };
+    });
+    return { route: rt, words, status, statusLevel: linkDown ? "alarm" : status ? "warn" : "",
+      focus: f ? { id: f.id, name: f.name, present: !!f.present } : null, others, use: setFocus };
+  }
+
+  // Once a frame, with the rig bar (renderBar), and only while it is shown.
+  function drawCompanion() {
+    if (route() !== COMPANION) return;
+    cpView.update(companionModel());
   }
 
   // ---------- STOP TX for every HF radio (UX plan PR 1b, 2026-11-19)
@@ -2361,10 +2418,12 @@ const station = (() => {
     // The socket's life, for what a snapshot from it may still offer (the
     // Roster's Reply: static/addons/roster.js) and for who this page is
     // (static/auth.js asks again after a reconnect). 2026-12-12.
-    ws.onopen = () => { wsBackoff = 500; setConn(true); dispatchEvent(new Event("rr:station-open")); };
+    ws.onopen = () => { wsBackoff = 500; hailed.synced = false; hailed.port = undefined; setConn(true); dispatchEvent(new Event("rr:station-open")); };
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.t === "hello") {
+        hailed.synced = true;
+        hailed.port = "shared_port" in m ? m.shared_port : undefined;
         cfg = m.config || {};
         $("#st-name").textContent = cfg.name || "Station";
         showIdentity(cfg);
@@ -2384,6 +2443,7 @@ const station = (() => {
         antennas = m.antennas || null;
         renderBar();
       } else if (m.t === "radios") {
+        if (hailed.synced && "shared_port" in m) hailed.port = m.shared_port;   // the station's own list: authoritative
         applyRadios(m);
       } else if (m.t === "winlink") {
         winlink.event(m);
@@ -2427,7 +2487,10 @@ const station = (() => {
     };
     ws.onclose = () => {
       ws = null;
+      hailed.synced = false;
+      hailed.port = undefined;
       setConn(false);
+      renderBar();                // Companion: the route is not known now
       dispatchEvent(new Event("rr:station-closed"));
       setTimeout(connect, wsBackoff);
       wsBackoff = Math.min(wsBackoff * 2, 5000);

@@ -102,9 +102,10 @@ try:
         b.goto(f"http://127.0.0.1:{WEB}/?v=tabs")
         b.wait("document.querySelector('#conn')?.textContent.includes('Connected')")
         check("tab bar shown", bool(b.wait(f"({VISIBLE})('#st-nav')")), True)
-        check("tabs: Shack, the radio and Winlink",
+        # Companion (2026-12-19) is the station's own Tools item, on every station.
+        check("tabs: Shack, the radio, Winlink and Companion",
               b.js("[...document.querySelectorAll('#st-nav .st-tab')].map((a) => a.querySelector('span').textContent.trim())"),
-              ["Shack", "IC-7300", "Winlink"])
+              ["Shack", "IC-7300", "Winlink", "Companion"])
         check("radio tab first: Winlink panel not shown", b.js(f"({VISIBLE})('#winlink')"), False)
         check("radio tab first: the radio's page shown", b.js(f"({VISIBLE})('#view-radio')"), True)
         b.js("document.querySelector('#st-nav a[href=\"#/winlink\"]').click()")
