@@ -256,10 +256,38 @@ try:
 
     # H6. A new station link: the old snapshot waits for the new one.
     world["rose"] = {**world["rose"], "heard": heard_index(extra=[[0, 0, 2, 0, 0, 9, 0, 0, 300, "N9ABH"]])}
+    st.radio("b", {"t": "state", "d": {"tx": True, "po": 100}})
+    b.wait("!!document.querySelector('#rig-bar .rb-rig.tx .rb-air:not([hidden])')", 5)
+    b.js("document.querySelector('.cp-model').open = true; document.querySelector('.cp-a-edit').click()")
+    b.wait("!!document.querySelector('#st-ant-pop .ap-opts button:enabled')", 5)
     st.close_station(refuse=True)
     check("H6 link down: waiting, not the old count", wait_text(PEAK, "Waiting for reports", 5), "Waiting for reports")
+    cached = "cached · station offline"
+    check("H6 cached record retains its age", "Fan dipole · " in q(".cp-a-now") and cached in q(".cp-a-now"), True)
+    check("H6 cached estimate", cached in q(".cp-model summary"), True)
+    check("H6 open panel marked offline", cached in q("#st-ant-pop"), True)
+    check("H6 cannot edit", b.js("document.querySelector('.cp-a-edit').disabled && "
+          "document.querySelectorAll('#st-ant-pop .ap-opts button:disabled').length === 2"), True)
+    b.js("document.querySelector('#st-ant-pop .ap-opts button:last-child').click()")
+    check("H6 B still transmitting", q(".rb-rig.tx .rb-air", "hidden"), False)
+    check("H6 open panel leaves the safety strip clear", b.js(
+        "document.querySelector('#st-ant-pop').getBoundingClientRect().top >= "
+        "document.querySelector('#rig-bar').getBoundingClientRect().bottom"), True)
+    shot("companion-offline-panel")
+    world["antennas"] = {**ANTENNAS, "advice": None,
+                         "radios": {"a": {"options": ["fan", "vert"], "current": "vert", "since": SINCE}}}
     st.station_down = False
     check("H6 the new hello's snapshot", wait_text(PEAK, "NE · 9 of 15 reports", 15), "NE · 9 of 15 reports")
+    check("H6 replacement record", q(".cp-a-now").startswith("Vertical · ") and cached not in q(".cp-ant"), True)
+    check("H6 old advice gone", "2.1 dB" in q(".cp-model"), False)
+    check("H6 open panel fresh and editable", b.js("!document.querySelector('.cp-a-edit').disabled && "
+          "!!document.querySelector('#st-ant-pop .ap-opts button:enabled') && "
+          "document.querySelector('#st-ant-pop .ap-now').textContent.includes('Vertical')"), True)
+    check("H6 no antenna write", st.station_sent, [])
+    b.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+    check("H6 B still on air after station reconnect", q(".rb-rig.tx .rb-air", "hidden"), False)
+    st.radio("b", {"t": "state", "d": {"tx": False}})
+    world["antennas"] = ANTENNAS
 
     # H7 (unknown). The switch not known.
     st.station({"t": "antennas", "antennas": {**ANTENNAS, "radios": {"a": {"options": ["fan", "vert"], "current": None, "since": None}}}})

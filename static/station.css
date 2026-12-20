@@ -393,7 +393,12 @@ a.rb-tag { text-decoration: none; }
 .rb-ant.offband { color: var(--warm); border-color: rgba(var(--warm-rgb), .6); }
 .rb-ant.differs:not(.unknown)::after { content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px;
   border-radius: 50%; background: var(--accent); }
-.st-ant-pop { gap: 8px; }
+/* Anchor to the main area so a wrapping rig bar always stays clear. */
+.st-ant-pop { position: absolute; top: 6px; max-height: calc(100% - 12px); gap: 8px; }
+@media (max-width: 700px) {
+  .st-ant-pop { max-height: calc(100% - 68px - env(safe-area-inset-bottom, 0px)); }
+}
+.st-ant-pop button:disabled { opacity: .6; cursor: default; }
 .ap-now { font: 600 13px var(--sans); color: var(--text); padding: 0 2px; }
 .ap-now.unknown { color: #1a1000; background: var(--warm); padding: 6px 8px; border-radius: 8px; }
 .ap-warn { font-size: 12.5px; color: var(--warm); padding: 0 2px; }

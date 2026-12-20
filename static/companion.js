@@ -278,12 +278,14 @@ const companionView = (() => {
     function drawAntenna(a, open) {
       parts.ant.hidden = !a;
       if (!a) return;
-      put(parts.aNow, a.now);
+      const suffix = a.cached ? " · cached · station offline" : "";
+      put(parts.aNow, a.now + suffix);
+      parts.aEdit.disabled = !!a.cached;
       parts.aNow.classList.toggle("unknown", !!a.unknown);
       put(parts.aWarn, a.warn || "");
       parts.aWarn.hidden = !a.warn;
       parts.aEdit.onclick = open;
-      put(parts.mSum, a.conf ? `Model estimate · ${a.conf}` : "Model estimate");
+      put(parts.mSum, (a.conf ? `Model estimate · ${a.conf}` : "Model estimate") + suffix);
       put(parts.mConf, a.note || "");
       parts.mConf.hidden = !a.note;
       const sig = JSON.stringify(a.rows);
