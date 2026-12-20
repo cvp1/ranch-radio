@@ -9,8 +9,8 @@ stops logging.
                   unicast relay) --> ledger (logsync_ledger, SQLite, with an
                   append-only ADIF safety copy written first)
            ledger --> one sender per destination, independent:
-                  Wavelog  api/qso, one QSO per call
-                  QRZ      ACTION=INSERT (never REPLACE)
+                  Wavelog  api/qso, one QSO per call (a correction: API v2 PATCH)
+                  QRZ      ACTION=INSERT (OPTION=REPLACE only for Send correction)
                   LoTW     tqsl -x -d -a compliant -l LOCATION -u FILE
            pulls  --> LoTW qso_qsl=no (receipts) and yes (confirmations),
                   QRZ FETCH, Wavelog get_contacts_adif (hand-typed QSOs)
@@ -96,6 +96,23 @@ def read_secret(path):
 
 _SCRUB = [re.compile(r"(?i)(password|passwd|key|api_key|apikey)(=|\":\s*\"|:\s*)[^&\s\"']+"),
           re.compile(r"https?://\S+")]
+
+
+def corrected(want, got):
+    """Whether a destination's record (got) holds the corrected report and
+    grid (want): every one of adif.CONTENT the correction carries. One it
+    leaves empty isn't compared (a destination may fill a grid from its own
+    lookup)."""
+    for k in adif.CONTENT:
+        w = (want.get(k) or "").strip().upper()
+        if w and (got.get(k) or "").strip().upper() != w:
+            return False
+    return True
+
+
+def shown(f):
+    """Report and grid for a held reason: 'RST_SENT=-05 RST_RCVD=-03 GRIDSQUARE=FN31'."""
+    return " ".join(f"{k}={(f.get(k) or '').strip() or '-'}" for k in adif.CONTENT)
 
 
 def scrub(text, secrets=(), cap=500):
@@ -576,6 +593,8 @@ class LogSync:
     async def _send_wavelog(self, rows):
         import aiohttp
         q = rows[0]
+        if q["correction"]:
+            return await self._correct_wavelog(q)
         w = self.cfg.wavelog
         key = self._secret(w["key_file"])             # before the attempting mark: a missing key holds, never strands
         payload = self.ledger.latest_adif(q["id"])
@@ -624,6 +643,7 @@ class LogSync:
             self.ledger.set(q["id"], dest, "held", "kept original",
                             f"{dest} kept the original record; edit it there ({detail})")
             self._alert(dest, "kept original", f"{dest} refused the correction for {q['call']} {q['ts']} as a duplicate")
+            self.ledger.reopen(q["id"], dest)
             return OK
         if dest == "wavelog" and self.ledger.siblings(q["id"], WAVELOG_DUP_WINDOW_S):
             self.ledger.set(q["id"], dest, "held", "duplicate window",
@@ -655,9 +675,13 @@ class LogSync:
         q = rows[0]
         key = self._secret(self.cfg.qrz["key_file"])
         payload = self.ledger.latest_adif(q["id"])
+        corr = bool(q["correction"])
+        data = {"KEY": key, "ACTION": "INSERT", "ADIF": payload}
+        if corr:
+            data["OPTION"] = "REPLACE"        # the operator's Send correction only: a first send never overwrites
         self.ledger.attempting([q["id"]], "qrz", payload)
         try:
-            f, _ = await self._qrz({"KEY": key, "ACTION": "INSERT", "ADIF": payload})
+            f, _ = await self._qrz(data)
         except _Http as e:
             self.last_error["qrz"] = f"HTTP {e.status}"
             self.ledger.set(q["id"], "qrz", "pending")
@@ -668,6 +692,8 @@ class LogSync:
             return RETRY
         self._crash("qrz")
         res, reason = f.get("RESULT", "").upper(), scrub(f.get("REASON", ""), self._secrets)
+        if corr and res in ("OK", "REPLACE"):
+            return await self._qrz_verify(q, f.get("LOGID", ""), payload, res)
         if res == "OK":
             self.ledger.set(q["id"], "qrz", "sent", None, f"LOGID {f.get('LOGID', '?')}")
             return OK
@@ -682,6 +708,118 @@ class LogSync:
             return OK
         self.ledger.set(q["id"], "qrz", "unknown", "no result", "QRZ answered without a RESULT")
         return RETRY
+
+    async def _qrz_verify(self, q, logid, payload, res):
+        """A correction QRZ answered: read it back (by LOGID) and count it sent
+        only when QRZ now holds the corrected report and grid."""
+        import aiohttp
+        want = adif.parse(payload, strict=False)[1][0]
+        opt = f"LOGIDS:{logid}" if logid.isdigit() else f"CALL:{q['call']},MAX:{QRZ_PAGE}"
+        try:
+            f, text = await self._qrz({"KEY": self._secret(self.cfg.qrz["key_file"]), "ACTION": "FETCH",
+                                       "OPTION": opt})
+            recs = adif.parse(text, strict=False)[1] if text else []
+        except (aiohttp.ClientError, TimeoutError, OSError, _Http, adif.AdifError) as e:
+            self._net_error("qrz", e)
+            self.ledger.set(q["id"], "qrz", "pending", "read-back", type(e).__name__)    # REPLACE again: idempotent
+            return RETRY
+        if f.get("RESULT", "").upper() == "AUTH":
+            self.ledger.set(q["id"], "qrz", "pending")
+            return self._hold("qrz", "auth", "QRZ refused the API key")
+        got = self._matches(recs).get(q["id"])
+        if got is not None and corrected(want, got):
+            self.ledger.set(q["id"], "qrz", "sent", None, f"corrected, read back (LOGID {logid or '?'})")
+            return OK
+        why = "not found on read-back" if got is None else f"still has {shown(got)}"
+        return self._not_corrected("qrz", q, f"QRZ answered {res}, but {why}; wanted {shown(want)}")
+
+    def _not_corrected(self, dest, q, detail):
+        """A correction that did not land: held, said, and Send correction offered again."""
+        detail = scrub(detail, self._secrets)
+        self.ledger.set(q["id"], dest, "held", "not corrected", detail)
+        self.ledger.reopen(q["id"], dest)
+        self._alert(dest, "not corrected", f"{dest}: the correction for {q['call']} {q['ts']} did not land: {detail}")
+        return OK
+
+    def _landed(self, qid, dest, rec):
+        """Whether a record found at dest counts for qid there. A QSO with a
+        correction queued counts only once dest holds the corrected report
+        and grid; the original record being there is not the correction."""
+        if not self.ledger.is_correction(qid, dest):
+            return True
+        return corrected(adif.parse(self.ledger.latest_adif(qid), strict=False)[1][0], rec)
+
+    # Wavelog API v2 (application/libraries/api_v2/Qso_resource.php, read
+    # 2026-12-20): GET /api/v2/qso?callsign&band&station_id&qso_since&qso_until
+    # -> {"data": [qso]} (qso_date "YYYY-MM-DD HH:MM:SS"); PATCH /api/v2/qso/<id>
+    # with only rst_sent, rst_rcvd, gridsquare -> {"data": qso}, the fresh row.
+    # Bearer token "wl2_..." with qso:read and qso:write; the v1 key is refused.
+    # v1 has no update at all (api/qso skips duplicates), so this is the only way.
+    async def _correct_wavelog(self, q):
+        import aiohttp
+        w = self.cfg.wavelog
+        try:
+            tok = self._secret(w["v2_key_file"])
+        except (KeyError, SecretError) as e:
+            why = "no logsync.wavelog.v2_key_file" if isinstance(e, KeyError) else scrub(str(e), self._secrets)
+            return self._not_corrected("wavelog", q, f"Wavelog's v2 token can't be read ({why})")
+        payload = self.ledger.latest_adif(q["id"])
+        want = adif.parse(payload, strict=False)[1][0]
+        self.ledger.attempting([q["id"]], "wavelog", payload)
+        base = w["url"].rstrip("/") + "/index.php/api/v2/qso"
+        hdr = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
+        ts = q["ts"]
+        day = f"{ts[0:4]}-{ts[4:6]}-{ts[6:8]}"
+        minute = f"{day} {ts[8:10]}:{ts[10:12]}"
+        params = {"callsign": q["call"], "band": q["band"], "station_id": str(w["station_profile_id"]),
+                  "qso_since": day, "qso_until": day, "per_page": "500"}
+        try:
+            st, d = await self._wl2("GET", base, hdr, params=params)
+            if st == 200:
+                rows = [x for x in (d.get("data") or []) if isinstance(x, dict)
+                        and str(x.get("qso_date") or "").startswith(minute)]
+                if len(rows) > 1:
+                    modes = {(q["mode"] or "").upper(), (q["submode"] or "").upper()} - {""}
+                    rows = [x for x in rows if {str(x.get("mode") or "").upper(),
+                                                str(x.get("submode") or "").upper()} & modes]
+                if len(rows) != 1:
+                    return self._not_corrected("wavelog", q, f"Wavelog has {len(rows) or 'no'} QSO(s) with "
+                                                             f"{q['call']} on {q['band']} at {minute}Z")
+                wid = rows[0].get("id")
+                if not str(wid).isdigit():
+                    return self._not_corrected("wavelog", q, "Wavelog listed the QSO without an id")
+                body = {k.lower(): want[k] for k in adif.CONTENT if (want.get(k) or "").strip()}
+                st, d = await self._wl2("PATCH", f"{base}/{int(wid)}", hdr, json_body=body)
+        except (aiohttp.ClientError, TimeoutError, OSError) as e:
+            self._net_error("wavelog", e)
+            self.ledger.set(q["id"], "wavelog", "pending", "network", type(e).__name__)   # PATCH again: idempotent
+            return RETRY
+        if st == 429 or st >= 500:
+            self.last_error["wavelog"] = f"HTTP {st}"
+            self.ledger.set(q["id"], "wavelog", "pending")
+            return RETRY
+        if st != 200:
+            err = d.get("error") if isinstance(d.get("error"), dict) else {}
+            msg = str(err.get("message") or "")[:160]
+            if st in (401, 403):
+                msg = f"the v2 token was refused (it needs qso:read and qso:write){': ' + msg if msg else ''}"
+            return self._not_corrected("wavelog", q, f"Wavelog answered HTTP {st}: {msg}")
+        got = d.get("data") if isinstance(d.get("data"), dict) else {}
+        got = {k: str(got.get(k.lower()) or "") for k in adif.CONTENT}
+        if corrected(want, got):
+            self.ledger.set(q["id"], "wavelog", "sent", None, f"corrected, read back (Wavelog id {int(wid)})")
+            return OK
+        return self._not_corrected("wavelog", q, f"Wavelog's PATCH answered with {shown(got)}; wanted {shown(want)}")
+
+    async def _wl2(self, method, url, hdr, params=None, json_body=None):
+        """One Wavelog v2 call -> (status, decoded JSON or {})."""
+        async with self.http.request(method, url, headers=hdr, params=params, json=json_body) as r:
+            st, text = r.status, await r.text()
+        try:
+            d = json.loads(text)
+        except ValueError:
+            d = {}
+        return st, (d if isinstance(d, dict) else {})
 
     # LoTW: one QSO per TQSL run (backfill: batches of <= 50); TQSL's exit code
     # (lotw-help/cmdline): 0 all uploaded; 8 none, 9 some, processed because
@@ -773,8 +911,9 @@ class LogSync:
                 recs = await self._wavelog_fetch(int(self.ledger.cursor("wavelog_last_id") or 0), advance=False)
                 found = self._matches(recs)
                 for r in rows:
-                    self.ledger.set(r["id"], dest, "sent" if r["id"] in found else "pending",
-                                    None, "found on reconcile" if r["id"] in found else None)
+                    ok = r["id"] in found and self._landed(r["id"], dest, found[r["id"]])
+                    self.ledger.set(r["id"], dest, "sent" if ok else "pending", None,
+                                    "found on reconcile" if ok else None)
             else:
                 for r in rows:
                     f, text = await self._qrz({"KEY": self._secret(self.cfg.qrz["key_file"]), "ACTION": "FETCH",
@@ -783,8 +922,9 @@ class LogSync:
                         return self._hold("qrz", "auth", "QRZ refused the API key")
                     recs = adif.parse(text, strict=False)[1] if text else []
                     found = self._matches(recs)
-                    self.ledger.set(r["id"], dest, "sent" if r["id"] in found else "pending",
-                                    None, "found on reconcile" if r["id"] in found else None)
+                    ok = r["id"] in found and self._landed(r["id"], dest, found[r["id"]])
+                    self.ledger.set(r["id"], dest, "sent" if ok else "pending", None,
+                                    "found on reconcile" if ok else None)
         except (aiohttp.ClientError, TimeoutError, OSError, _Http, adif.AdifError, _PullError) as e:
             self._net_error(dest, e)
             return RETRY
@@ -879,7 +1019,8 @@ class LogSync:
                 continue
             row = self.ledger.find(q)
             if row is not None:
-                self.ledger.set(row["id"], "wavelog", "sent", only_from=("pending", "unknown", "held_backfill"))
+                if self._landed(row["id"], "wavelog", f):
+                    self.ledger.set(row["id"], "wavelog", "sent", only_from=("pending", "unknown", "held_backfill"))
                 continue
             if not self.cfg.adopt_wavelog:       # another host's (or hand-typed): that host sends it, not this one
                 skipped += 1
@@ -1000,6 +1141,8 @@ class LogSync:
                 return False
             found = self._matches(recs)
             for qid, rec in found.items():
+                if not self._landed(qid, "qrz", rec):
+                    continue                  # a queued correction: the original being there is not it
                 st = "confirmed" if (rec.get("APP_QRZLOG_STATUS") or "").upper() == "C" else "sent"
                 self.ledger.set(qid, "qrz", st, only_from=("pending", "unknown", "held_backfill", "held", "sent"))
             total += len(recs)
@@ -1024,6 +1167,12 @@ class LogSync:
                     "(a changed call, band, mode or time is a new QSO)")
         if dest not in self.cfg.dests:
             return f"{dest} is not set up here"
+        if dest == "wavelog" and not self.cfg.wavelog.get("v2_key_file"):
+            return ("Wavelog's v1 API can't change a QSO it already has: add a Wavelog API v2 token "
+                    "(scopes qso:read and qso:write) as logsync.wavelog.v2_key_file, or edit the QSO in Wavelog")
+        if dest == "qrz" and (self.ledger.row(int(qid), "qrz") or {"state": None})["state"] == "confirmed":
+            return ("QRZ has this QSO confirmed, and whether a REPLACE keeps the confirmation is unverified: "
+                    "edit it on QRZ instead")
         if not self.ledger.correction(int(qid), dest):
             return "nothing to correct for that QSO there"
         self.wake[dest].set()

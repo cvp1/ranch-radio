@@ -14,7 +14,17 @@ group per run).
               second: held, never counted as sent), both flagged near misses;
               FT4 as MODE=FT4 (type 5) and MODE=MFSK SUBMODE=FT4 (type 12) -> one row
   revision    a re-log with a changed report -> a revision, nothing sent until
-              Send correction; LoTW refuses a correction (no report there)
+              Send correction; LoTW refuses a correction (no report there);
+              QRZ gets it as INSERT with OPTION=REPLACE (never on a first send)
+              and it counts only once a read-back by LOGID shows the new report;
+              Wavelog without a v2 token refuses Send correction, saying why
+  correction  Wavelog with a v2 token: found by call/band/minute, PATCHed with
+              only report and grid, sent once the answer shows them, no v1 POST.
+              Controls: a destination that answers yes but keeps the old fields
+              (QRZ ignore_replace, Wavelog ignore_patch) or refuses the token ->
+              held "not corrected", alerted, Send correction offered again; a
+              pull that sees the original never counts a queued correction sent;
+              a QSO QRZ has confirmed is refused (REPLACE might undo it)
   crash       a crash after Wavelog's 201 and before "sent" -> unknown at the
               restart -> the reconcile finds it -> no second send
               (and QRZ's: the reconcile FETCHes by call); a QSO QRZ already has
@@ -88,7 +98,8 @@ import logsync_udp as U  # noqa: E402
 
 fails = 0
 WL_KEY, QRZ_KEY, LOTW_PW = "WLKEY-s3cret-7f1e", "QRZKEY-s3cret-22ab", "LOTWPW-s3cret-90cd"
-SECRETS = (WL_KEY, QRZ_KEY, LOTW_PW)
+WL2_KEY = "wl2_s3cret-v2-4c0d"
+SECRETS = (WL_KEY, QRZ_KEY, LOTW_PW, WL2_KEY)
 T0 = dt.datetime(2026, 11, 13, 12, 3, 15, tzinfo=dt.UTC)
 
 
@@ -153,15 +164,16 @@ class H:
     a logsync engine on a fresh ledger."""
 
     def __init__(self, dests=("wavelog", "qrz", "lotw"), tqsl=None, udp=None, timing=None, forward=(),
-                 start=True):
+                 start=True, wl_v2=False):
         self.tmp = Path(tempfile.mkdtemp(prefix="logsync-test-"))
         self.files = {}
-        for name, val in (("wavelog-key", WL_KEY), ("qrz-key", QRZ_KEY), ("lotw-password", LOTW_PW)):
+        for name, val in (("wavelog-key", WL_KEY), ("qrz-key", QRZ_KEY), ("lotw-password", LOTW_PW),
+                          ("wavelog-v2-key", WL2_KEY)):
             p = self.tmp / name
             p.write_text(val + "\n")
             os.chmod(p, 0o600)
             self.files[name] = p
-        self.wl = FakeWavelog(WL_KEY)
+        self.wl = FakeWavelog(WL_KEY, v2_token=WL2_KEY)
         self.qrz = FakeQrz(QRZ_KEY, "N0CALL")
         self.store = self.tmp / "lotw-store.jsonl"
         self.lotw = FakeLotw("N0CALL", LOTW_PW, str(self.store))
@@ -186,6 +198,8 @@ class H:
         if "wavelog" in dests:
             self.block["wavelog"] = {"url": f"http://127.0.0.1:{ports['wl']}", "station_profile_id": 1,
                                      "key_file": str(self.files["wavelog-key"])}
+            if wl_v2:
+                self.block["wavelog"]["v2_key_file"] = str(self.files["wavelog-v2-key"])
         if "qrz" in dests:
             self.block["qrz"] = {"key_file": str(self.files["qrz-key"]), "url": f"http://127.0.0.1:{ports['qrz']}/api"}
         if "lotw" in dests:
@@ -378,11 +392,108 @@ check("  the page sees 'edited' per destination", [row["d"][d]["edited"] for d i
 qid = row["id"]
 check("  LoTW refuses a correction, saying why", "no report or grid" in (BG.run(h.eng.correct(qid, "lotw")) or ""), True)
 check("  Send correction to QRZ queues it", BG.run(h.eng.correct(qid, "qrz")), None)
-check("  then QRZ gets the edited record",
-      testkit.wait_for(lambda: len(h.qrz.inserts) == before[1] + 1 and "<RST_RCVD:3>-03" in h.qrz.inserts[-1], 5), True)
-check("  QRZ kept the original (a duplicate): held, not sent",
-      testkit.wait_for(lambda: h.state("N9ABC", "qrz", ts(T0)) == ["held"], 5), True)
-check("  Wavelog untouched without its own Send correction", len(h.wl_posts()), before[0])
+check("  then QRZ gets the edited record, as a REPLACE",
+      testkit.wait_for(lambda: len(h.qrz.replaces) == 1 and "<RST_RCVD:3>-03" in h.qrz.replaces[-1], 5), True)
+check("  read back with the new report: sent",
+      testkit.wait_for(lambda: h.state("N9ABC", "qrz", ts(T0)) == ["sent"], 5), True)
+_qrec = [r for r in h.qrz.log if r["f"].get("CALL") == "N9ABC" and r["f"].get("TIME_ON", "").startswith("1203")]
+check("  QRZ now holds it: one record, the new report", [r["f"].get("RST_RCVD") for r in _qrec], ["-03"])
+check("  the page says it was read back", "read back" in (h.db(
+    "SELECT d.detail FROM dest d JOIN qso q ON q.id=d.qso_id WHERE q.id=? AND d.dest='qrz'", qid)[0]["detail"] or ""), True)
+check("  still no REPLACE on any first send", h.qrz.violations, [])
+check("  Wavelog untouched without its own Send correction", (len(h.wl_posts()), h.wl.patches), (before[0], []))
+_why = BG.run(h.eng.correct(qid, "wavelog")) or ""
+check("  Wavelog with no v2 token: Send correction refused, saying why", "v2_key_file" in _why, True)
+check("  and the QSO stays edited there", h.db(
+    "SELECT edited FROM dest WHERE qso_id=? AND dest='wavelog'", qid)[0]["edited"], 1)
+h.close()
+
+
+# ================================================================ correction: Wavelog API v2 and the controls
+
+h = H(dests=("wavelog", "qrz"), wl_v2=True)
+tc = T0 + dt.timedelta(days=1)
+h.send(J.logged_adif(tc, call="N9COR"))
+check("correction scenario: logged everywhere", testkit.wait_for(lambda: done(h, "N9COR"), 15), True)
+qc = h.db("SELECT id FROM qso WHERE call='N9COR'")[0]["id"]
+posts0 = len(h.wl_posts())
+
+
+def relog(rcvd):
+    n = len(h.db("SELECT * FROM revision WHERE qso_id=?", qc))
+    h.send(J.logged_adif(tc, call="N9COR", rcvd=rcvd))
+    return testkit.wait_for(lambda: len(h.db("SELECT * FROM revision WHERE qso_id=?", qc)) == n + 1, 5)
+
+
+def dest_row(dest):
+    return h.db("SELECT state, reason, detail, edited FROM dest WHERE qso_id=? AND dest=?", qc, dest)[0]
+
+
+def wl_rcvd():
+    return next(q["f"].get("RST_RCVD") for q in h.wl.qsos if q["f"].get("CALL") == "N9COR")
+
+
+check("a re-log with a changed report: a revision", relog("-11"), True)
+check("  a pull that sees the original never counts the queued correction sent",
+      (BG.call(lambda: h.eng._landed(qc, "wavelog", {"RST_RCVD": "+00"})),
+       BG.call(lambda: h.eng._landed(qc, "wavelog", {"RST_RCVD": "-11"}))), (True, True))
+BG.run(h.eng.correct(qc, "qrz"))       # QRZ first, so the guard has a queued correction to judge
+h.qrz.down = True
+check("  (QRZ down, the correction queued)", BG.call(lambda: h.eng.ledger.is_correction(qc, "qrz")), True)
+_latest = A.parse(BG.call(lambda: h.eng.ledger.latest_adif(qc)), strict=False)[1][0]
+_original = A.parse(h.db("SELECT adif FROM qso WHERE id=?", qc)[0]["adif"], strict=False)[1][0]
+check("  with it queued: the original doesn't count, the corrected record does",
+      (BG.call(lambda: h.eng._landed(qc, "qrz", _original)),
+       BG.call(lambda: h.eng._landed(qc, "qrz", _latest))), (False, True))
+h.qrz.down = False
+check("  QRZ catches up: sent", testkit.wait_for(lambda: dest_row("qrz")["state"] == "sent", 10), True)
+check("Send correction to Wavelog with a v2 token: queued", BG.run(h.eng.correct(qc, "wavelog")), None)
+check("  PATCHed and read back: sent", testkit.wait_for(lambda: dest_row("wavelog")["state"] == "sent", 5), True)
+check("  Wavelog now has the new report", wl_rcvd(), "-11")
+check("  one PATCH, carrying only report and grid", [set(b) <= {"rst_sent", "rst_rcvd", "gridsquare"}
+                                                    and "rst_rcvd" in b for _, b in h.wl.patches], [True])
+check("  no v1 POST for a correction", len(h.wl_posts()), posts0)
+check("  the page says it was read back", "read back" in (dest_row("wavelog")["detail"] or ""), True)
+
+# Controls: each answers yes (or refuses) without the new report landing.
+check("control: another re-log", relog("-17"), True)
+h.wl.ignore_patch = True
+h.qrz.ignore_replace = True
+BG.run(h.eng.correct(qc, "wavelog"))
+BG.run(h.eng.correct(qc, "qrz"))
+check("  Wavelog answers 200 with the old report: held, not corrected",
+      testkit.wait_for(lambda: (dest_row("wavelog")["state"], dest_row("wavelog")["reason"]) == ("held", "not corrected"), 5),
+      True)
+check("  QRZ answers REPLACE but keeps the old report: held, not corrected",
+      testkit.wait_for(lambda: (dest_row("qrz")["state"], dest_row("qrz")["reason"]) == ("held", "not corrected"), 5), True)
+check("  both offer Send correction again", (dest_row("wavelog")["edited"], dest_row("qrz")["edited"]), (1, 1))
+check("  both alerted", sum("did not land" in a for a in h.alerts) >= 2, True)
+check("  the reason names what it wanted", "RST_RCVD=-17" in (dest_row("wavelog")["detail"] or ""), True)
+h.wl.ignore_patch = False
+h.wl.v2_write = False
+BG.run(h.eng.correct(qc, "wavelog"))
+check("  a token without qso:write: held, saying so",
+      testkit.wait_for(lambda: "qso:write" in (dest_row("wavelog")["detail"] or ""), 5), True)
+h.wl.v2_write = True
+h.qrz.ignore_replace = False
+BG.run(h.eng.correct(qc, "wavelog"))
+BG.run(h.eng.correct(qc, "qrz"))
+check("  fixed and sent again: both land",
+      testkit.wait_for(lambda: (dest_row("wavelog")["state"], dest_row("qrz")["state"]) == ("sent", "sent"), 10), True)
+check("  Wavelog has -17", wl_rcvd(), "-17")
+check("control: a re-log of a QSO QRZ has confirmed", relog("-21"), True)
+_c = sqlite3.connect(h.block["ledger"], timeout=10)
+with _c:
+    _c.execute("UPDATE dest SET state='confirmed' WHERE qso_id=? AND dest='qrz'", (qc,))
+_c.close()
+_reps = len(h.qrz.replaces)
+_why = BG.run(h.eng.correct(qc, "qrz")) or ""
+check("  Send correction to QRZ refused while confirmed, saying why", "confirmed" in _why, True)
+time.sleep(0.6)
+check("  no REPLACE sent, still confirmed and edited",
+      (len(h.qrz.replaces) - _reps, dest_row("qrz")["state"], dest_row("qrz")["edited"]), (0, "confirmed", 1))
+check("  no secret in any alert or reason", any(x in json.dumps([h.alerts, [tuple(r) for r in h.db(
+    "SELECT reason, detail FROM dest")]]) for x in SECRETS), False)
 h.close()
 
 
@@ -1092,6 +1203,20 @@ try:
     check("render refuses a TQSL path that isn't one word", "rendered", "refused")
 except render.HostError as e:
     check("render refuses a TQSL path that isn't one word", "logsync.lotw.tqsl" in str(e), True)
+v2 = json.loads(json.dumps(ex))
+v2["logsync"]["wavelog"]["v2_key_file"] = "~/.config/ranch-radio-creds/wavelog-v2-key"
+render.validate(v2)
+check("render: a Wavelog v2_key_file reaches station.json",
+      render.station_json(v2)["logsync"]["wavelog"].get("v2_key_file"), v2["logsync"]["wavelog"]["v2_key_file"])
+v2["logsync"]["wavelog"]["v2_key_file"] = "~/k; rm -rf /"
+try:
+    render.validate(v2)
+    check("  and refuses one that isn't a plain path", "rendered", "refused")
+except render.HostError as e:
+    check("  and refuses one that isn't a plain path", "logsync.wavelog.v2_key_file" in str(e), True)
+check("config: an empty v2_key_file names the field", "logsync.wavelog.v2_key_file" in (refused(
+    {**base, "wavelog": {"url": "http://127.0.0.1:8086", "station_profile_id": 1, "key_file": "~/k",
+                         "v2_key_file": ""}}) or ""), True)
 
 
 def _paths(d, path=()):
@@ -1133,7 +1258,8 @@ k2.write_text("y\n")
 os.chmod(k1, 0o600)
 os.chmod(k2, 0o644)
 dport = free_udp()
-checks = doctor.logsync_checks({"udp": {"bind": "127.0.0.1", "port": dport}, "wavelog": {"key_file": str(k1)},
+checks = doctor.logsync_checks({"udp": {"bind": "127.0.0.1", "port": dport},
+                                "wavelog": {"key_file": str(k1), "v2_key_file": str(dtmp / "missing-v2")},
                                 "lotw": {"tqsl": str(tq), "password_file": str(k2)},
                                 "qrz": {"key_file": str(dtmp / "missing")}})
 got = {(c.status, c.what.split(":")[0].split(" (")[0]) for c in checks}
@@ -1146,7 +1272,8 @@ got = {(c.status, c.what.split(":")[0].split(" (")[0]) for c in doctor.logsync_c
 check("  a binary that prints no TQSL version is missing, whatever its exit code",
       ("missing", "TQSL -v printed no version") in got, True)
 check("  a credential file with mode 600 passes, one readable by others doesn't, a missing one is missing",
-      [c.status for c in checks if "credential file" in c.what], ["ok", "missing", "missing"])
+      [c.status for c in checks if "credential file" in c.what], ["ok", "missing", "missing", "missing"])
+check("  the Wavelog v2 token file is checked too", any("missing-v2" in c.what for c in checks), True)
 check("  the certificate-password warn is there", any(c.status == "warn" and "no password" in c.what for c in checks), True)
 check("  the UDP intake can bind", any(c.status == "ok" and f":{dport} is free" in c.what for c in checks), True)
 check("  doctor never read a credential", any("y" == c.what.strip() for c in checks), False)
