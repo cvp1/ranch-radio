@@ -15,7 +15,14 @@
 .qso-row label.qso-chk { flex-direction: row; align-items: center; gap: 4px; }
 .qso-row label.qso-wide { flex: 1 1 20em; }
 .qso-row label.qso-wide input { width: 100%; }
-.qso .qso-call { font-size: 18px; width: 9em; text-transform: uppercase; letter-spacing: .04em; }
+/* The call is the field every QSO starts from, so it is the form's biggest
+   (2026-12-20). `input.qso-call` out-ranks the theme rule above, which as
+   `.qso .qso-call` it never did: Call rendered at 13px, the size of MHz and
+   narrower than Name, and calls got typed into Name. */
+.qso .qso-row input.qso-call { font-size: 22px; font-weight: 700; width: 10.5em; padding: 7px 10px;
+  text-transform: uppercase; letter-spacing: .05em; border: 2px solid var(--accent); }
+.qso .qso-row input.qso-call::placeholder { font-size: 18px; }
+.qso-row label.qso-call-l { color: var(--accent); font-size: 0.95em; }
 .qso-card { min-height: 1.4em; }
 .qso-sp { flex: 1; }
 .qso-warn { color: #d9534f; }

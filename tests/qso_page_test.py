@@ -19,6 +19,9 @@ api.send recorded and the station's answers handed in as it would send them.
   login     no QRZ password: the login form shows; Save sends the password
             and clears the box; logged in, the form goes away
   no sync   without the logbook sync, Log is disabled and the tab says why
+  call box  the Call box is the form's biggest: larger type and wider than
+            Name and QTH (the theme's input rule once out-ranked it and left
+            Call the size of MHz, so calls went into the wider Name box)
 
     python3 tests/qso_page_test.py [screenshot-dir]
 """
@@ -148,6 +151,16 @@ try:
     setup((ROOT / "static/addons/qso.js").read_text())
     mount(SNAP)
 
+    box = """(sel) => { const e = document.querySelector(sel), r = e.getBoundingClientRect();
+      return [Math.round(r.width), parseFloat(getComputedStyle(e).fontSize)]; }"""
+    call, name, qth, mhz = (b.js(f"({box})({json.dumps(sel)})") for sel in
+                            (".qso-call", '.qso-f[data-k="name"]', '.qso-f[data-k="qth"]', ".qso-mhz"))
+    check("call box: larger type than Name, QTH and MHz", call[1] > max(name[1], qth[1], mhz[1]), True)
+    check("call box: wider than Name and QTH", call[0] > max(name[0], qth[0]), True)
+    check("call box: an accent border, not the plain one",
+          b.js("(() => { const c = getComputedStyle(document.querySelector('.qso-call')), "
+               "n = getComputedStyle(document.querySelector('.qso-f[data-k=name]')); "
+               "return c.borderTopColor !== n.borderTopColor && parseFloat(c.borderTopWidth) >= 2; })()"), True)
     check("dial: from the radio", (v(".qso-mhz"), v(".qso-mode"), text(".qso-dial")),
           ("14.28500", "SSB", "14.28500 MHz · 20m · SSB (USB)"))
     check("dial: the boxes follow, not typed", b.js("document.querySelector('.qso-mhz').disabled"), True)
