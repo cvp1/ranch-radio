@@ -268,6 +268,11 @@ stay above it, and **STOP TX all HF** stops every HF radio the station
 drives, not only the focus radio. If Companion looks stuck, reload the
 window: it reads everything fresh from the station and sends nothing.
 
+Short windows show CAT routing above the spectrum. Above 760 px wide,
+the reports and switch record sit beside the dial and spectrum. On touch
+screens the rig bar wraps **ON AIR** and **Release TX** onto another line
+when needed. **Release TX** unkeys that radio only.
+
 It names the focus radio and the two places an app's CAT can point:
 
 - **Fixed**: the focus radio's own rigctl port. An app set to it always
@@ -304,7 +309,10 @@ Below it is the antenna switch you last recorded for the focus radio, with
 its age, and a warning when the band isn't one it is listed for. The
 model's estimate sits apart, under its own heading, because it is modeled,
 not measured. **Antenna panel** opens the rig bar's panel, where the record
-is changed.
+is changed. If the station link drops, the record and estimate say
+**cached · station offline**. Changes stay disabled until the station
+sends a fresh snapshot. A radio that still has its own connection can
+continue to show **ON AIR**.
 
 The same heard summary appears as one line on the Shack, under what is on
 the air, with **Open Rose** beside it, and on the Wall as plain text (no
