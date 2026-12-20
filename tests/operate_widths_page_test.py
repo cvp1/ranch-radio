@@ -329,15 +329,17 @@ try:
     # draft and Listen; one spectrum canvas for the one radio; nothing sent.
     nf, ns = len(frame_js("window.__sent")), len(b.js("window.__sent"))
     canvases = set()
-    for _ in range(20):
-        for h, ready in (("#/home/companion", "!document.querySelector('#view-companion').hidden"),
-                         ("#/home", "!document.querySelector('#view-home').hidden"),
+    # In stacked Phone the optional switcher/band strip (#view-operate)
+    # is hidden. Wait for the actual panes and fail a missed transition.
+    phone_ready = f"JSON.stringify({STATE}) === JSON.stringify(['stack', ['radio', 'qso', 'map'], null])"
+    for trip in range(20):
+        for h, ready in (("#/home/companion", f"{SHOWN}(document.querySelector('#view-companion'))"),
+                         ("#/home", f"{SHOWN}(document.querySelector('#view-home'))"),
                          ("#/wall", "document.body.classList.contains('wall')"),
-                         ("#/operate/phone", "!document.querySelector('#view-operate').hidden")):
+                         ("#/operate/phone", phone_ready)):
             b.js(f"location.hash = {json.dumps(h)}")
-            b.wait(ready, 5)
+            assert b.wait(ready, 5) is True, f"trip {trip + 1}: {h} never became visible"
             canvases.add(b.js("document.querySelectorAll('canvas.mc-scope').length"))
-    b.wait("!document.querySelector('#view-operate').hidden", 5)
     check("6. 20 round trips: one spectrum canvas throughout", sorted(canvases), [1])
     check("  the same frame, the same draft, still listening",
           (frame_js("window.__widthMarker"),
