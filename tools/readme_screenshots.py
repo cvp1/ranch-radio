@@ -15,6 +15,7 @@ Chromium into docs/images/:
                        with buttons over them that pick it (tests/operate_modes_page_test.py)
     callcard.png       the Roster with a call card open (tests/callcard_page_test.py)
     wall.png           the wall view, #/wall, with a full Map (tests/wall_page_test.py)
+    companion.png      Companion at 480 px, heard on 20 m (tests/companion_rose_page_test.py)
 
     python3 tools/readme_screenshots.py          # CHROME= to pick a browser
 """
@@ -209,6 +210,7 @@ STATION_SHOTS = [
     ("operate_modes_page_test", "modes-1366x700-cw.png", "operate-laptop.png", 1366, 700),
     ("callcard_page_test", "callcard-roster.png", "callcard.png", 1200, 290),
     ("wall_page_test", "wall-populated.png", "wall.png", 1920, 1080),
+    ("companion_rose_page_test", "companion-480-heard-20m.png", "companion.png", 480, 820),
 ]
 
 

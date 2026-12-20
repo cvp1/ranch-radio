@@ -1679,6 +1679,34 @@ const station = (() => {
       note: a.note || (a.state === "ok" ? "Modeled, not measured on the air" : ""), rows };
   }
 
+  // The direction summary for the Shack and the Wall (slice 06): Companion's
+  // own Heard model (companionReports) as one line, so no second count
+  // exists. null where there is nothing to say: no Rose module here, Rose
+  // switched off, or no focus radio.
+  function directionSummary() {
+    const src = heardSource();
+    if (src.state === "absent" || src.state === "off") return null;
+    const r = present().find((x) => x.id === focusId());
+    if (!r) return null;
+    const inst = companionInst({ id: r.id, name: r.name, present: true });
+    const rep = companionReports(inst.band || null);
+    const h = rep.heard;
+    return { state: h.state, text: `${h.title}: ${h.peak}`, source: h.source, href: rep.href };
+  }
+  function drawDirection() {
+    const el = $("#mc-dir");
+    if (!el) return;
+    let d = null;
+    try { d = directionSummary(); } catch (e) { console.warn("Shack: direction", e); }
+    el.hidden = !d;
+    if (!d) return;
+    const t = `${d.text} · ${d.source}`;
+    const tx = el.querySelector(".mc-dir-text");
+    if (tx.textContent !== t) tx.textContent = t;
+    el.dataset.state = d.state;
+    el.querySelector(".mc-dir-rose").hidden = !d.href;
+  }
+
   function companionModel() {
     const fn = globalThis.RRUI?.companionRoute;
     const pref = focusPref();
@@ -2403,6 +2431,7 @@ const station = (() => {
   }
 
   function renderCards() {
+    drawDirection();              // the Shack's direction line (slice 06)
     const el = $("#st-cards");
     keyed.length = 0;
     // Cards in the bar's groups (nav.js): radios, messaging, mesh, tools.
@@ -2779,6 +2808,8 @@ const station = (() => {
       },
       range: () => live[focusId()]?.cfg?.caps?.freq || null,
       linked: () => !!ws && ws.readyState === 1,
+      // The direction line (slice 06): the same summary as the Shack's.
+      direction: () => { try { return directionSummary(); } catch { return null; } },
     });
     modules.mount($("#modules"), { changed: renderNav, visible: () => route() === "modules" });
     window.addEventListener("hashchange", show);
@@ -2786,7 +2817,7 @@ const station = (() => {
     document.addEventListener("visibilitychange", companionChanged);
     // The Rose add-on's Heard changed (rose.js heardChanged): installed on
     // this socket once its hello is in.
-    window.addEventListener("rr:heard-changed", () => { if (hailed.synced) heardTrust = true; companionChanged(); });
+    window.addEventListener("rr:heard-changed", () => { if (hailed.synced) heardTrust = true; companionChanged(); homeChanged(); });
     $("#st-cards").addEventListener("click", openCard);
     $("#st-cards").addEventListener("keydown", openCard);
     document.addEventListener("keydown", hotkey);

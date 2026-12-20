@@ -99,6 +99,8 @@ or larger.
   is a read-only wall view.
 - **Companion** (`#/home/companion`) fits a narrow window beside the
   program running the contact: the focus radio and where apps' CAT goes.
+  With Rose on, the Shack and the Wall carry its one-line summary of where
+  the station was heard.
 - **Ranch** is an opt-in look in the palette menu (top right), after
   Midnight blue: warm dial figures on a dark teal ground, with a small
   compass mark beside the station's name. Midnight blue stays the default,
@@ -252,11 +254,19 @@ input, and the screen is kept awake.
 <details>
 <summary><b>Companion, beside another program</b></summary>
 
+![Companion at 480 px beside another program, simulated data](docs/images/companion.png)
+
+*Simulated: the fake station's two radios and invented reports, not a real
+station.*
+
 **Companion** is for a narrow browser window beside the program that runs
-the contact (Nexus, JTDX, a logger). Open it from **Companion** on the Shack
-or under Tools, or bookmark `#/home/companion`; the window keeps it across a
-reload, and **Shack** (or key 0) leaves it. The rig bar, **STOP TX all HF**
-and the bell stay above it.
+the contact (Nexus, JTDX, a logger). Open it from **Open Companion** on the
+Shack (beside the focus radio's line, not inside a card) or under Tools, or
+bookmark `#/home/companion`; the window keeps it across a reload, and
+**Shack** (or key 0) leaves it. The rig bar, **STOP TX all HF** and the bell
+stay above it, and **STOP TX all HF** stops every HF radio the station
+drives, not only the focus radio. If Companion looks stuck, reload the
+window: it reads everything fresh from the station and sends nothing.
 
 It names the focus radio and the two places an app's CAT can point:
 
@@ -295,6 +305,17 @@ its age, and a warning when the band isn't one it is listed for. The
 model's estimate sits apart, under its own heading, because it is modeled,
 not measured. **Antenna panel** opens the rig bar's panel, where the record
 is changed.
+
+The same heard summary appears as one line on the Shack, under what is on
+the air, with **Open Rose** beside it, and on the Wall as plain text (no
+input) when the screen is tall enough and there are reports on the band.
+Both read the one figure Companion shows. Without Rose, neither shows
+anything, not an empty box. The reports need the `propagation` add-on's
+PSKReporter callsign and an internet link; the antenna line needs the
+antenna switch (`antennas`).
+
+If you tried **Ranch** and want the old look back, pick **Midnight blue**
+in the palette menu; the choice is kept per browser.
 
 </details>
 
