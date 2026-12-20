@@ -897,12 +897,14 @@ html.pane .tm:has(#m-swr.bad) .tv { color: var(--tx); }
    values and peaks, each on one line above a thinner bar. Same elements,
    same colours, no reflow when keying: only the sizes change. */
 @media (max-height: 720px) {
-  html.pane .tx-meters { gap: 10px; padding-top: 5px; }
-  html.pane .tm { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "label value peak" "bar bar bar"; gap: 3px 6px; }
+  html.pane .tx-meters { gap: 8px; padding-top: 5px; }
+  /* The value never wraps (a classic scrollbar, as on Linux, took 5 px a
+     meter and "0 W" broke onto two lines); the peak gives way instead. */
+  html.pane .tm { grid-template-columns: auto max-content minmax(0, 1fr); grid-template-areas: "label value peak" "bar bar bar"; gap: 3px 4px; }
   html.pane .tm .label { font-size: 11px; }
-  html.pane .tm .tv { font-size: 16px; }
+  html.pane .tm .tv { font-size: 16px; white-space: nowrap; }
   html.pane .tm .bar { height: 7px; }
-  html.pane .tm .tp { min-height: 0; align-self: end; }
+  html.pane .tm .tp { min-height: 0; align-self: end; font-size: 10px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   html.pane .smeter { height: 28px; }
   /* The scope's secondary options behind a toggle that names the mode in
      force; the spans stay. Opened, they take a row of their own. */

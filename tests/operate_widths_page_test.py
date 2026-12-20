@@ -362,6 +362,9 @@ try:
           (frame_js("document.documentElement.classList.contains('pane-open')"), frame_js("!!scope.d3?.on")), (False, False))
     wf = b.js(WF_VISIBLE)
     check("  at least 80 CSS px of waterfall on screen", (wf >= 80, round(wf)), (True, round(wf)))
+    check("  PO, SWR and ALC: each value on one line, each peak whole", frame_js(
+        "[...document.querySelectorAll('.tx-meters .tm')].map((m) => { const v = m.querySelector('.tv'), p = m.querySelector('.tp'); "
+        "return v.getBoundingClientRect().height <= parseFloat(getComputedStyle(v).fontSize) * 1.5 && p.scrollWidth <= p.clientWidth + 1; })"), [True, True, True])
     check("  and the spectrum above it, on screen", frame_js(
         "(() => { const r = document.querySelector('#spectrum').getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; })()"), True)
     check("  the pane switch and the band strip share a row (they overlap vertically)",
