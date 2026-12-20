@@ -88,6 +88,11 @@ a.sb-item::after { content: " →"; color: var(--dim); }
 }
 @media (max-width: 480px) {
   .station .topbar { gap: 4px; }
+  /* One row (the tabs are on the bottom bar here): a wider clock face, such
+     as Linux's fallback font, narrows the name instead of dropping the
+     palette to a second row. header.topbar outranks the 860 px wrap below. */
+  .station header.topbar { flex-wrap: nowrap; }
+  .station .topbar :is(.clock, #conn, .st-bell, .theme-pick) { flex: none; }
   .station .topbar .brand { min-width: 0; margin-right: 0; }
   .station .topbar :is(.brand-name, .brand-sub) { overflow-wrap: anywhere; }
   .station .topbar .spacer { min-width: 0; }
