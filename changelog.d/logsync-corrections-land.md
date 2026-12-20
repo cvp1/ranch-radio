@@ -1,0 +1,3 @@
+### Fixed
+
+- **Send correction** now changes the QSO at QRZ and Wavelog. Both had answered the re-sent QSO "duplicate" and kept the original, so a corrected report or grid never reached either. QRZ now gets the correction as a REPLACE and Wavelog as an API v2 PATCH (a v2 token with `qso:read` and `qso:write`, named as `v2_key_file` in the `wavelog` block); each counts as sent only once its answer shows the new report and grid, and one that doesn't is held as *not corrected* with Send correction offered again. A pull that still sees the original record no longer marks a queued correction as sent.

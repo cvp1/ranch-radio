@@ -88,6 +88,12 @@ class Config:
             sid = self.wavelog["station_profile_id"]
             if isinstance(sid, bool) or not isinstance(sid, int) or sid < 1:
                 raise ValueError(f"logsync.wavelog.station_profile_id = {sid!r}: a positive number")
+            # Optional: a Wavelog API v2 token ("wl2_...", scopes qso:read and
+            # qso:write), the only way Send correction can change a QSO Wavelog
+            # already has (the v1 key's api/qso skips duplicates).
+            v2 = self.wavelog.get("v2_key_file")
+            if v2 is not None and (not isinstance(v2, str) or not v2.strip()):
+                raise ValueError(f"logsync.wavelog.v2_key_file = {v2!r}: a file path")
         self.qrz = self._dest(b, "qrz", ("key_file",))
         if self.qrz:
             self.qrz["url"] = self._https(self.qrz.get("url", QRZ_URL), "qrz")

@@ -1253,7 +1253,17 @@ tab.
   mode with FT4 filed as MFSK/FT4, time on to the second). A re-log with a
   changed report or grid is kept as a revision and sent only when you press
   **Send correction** on the Logbook tab.
-- **Uploads.** Wavelog `api/qso`, QRZ `INSERT` (never `REPLACE`), LoTW one
+- **Corrections.** QRZ gets the edited QSO as `INSERT` with `OPTION=REPLACE`
+  (only ever for Send correction, and never once QRZ shows it confirmed),
+  then it is fetched back by its LOGID.
+  Wavelog's v1 key can't change a QSO it already has, so a correction there
+  needs a Wavelog API v2 token (scopes `qso:read` and `qso:write`) in its own
+  file, `"v2_key_file"` in the `wavelog` block: the QSO is found by call, band
+  and minute and only its report and grid are PATCHed. Either one counts as
+  sent only when the destination's answer shows the new report and grid;
+  otherwise it is held as *not corrected*, said why, and Send correction is
+  offered again. LoTW holds no report or grid, so it has nothing to correct.
+- **Uploads.** Wavelog `api/qso`, QRZ `INSERT` (`REPLACE` only for a correction), LoTW one
   TQSL run per QSO (`-x -d -a compliant -l LOCATION -u`). A destination's
   duplicate counts as sent; a LoTW upload counts once LoTW lists it, and one
   missing after three hourly checks is held and reported. A send whose answer

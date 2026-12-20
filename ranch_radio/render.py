@@ -157,6 +157,7 @@ RULES = [
     (("logsync", "udp", "group"), TOKEN), (("logsync", "udp", "bind"), TOKEN), (("logsync", "udp", "iface"), TOKEN),
     (("logsync", "udp", "relay"), TOKEN), (("logsync", "forward", "*"), TOKEN), (("logsync", "call"), CALL),
     (("logsync", "ledger"), TOKEN), (("logsync", "wavelog", "url"), TOKEN), (("logsync", "wavelog", "key_file"), TOKEN),
+    (("logsync", "wavelog", "v2_key_file"), TOKEN),
     (("logsync", "qrz", "key_file"), TOKEN), (("logsync", "qrz", "url"), TOKEN),
     (("logsync", "lotw", "tqsl"), TOKEN), (("logsync", "lotw", "location"), TEXT), (("logsync", "lotw", "login"), TOKEN),
     (("logsync", "lotw", "password_file"), TOKEN), (("logsync", "lotw", "url"), TOKEN),

@@ -201,7 +201,8 @@ class Ledger:
 
     def in_state(self, dest, *states):
         return self.db.execute(
-            f"SELECT q.*, d.state, d.reason, d.misses, d.detail, d.updated FROM dest d JOIN qso q ON q.id=d.qso_id "
+            f"SELECT q.*, d.state, d.reason, d.misses, d.detail, d.updated, d.correction FROM dest d "
+            f"JOIN qso q ON q.id=d.qso_id "
             f"WHERE d.dest=? AND d.state IN ({','.join('?' * len(states))}) ORDER BY q.ts, q.id",
             (dest, *states)).fetchall()
 
@@ -230,6 +231,15 @@ class Ledger:
             return self.db.execute(
                 "UPDATE dest SET state='pending', correction=1, edited=0, reason=NULL, detail=NULL, updated=? "
                 "WHERE qso_id=? AND dest=? AND edited=1", (now, qid, dest)).rowcount
+
+    def reopen(self, qid, dest):
+        """A correction that did not land: offer Send correction again."""
+        with self._tx():
+            self.db.execute("UPDATE dest SET edited=1 WHERE qso_id=? AND dest=?", (qid, dest))
+
+    def is_correction(self, qid, dest):
+        r = self.db.execute("SELECT correction FROM dest WHERE qso_id=? AND dest=?", (qid, dest)).fetchone()
+        return bool(r and r["correction"])
 
     # ---------------------------------------------------------------- cursors and alerts
 

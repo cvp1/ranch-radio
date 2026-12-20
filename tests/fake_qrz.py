@@ -8,13 +8,18 @@ real one is unverified until the operator's live run):
                    RESULT=FAIL&REASON=Unable to add QSO to database: duplicate
                    RESULT=FAIL&REASON=<anything else>   (fail_next)
                    RESULT=AUTH                           (a wrong KEY)
-    ACTION=FETCH   OPTION=MAX:n,AFTERLOGID:n | CALL:x
+                   with OPTION=REPLACE: the matching record's fields are
+                   replaced (LOGID and status kept): RESULT=REPLACE&LOGID=n&COUNT=1
+                   (measured against the real API 2026-12-20); no match: a plain insert
+    ACTION=FETCH   OPTION=MAX:n,AFTERLOGID:n | CALL:x | LOGIDS:n
                    RESULT=OK&COUNT=n&ADIF=<html-escaped ADIF with APP_QRZLOG_LOGID>
                    RESULT=FAIL&REASON=No log entries found&COUNT=0
 
 It refuses (and counts) any request whose User-Agent isn't an identifiable
-RanchRadio/<version> (<call>): QRZ rate-limits generic agents. Never sends
-OPTION=REPLACE semantics: an INSERT that carries it is recorded as a violation.
+RanchRadio/<version> (<call>): QRZ rate-limits generic agents. Every REPLACE
+is recorded (replaces); one that matched nothing (a first send carrying
+REPLACE, which logsync must never do) is also a violation. ignore_replace:
+answer REPLACE but keep the old fields (the read-back must catch it).
 """
 import html
 import re
@@ -34,6 +39,8 @@ class FakeQrz:
         self.violations = []
         self.down = False
         self.fail_next = 0
+        self.replaces = []                # ADIF strings sent with OPTION=REPLACE
+        self.ignore_replace = False
 
     def add(self, f, status="N"):
         self.next_id += 1
@@ -59,8 +66,9 @@ class FakeQrz:
         act = d.get("ACTION")
         opt = d.get("OPTION", "")
         if act == "INSERT":
-            if "REPLACE" in opt.upper():
-                self.violations.append("REPLACE")
+            replace = "REPLACE" in opt.upper()
+            if replace:
+                self.replaces.append(d.get("ADIF", ""))
             self.inserts.append(d.get("ADIF", ""))
             if self.fail_next:
                 self.fail_next -= 1
@@ -70,7 +78,14 @@ class FakeQrz:
                 g = q["f"]
                 if (g.get("CALL"), g.get("BAND", "").lower(), g.get("MODE"), g.get("QSO_DATE"), g.get("TIME_ON", "")[:4]) == \
                         (f.get("CALL"), f.get("BAND", "").lower(), f.get("MODE"), f.get("QSO_DATE"), f.get("TIME_ON", "")[:4]):
+                    if replace:
+                        if not self.ignore_replace:
+                            q["f"] = {**f, "APP_QRZLOG_LOGID": g["APP_QRZLOG_LOGID"],
+                                      "APP_QRZLOG_STATUS": g["APP_QRZLOG_STATUS"]}
+                        return web.Response(text=f"RESULT=REPLACE&LOGID={q['id']}&COUNT=1")
                     return web.Response(text="RESULT=FAIL&REASON=Unable to add QSO to database: duplicate&EXTENDED=")
+            if replace:
+                self.violations.append("REPLACE")
             n = self.add(f)
             return web.Response(text=f"RESULT=OK&LOGID={n}&COUNT=1")
         if act == "STATUS":
@@ -78,6 +93,8 @@ class FakeQrz:
         if act == "FETCH":
             o = dict(p.split(":", 1) for p in opt.split(",") if ":" in p)
             rows = [q for q in self.log if q["id"] > int(o.get("AFTERLOGID", 0))]
+            if "LOGIDS" in o:
+                rows = [q for q in rows if q["id"] == int(o["LOGIDS"])]
             if "CALL" in o:
                 rows = [q for q in rows if q["f"].get("CALL") == o["CALL"].upper()]
             rows = rows[:int(o.get("MAX", 250))]

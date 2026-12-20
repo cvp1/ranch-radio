@@ -326,7 +326,8 @@ def logsync_checks(b, tqsl_timeout_s=10):
         out.append(Check("logsync", WARN, "the LoTW certificate must have no password (not checked here: "
                                           "TQSL never passes -p; a password dialog is killed after 60 s and LoTW held)",
                          "in TQSL, remove the certificate's password, or LoTW uploads will hold"))
-    for dest, field in (("wavelog", "key_file"), ("qrz", "key_file"), ("lotw", "password_file")):
+    for dest, field in (("wavelog", "key_file"), ("wavelog", "v2_key_file"), ("qrz", "key_file"),
+                        ("lotw", "password_file")):
         d = b.get(dest)
         if not isinstance(d, dict) or not d.get(field):
             continue
