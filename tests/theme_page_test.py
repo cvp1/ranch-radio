@@ -69,7 +69,7 @@ try:
     b.js("document.querySelector('.theme-pick > button').click()")
     menu = b.js("[...document.querySelectorAll('.theme-menu [data-theme-id]')].map((e) => [e.dataset.themeId, e.classList.contains('on')])")
     check("the menu lists every theme", [m[0] for m in menu],
-          ["midnight", "classic", "amber", "sandstone", "aurora", "forest", "rose", "contrast", "x6200",
+          ["midnight", "ranch", "classic", "amber", "sandstone", "aurora", "forest", "rose", "contrast", "x6200",
            "nx-amber-lcd", "nx-green-lcd", "nx-blue-vfd", "nx-midnight", "nx-slate", "nx-lagoon",
            "nx-ember", "nx-nebula", "nx-console"])
     check("  the current one ticked", [m[0] for m in menu if m[1]], ["midnight"])
@@ -109,6 +109,25 @@ try:
     b.goto(url)
     b.wait("!!document.querySelector('.theme-pick button')")
     check("an unknown stored theme falls back to the default", b.js(STATE)["theme"], "midnight")
+
+    # Ranch (2026-12-19): opt-in, after Midnight blue; the default stays
+    # Midnight blue; a pick leaves the waterfall and distance choices alone.
+    b.js("localStorage.setItem('rr.wf', 'viridis'); localStorage.setItem('rr.units', 'mi')")
+    b.js("theme.set('ranch')")
+    s = b.js(STATE)
+    check("Ranch: applied, its accent and theme-color", (s["theme"], s["accent"], s["meta"]), ("ranch", "#ffad6a", "#10191c"))
+    check("  stored as rr.theme; rr.wf and rr.units untouched",
+          [b.js(f"localStorage.getItem('{k}')") for k in ("rr.theme", "rr.wf", "rr.units")], ["ranch", "viridis", "mi"])
+    b.goto(url)
+    b.wait("!!document.querySelector('.theme-pick button')")
+    b.js("document.querySelector('.theme-pick > button').click()")
+    check("  a reload keeps Ranch, ticked in the menu",
+          (b.js(STATE)["theme"], [e for e in b.js("[...document.querySelectorAll('.theme-menu [data-theme-id].on')].map((e) => e.dataset.themeId)")]),
+          ("ranch", ["ranch"]))
+    b.js("document.querySelector('.theme-pick > button').click()")
+    check("  the served stylesheet carries the Ranch block",
+          b.js("fetch('static/themes.css', {cache: 'no-store'}).then((r) => r.text()).then((t) => t.includes(':root[data-theme=\"ranch\"]'))"), True)
+    b.js("localStorage.removeItem('rr.wf'); localStorage.removeItem('rr.units')")
 
     b.js("theme.set('classic')")
     check("Mint (classic) is app.css's own accent", b.js(STATE)["accent"], "#39e1c6")

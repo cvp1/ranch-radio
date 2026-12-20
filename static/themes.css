@@ -198,6 +198,30 @@
     0.941 237 197 196, 1 255 255 255;
 }
 
+/* Ranch (2026-12-19): an opt-in instrument theme, a warm dial over a dark
+   teal ground. Hand-tuned (theme_contrast_test checks it); the waterfall
+   keeps the page's own palette unless the picker's Waterfall list says
+   otherwise. */
+:root[data-theme="ranch"] {
+  --bg: #10191c;
+  --panel: rgba(176, 220, 215, 0.04);
+  --panel-hi: rgba(176, 220, 215, 0.08);
+  --line: rgba(176, 220, 215, 0.18);
+  --line-hi: rgba(176, 220, 215, 0.42);
+  --text: #f6f0df;
+  --muted: #a7b7b7;
+  --dim: #869997;
+  --ghost: rgba(176, 220, 215, 0.06);
+  --accent: #ffad6a;
+  --accent-rgb: 255, 173, 106;
+  --accent-hi: #ffd2ac;
+  --ok: #83e3d3;
+  --ok-rgb: 131, 227, 211;
+  --deep: #080e10;
+  --well: #0c1417;
+  --on-accent: #10191c;
+}
+
 /* ---------- need colours: the scope's spot labels (UX plan PR 4a, 2026-11-19)
    "r, g, b" triples, because the scope is a canvas (theme.rgb). One per need
    tier the roster ranks (logsync_roster.NEED_RANK), plus POTA and no need.
@@ -284,6 +308,17 @@
   --need-call-rgb: 103, 232, 249;
   --need-none-rgb: 148, 163, 184;
   --spot-pota-rgb: 52, 211, 153;
+}
+/* Ranch: warm and cool apart on the dark teal; grid kept off the teal --ok. */
+:root[data-theme="ranch"] {
+  --need-dxcc-rgb: 255, 99, 99;
+  --need-band-rgb: 255, 150, 70;
+  --need-mode-rgb: 255, 216, 102;
+  --need-grid-rgb: 150, 170, 255;
+  --need-unconf-rgb: 205, 150, 255;
+  --need-call-rgb: 110, 220, 255;
+  --need-none-rgb: 167, 183, 183;
+  --spot-pota-rgb: 120, 214, 120;
 }
 /* Contrast: the brightest of each, for the bright room. */
 :root[data-theme="contrast"] {

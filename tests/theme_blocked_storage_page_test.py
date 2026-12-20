@@ -10,6 +10,8 @@ and its frames, with real clicks on the station's menu:
 
   B1. the control: storage really is blocked (setItem throws)
   B2. a theme pick changes the station page and the radio's frame
+  B5. Ranch, storage blocked, reaches the page and the visible frame; a pick
+      made while the frame is hidden is on it when it is shown again
   B3. a waterfall pick changes the frame's live scope colours, and the theme
       stays as picked (a later pick doesn't undo the earlier one)
   B4. the menu shows both picks checked, and Distance's default (km)
@@ -142,6 +144,22 @@ try:
           b.js("[...document.querySelectorAll('.theme-menu [aria-checked=\"true\"]')]"
                ".map((e) => e.dataset.themeId || e.dataset.wfId || e.dataset.unitsId)"),
           ["amber", "viridis", "km"])
+    click(".theme-pick > button")
+
+    # B5 (Ranch, 2026-12-19). Storage blocked: Ranch reaches the page and the
+    # visible frame; then, the frame hidden (Shack), Midnight blue is picked
+    # and the frame has it when it is shown again.
+    pick("data-theme-id", "ranch")
+    check("B5. Ranch on the page and the visible frame, storage blocked",
+          (b.js("document.documentElement.dataset.theme"), fe("document.documentElement.dataset.theme")), ("ranch", "ranch"))
+    check("B5. the station's own response carries Ranch's accent",
+          b.js("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()"), "#ffad6a")
+    b.js("location.hash = '#/home'")
+    b.wait("document.querySelector('#view-radio').hidden", 5)
+    pick("data-theme-id", "midnight")
+    b.js("location.hash = '#/ic7300'")
+    b.wait("document.querySelector('#view-radio').hidden === false", 10)
+    check("B5. the hidden frame, shown again, has the later pick", fe("document.documentElement.dataset.theme"), "midnight")
 finally:
     b.close()
     for p in (front, ic):

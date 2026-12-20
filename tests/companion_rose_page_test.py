@@ -144,6 +144,10 @@ try:
     check("H1 the lobe points WNW, at the outer ring", b.js(
         "(() => { const p = document.querySelector('#view-companion .cp-lobe').getAttribute('points').split(' ')[2].split(',').map(Number); "
         "return [Math.round(Math.hypot(p[0], p[1])), p[0] < 0, p[1] < 0]; })()"), [88, True, True])
+    check("H1 the busiest lobe is the theme's accent, not the attention colour", b.js(
+        "(() => { const p = getComputedStyle(document.querySelector('#view-companion .cp-lobe.peak')).fill, "
+        "probe = document.createElement('i'); probe.style.color = 'var(--accent)'; document.body.append(probe); "
+        "const a = getComputedStyle(probe).color; probe.remove(); return p === a; })()"), True)
     check("H1 the same in a list", b.js("[...document.querySelectorAll('#view-companion .cp-sr li')].map((l) => l.textContent)"), ["WNW: 6"])
     check("H1 the figure says what it is not", "not which antenna" in (q("#view-companion .cp-r-cap") or ""), True)
     check("H1 no 'updated' time is claimed", "pdated" in (q("#view-companion #cp-reports") or ""), False)

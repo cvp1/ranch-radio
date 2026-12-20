@@ -93,6 +93,11 @@ or larger.
   is a read-only wall view.
 - **Companion** (`#/home/companion`) fits a narrow window beside the
   program running the contact: the focus radio and where apps' CAT goes.
+- **Ranch** is an opt-in look in the palette menu (top right), after
+  Midnight blue: warm dial figures on a dark teal ground, with a small
+  compass mark beside the station's name. Midnight blue stays the default,
+  your current choice is kept, and the waterfall keeps its own palette
+  choice.
 
 <details>
 <summary><b>The rig bar, STOP TX all HF and the bell</b></summary>

@@ -19,6 +19,7 @@ const theme = (() => {
   // heading so the radio pages can match the Nexus app beside them.
   const THEMES = [
     ["midnight", "Midnight blue", "#060a18", "#6ea8ff"],
+    ["ranch", "Ranch", "#10191c", "#ffad6a"],          // opt-in instrument look (2026-12-19)
     ["classic", "Mint (classic)", "#07090d", "#39e1c6"],
     ["amber", "Amber", "#0c0905", "#ffb547"],
     ["sandstone", "Sandstone", "#120b09", "#e8875b"],
