@@ -87,7 +87,10 @@ a.sb-item::after { content: " →"; color: var(--dim); }
   .st-bell.dot::after { top: -2px; right: -2px; }
 }
 @media (max-width: 480px) {
-  .station .topbar { gap: 8px; }
+  .station .topbar { gap: 4px; }
+  .station .topbar .brand { min-width: 0; margin-right: 0; }
+  .station .topbar :is(.brand-name, .brand-sub) { overflow-wrap: anywhere; }
+  .station .topbar .spacer { min-width: 0; }
   .st-bell { margin-right: -4px; }
 }
 /* Tab groups (static/nav.js, UX plan PR 2a, 2026-11-19): a group is one split

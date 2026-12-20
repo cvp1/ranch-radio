@@ -82,7 +82,8 @@ const companionView = (() => {
       const open = el("a", "cp-open", "Open radio controls");
       open.dataset.k = "open";
       const inst = el("div", "cp-inst cp-section");
-      inst.append(dial, meter, why, stop, open);
+      r.querySelector(".cp-exit").before(open);
+      inst.append(dial, meter, why, stop);
       $$("cp-radio").replaceChildren(head, kept, inst);
       // The spectrum: mission.js's canvas for the focus radio, or why not.
       const slot = el("div", "cp-scope-slot");
@@ -98,8 +99,8 @@ const companionView = (() => {
       fixed.dataset.k = "fixed";
       const shared = el("div", "cp-line");
       shared.dataset.k = "shared";
-      const rnote = el("p", "cp-note", "Changing focus moves no app already connected.");
-      rt.append(rtLabel, fixed, shared, rnote);
+      const rnote = el("p", "cp-note", "Focus leaves connected apps in place.");
+      rt.append(rtLabel, rnote, fixed, shared);
       $$("cp-route").replaceChildren(rt);
       // Where the station was heard: a 16-lobe rose beside the same facts in
       // words (direction, count, window, source), then the switch record and,
@@ -119,8 +120,8 @@ const companionView = (() => {
       }
       const lobes = svgEl("g", { class: "cp-lobes" });
       svg.append(lobes, svgEl("circle", { class: "cp-me", cx: 0, cy: 0, r: 3 }));
-      const cap = el("figcaption", "cp-r-cap", "Reports of this station's signal by direction. Not who you heard, not which antenna, not a forecast.");
-      fig.append(svg, cap);
+      const cap = el("p", "cp-r-cap", "Reports of your signal, not who you heard, not which antenna, not a forecast.");
+      fig.append(svg);
       const rText = el("div", "cp-r-text");
       const rPeak = el("p", "cp-r-peak");
       rPeak.dataset.k = "heard-peak";
@@ -132,7 +133,7 @@ const companionView = (() => {
       rList.setAttribute("aria-label", "Reports by direction");
       const rLink = el("a", "cp-r-link", "Open Rose");
       rLink.hidden = true;
-      rText.append(rPeak, rSrc, rCav, rList, rLink);
+      rText.append(rPeak, rSrc, rCav, rList, cap, rLink);
       const rBody = el("div", "cp-r-body");
       rBody.append(fig, rText);
       rep.append(rTitle, rBody);
@@ -160,7 +161,7 @@ const companionView = (() => {
       rigs.hidden = true;
       parts = { name, role, phase, bm, kept, why, dial, main, fine, unit, meter, mLabel, mFill, mText, lock, stop, open,
         slot, note, fixed, shared, list, rigs, status: $$("cp-status"),
-        rep, rTitle, fig, lobes, rPeak, rSrc, rCav, rList, rLink, ant, aNow, aWarn, aEdit, model, mSum, mConf, mRows };
+        rep, rTitle, fig, lobes, rPeak, rSrc, rCav, rList, cap, rLink, ant, aNow, aWarn, aEdit, model, mSum, mConf, mRows };
       last = "";
     }
 
@@ -259,7 +260,7 @@ const companionView = (() => {
       put(parts.rSrc, h.source);
       put(parts.rCav, h.caveat || "");
       parts.rCav.hidden = !h.caveat;
-      parts.fig.hidden = h.state !== "ok";
+      parts.cap.hidden = parts.fig.hidden = h.state !== "ok";
       const sig = JSON.stringify(h.sectors);
       if (parts.lobes.dataset.sig !== sig) {
         parts.lobes.dataset.sig = sig;
