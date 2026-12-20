@@ -124,7 +124,7 @@
         <span class="qso-dial stat"></span>
       </div>
       <div class="qso-row">
-        <label>Call <input class="qso-call" autocomplete="off" spellcheck="false" maxlength="16" placeholder="N9ABC"></label>
+        <label class="qso-call-l">Call <input class="qso-call" autocomplete="off" spellcheck="false" maxlength="16" placeholder="N9ABC"></label>
         <label>MHz <input class="qso-mhz" inputmode="decimal" size="10" disabled></label>
         <label>Mode <select class="qso-mode" disabled>${MODES.map((m) => `<option>${m}</option>`).join("")}</select></label>
         <label>Sent <input class="qso-rsts" size="4" maxlength="6" value="59"></label>
