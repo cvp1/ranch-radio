@@ -1429,6 +1429,11 @@ const station = (() => {
   // The decisions are RRUI.antennaAdvice's (static/ui/antenna-advice.js).
   const antPop = { open: false, radio: null, sig: "" };
 
+  // A replacement socket is not authoritative until its own hello.
+  function stationOffline() {
+    return !ws || ws.readyState !== 1 || !hailed.synced;
+  }
+
   function antView(r) {
     if (!r || !globalThis.RRUI?.antennaAdvice) return null;
     const S = (r.present && live[r.id]?.S) || {};
@@ -1440,12 +1445,14 @@ const station = (() => {
     const v = antView(r);
     btn.hidden = !v;
     if (!v) { if (antPop.open && antPop.radio === r.id) antOpen(null); return; }
-    const text = v.unknown ? "ANT ?" : `Ant ${v.label}`;
+    const cached = stationOffline();
+    const text = cached ? "ANT · cached" : v.unknown ? "ANT ?" : `Ant ${v.label}`;
     if (btn.textContent !== text) btn.textContent = text;
     btn.classList.toggle("unknown", v.unknown);
     btn.classList.toggle("offband", !v.unknown && !!v.band && !v.bandOk);
     btn.classList.toggle("differs", !v.unknown && v.advice.differs > 0);
-    const t = v.unknown ? `The ${r.name}'s antenna is unknown: say which one the switch is on (QSOs get no MY_ANTENNA until then)`
+    const t = cached ? "Last recorded switch and model cached · station offline"
+      : v.unknown ? `The ${r.name}'s antenna is unknown: say which one the switch is on (QSOs get no MY_ANTENNA until then)`
       : !v.bandOk && v.band ? `The ${r.name} is on the ${v.label}, which isn't listed for ${v.band}: QSOs here get no MY_ANTENNA`
       : `The ${r.name} is on the ${v.label}${v.since ? ` (since ${v.since.slice(11, 16)} UTC)` : ""}: click to change it or see the model's advice`;
     if (btn.title !== t) btn.title = t;
@@ -1466,8 +1473,6 @@ const station = (() => {
     const r = (btn || $("#rig-bar")).getBoundingClientRect(), w = Math.min(440, innerWidth - 16);
     pop.style.width = `${w}px`;
     pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
-    pop.style.top = `${r.bottom + 6}px`;
-    pop.style.maxHeight = `${Math.max(160, innerHeight - r.bottom - 16)}px`;
   }
 
   function antDraw() {
@@ -1475,7 +1480,8 @@ const station = (() => {
     const r = radios.find((x) => x.id === antPop.radio);
     const v = antView(r);
     if (!v) { antOpen(null); return; }
-    const sig = JSON.stringify(v);
+    const cached = stationOffline();
+    const sig = JSON.stringify([cached, v]);
     if (sig === antPop.sig) return;           // redrawn only when what it shows changed
     antPop.sig = sig;
     const el = (tag, cls, text) => {
@@ -1492,6 +1498,7 @@ const station = (() => {
     close.onclick = () => antOpen(null);
     head.append(close);
     pop.append(head);
+    if (cached) pop.append(el("div", "ap-warn", "Switch and model cached · station offline"));
     pop.append(el("div", `ap-now${v.unknown ? " unknown" : ""}`, v.unknown
       ? "UNKNOWN: say which antenna the switch is on. Until then no QSO is stamped."
       : `On the ${v.label}${v.since ? ` since ${v.since.slice(0, 16).replace("T", " ")} UTC` : ""}`));
@@ -1503,11 +1510,12 @@ const station = (() => {
       const b = el("button", `chip${o.on ? " on" : ""}`, o.label);
       b.type = "button";
       b.setAttribute("aria-pressed", String(o.on));
-      b.title = o.on ? "The switch is here now"
+      b.disabled = cached;
+      b.title = cached ? "Station offline" : o.on ? "The switch is here now"
         : `I switched the ${r.name} to the ${o.label}${v.band && !o.works ? ` (not listed for ${v.band})` : ""}`;
       b.onclick = () => {
         if (o.on) return;
-        if (!ws || ws.readyState !== 1) { toast("Not connected to the station: nothing changed.", "warn"); return; }
+        if (stationOffline()) { toast("Not connected to the station: nothing changed.", "warn"); return; }
         ws.send(JSON.stringify({ t: "antenna_set", radio: r.id, antenna: o.id }));
       };
       opts.append(b);
@@ -1717,7 +1725,7 @@ const station = (() => {
       ? RRUI.companionWords(rt, names, pref, hailed.synced)
       : { focus: names[rt.focusId] || null, fixed: "Fixed port unknown", shared: "Shared destination unknown", kept: "" };
     const f = radios.find((r) => r.id === rt.focusId) || null;
-    const linkDown = !ws || ws.readyState !== 1 || !hailed.synced;
+    const linkDown = stationOffline();
     const status = linkDown ? "No link to the station: CAT routes and reports are not current"
       : !present().length ? "No HF radio connected" : "";
     const others = radios.filter((r) => r.id !== rt.focusId).map((r) => {
@@ -1740,7 +1748,10 @@ const station = (() => {
         caveat: "", sectors: [] }, href: null };
     }
     let antenna = null;
-    try { antenna = companionAntenna(fv); } catch (e) { console.warn("Companion: antenna", e); }
+    try {
+      antenna = companionAntenna(fv);
+      if (antenna) antenna.cached = linkDown;
+    } catch (e) { console.warn("Companion: antenna", e); }
     return { route: rt, words, status, statusLevel: linkDown ? "alarm" : status ? "warn" : "",
       focus: fv, inst, scope: companionScope(fv), locked: tuneLocked(),
       stop, stopLevel: sw.k === "keyed" || sw.k === "expired" ? "alarm" : stop ? "warn" : "", others, use: setFocus,

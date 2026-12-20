@@ -50,7 +50,7 @@ os.environ.pop("CC_OBS_TOKENS_FILE", None)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 from cdp_browser import Browser  # noqa: E402
-from fake_station import FakeStation  # noqa: E402
+from fake_station import FakeStation, scope_frame  # noqa: E402
 import testkit  # noqa: E402
 
 CHROME = (os.environ.get("CHROME") or shutil.which("chromium") or shutil.which("google-chrome")
@@ -167,6 +167,60 @@ try:
           ["DX 270–300°: Fan dipole by 2.1 dB · also Vertical", "Regional 90–120°: either antenna, within the margin"])
     check("H7 the model is closed by default", b.js("document.querySelector('#view-companion .cp-model').open"), False)
 
+    # H13. A waiting placeholder takes less space than a real scope.
+    b.js("theme.set('ranch')")
+    for width, height, touch in [(360, 640, True), (390, 844, True), (480, 820, True),
+                                 (480, 820, False), (720, 820, False), (1366, 700, False)]:
+        b.call("Emulation.setTouchEmulationEnabled", enabled=touch)
+        b.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=touch)
+        st.radio("a", scope_frame(peak=42))
+        b.wait("document.querySelector('#cp-scope canvas')?.clientHeight > 0", 5)
+        b.js("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
+        fit = b.js("""(() => {
+          const v = document.querySelector('#view-companion'), nav = document.querySelector('#st-bottom');
+          const rect = s => document.querySelector(s).getBoundingClientRect();
+          const bottom = Math.min(v.getBoundingClientRect().bottom, nav.clientHeight ? nav.getBoundingClientRect().top : innerHeight);
+          const needs = ['.rb-stop-btn', '.cp-dial', '#cp-route [data-k=fixed]', '#cp-route [data-k=shared]'];
+          if (innerWidth >= 390) needs.push('#cp-scope canvas');
+          if (innerWidth === 480 || innerWidth > 760) needs.push('.cp-rose svg', '.cp-r-peak', '.cp-a-now');
+          const bad = needs.filter(s => !rect(s).height || rect(s).bottom > bottom || rect(s).top < 0);
+          if (innerWidth >= 360 && innerWidth <= 480 && rect('.theme-pick').top >= rect('.brand').bottom)
+            bad.push('palette row');
+          if (v.scrollTop || v.scrollWidth > v.clientWidth + 1) bad.push('scroll');
+          if ((rect('#cp-reports').left >= rect('#cp-radio').right) !== (innerWidth > 760)) bad.push('columns');
+          if (matchMedia('(pointer: coarse)').matches) {
+            for (const s of ['.cp-open', '.cp-r-link', '.cp-a-edit', '.cp-use', '.cp-exit'])
+              if (rect(s).width < 44 || rect(s).height < 44) bad.push(s);
+          }
+          return bad;
+        })()""")
+        check(f"H13 fit {width} touch={touch}", fit, [])
+        shot(f"companion-fit-{width}-{'touch' if touch else 'mouse'}")
+    # A 720 x 640 window at 200% (360 x 320 CSS pixels). Even if the
+    # headers take all the space, the instrument must be scrollable.
+    b.call("Emulation.setTouchEmulationEnabled", enabled=True)
+    b.call("Emulation.setDeviceMetricsOverride", width=360, height=320, deviceScaleFactor=2, mobile=True)
+    st.radio("b", {"t": "state", "d": {"tx": True, "po": 100}})
+    b.wait("!!document.querySelector('.rb-rig.tx .rb-release:not([hidden])')", 5)
+    check("H13 zoom: scroll to the expanded model with STOP and Release still reachable", b.js("""(() => {
+      const v = document.querySelector('#view-companion');
+      v.querySelector('.cp-model').open = true;
+      v.querySelector('.cp-m-rows li').scrollIntoView({block:'center'});
+      document.body.scrollTop = document.body.scrollHeight;
+      const nav = document.querySelector('#st-bottom').getBoundingClientRect();
+      return ['.rb-stop-btn', '.rb-rig.tx .rb-release', '.cp-m-rows li'].every(s => {
+        const e = document.querySelector(s), r = e.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= nav.top && e.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+      }) && v.scrollWidth <= v.clientWidth;
+    })()"""), True)
+    shot("companion-zoom")
+    b.js("document.querySelector('.cp-model').open=false; document.querySelector('#view-companion').scrollTop=0; document.body.scrollTop=0")
+    st.radio("b", {"t": "state", "d": {"tx": False}})
+    b.wait("!document.querySelector('.rb-rig.tx')", 5)
+    b.call("Emulation.setTouchEmulationEnabled", enabled=False)
+    b.call("Emulation.setDeviceMetricsOverride", width=480, height=820, deviceScaleFactor=1, mobile=False)
+    b.js("theme.set('midnight')")
+
     # H2. 40 m (focus B) and 10 m (A retuned at the radio).
     b.js("document.querySelector(\"#view-companion .cp-use[data-id='b']\").click()")
     check("H2 40 m", wait_text(PEAK, "E · 18 of 18 reports"), "E · 18 of 18 reports")
@@ -202,10 +256,38 @@ try:
 
     # H6. A new station link: the old snapshot waits for the new one.
     world["rose"] = {**world["rose"], "heard": heard_index(extra=[[0, 0, 2, 0, 0, 9, 0, 0, 300, "N9ABH"]])}
+    st.radio("b", {"t": "state", "d": {"tx": True, "po": 100}})
+    b.wait("!!document.querySelector('#rig-bar .rb-rig.tx .rb-air:not([hidden])')", 5)
+    b.js("document.querySelector('.cp-model').open = true; document.querySelector('.cp-a-edit').click()")
+    b.wait("!!document.querySelector('#st-ant-pop .ap-opts button:enabled')", 5)
     st.close_station(refuse=True)
     check("H6 link down: waiting, not the old count", wait_text(PEAK, "Waiting for reports", 5), "Waiting for reports")
+    cached = "cached · station offline"
+    check("H6 cached record retains its age", "Fan dipole · " in q(".cp-a-now") and cached in q(".cp-a-now"), True)
+    check("H6 cached estimate", cached in q(".cp-model summary"), True)
+    check("H6 open panel marked offline", cached in q("#st-ant-pop"), True)
+    check("H6 cannot edit", b.js("document.querySelector('.cp-a-edit').disabled && "
+          "document.querySelectorAll('#st-ant-pop .ap-opts button:disabled').length === 2"), True)
+    b.js("document.querySelector('#st-ant-pop .ap-opts button:last-child').click()")
+    check("H6 B still transmitting", q(".rb-rig.tx .rb-air", "hidden"), False)
+    check("H6 open panel leaves the safety strip clear", b.js(
+        "document.querySelector('#st-ant-pop').getBoundingClientRect().top >= "
+        "document.querySelector('#rig-bar').getBoundingClientRect().bottom"), True)
+    shot("companion-offline-panel")
+    world["antennas"] = {**ANTENNAS, "advice": None,
+                         "radios": {"a": {"options": ["fan", "vert"], "current": "vert", "since": SINCE}}}
     st.station_down = False
     check("H6 the new hello's snapshot", wait_text(PEAK, "NE · 9 of 15 reports", 15), "NE · 9 of 15 reports")
+    check("H6 replacement record", q(".cp-a-now").startswith("Vertical · ") and cached not in q(".cp-ant"), True)
+    check("H6 old advice gone", "2.1 dB" in q(".cp-model"), False)
+    check("H6 open panel fresh and editable", b.js("!document.querySelector('.cp-a-edit').disabled && "
+          "!!document.querySelector('#st-ant-pop .ap-opts button:enabled') && "
+          "document.querySelector('#st-ant-pop .ap-now').textContent.includes('Vertical')"), True)
+    check("H6 no antenna write", st.station_sent, [])
+    b.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+    check("H6 B still on air after station reconnect", q(".rb-rig.tx .rb-air", "hidden"), False)
+    st.radio("b", {"t": "state", "d": {"tx": False}})
+    world["antennas"] = ANTENNAS
 
     # H7 (unknown). The switch not known.
     st.station({"t": "antennas", "antennas": {**ANTENNAS, "radios": {"a": {"options": ["fan", "vert"], "current": None, "since": None}}}})

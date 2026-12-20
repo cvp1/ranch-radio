@@ -86,11 +86,17 @@
       <a class="cp-exit" href="#/home">Shack</a>
     </div>
     <div id="cp-status" role="status" hidden></div>
-    <div id="cp-radio"></div>
-    <div id="cp-scope"></div>
-    <div id="cp-route"></div>
-    <div id="cp-reports"></div>
-    <div id="cp-antenna"></div>
+    <div class="cp-columns">
+      <div class="cp-readings">
+        <div id="cp-radio"></div>
+        <div id="cp-scope"></div>
+        <div id="cp-route"></div>
+      </div>
+      <div class="cp-evidence">
+        <div id="cp-reports"></div>
+        <div id="cp-antenna"></div>
+      </div>
+    </div>
     <div id="cp-rigs" hidden></div>
   </section>
 
@@ -340,6 +346,9 @@
   <section class="st-view" id="view-modules" hidden>
     <div class="panel modules-panel" id="modules" hidden></div>
   </section>
+  <!-- The antenna switch's panel (static/station.js antDraw, 2026-12-16): opened
+     from the focus radio's antenna chip in the rig bar. -->
+  <div class="st-bell-pop st-ant-pop" id="st-ant-pop" role="dialog" aria-label="Antenna switch and the model's advice" hidden></div>
 </main>
 
 <!-- A phone's bottom tab bar and its More sheet (UX plan PR 5b); station.css
@@ -348,9 +357,6 @@
 <div class="st-more" id="st-more" role="group" aria-label="More sections" hidden></div>
 
 <div class="st-bell-pop" id="st-bell-pop" role="dialog" aria-label="What needs you, and recent notices" hidden></div>
-<!-- The antenna switch's panel (static/station.js antDraw, 2026-12-16): opened
-     from the focus radio's antenna chip in the rig bar. -->
-<div class="st-bell-pop st-ant-pop" id="st-ant-pop" role="dialog" aria-label="Antenna switch and the model's advice" hidden></div>
 
 <div class="toasts" id="toasts"></div>
 

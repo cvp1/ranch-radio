@@ -1,15 +1,38 @@
-/* Companion (static/companion.js, 2026-12-19): one column of readings for a
+/* Companion (static/companion.js, 2026-12-19): readings for a
    narrow window beside another program. Everything here is scoped to
    #view-companion; the theme's variables colour it. */
 
-#view-companion { container-type: inline-size; max-width: 1040px; margin-inline: auto; padding: 4px 12px 24px; color: var(--text); }
-#view-companion .cp-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
-  border-block-end: 1px solid var(--line); padding-block: 2px 8px; }
-#view-companion h2 { margin: 0; font: 600 11px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+/* On very short screens let the header scroll away. Keep enough room
+   below the rig bar for a reading and above the fixed phone tabs. */
+html:has(#view-companion:not([hidden])) { overflow: hidden; }
+body.station:has(#view-companion:not([hidden])) { overflow-y: auto; }
+.st-main:has(#view-companion:not([hidden])) { min-height: 100px; }
+@media (max-width: 700px) {
+  .st-main:has(#view-companion:not([hidden])) { min-height: calc(156px + env(safe-area-inset-bottom, 0px)); }
+}
+
+#view-companion { container-type: inline-size; max-width: 1040px; margin-inline: auto; padding: 4px 12px 24px; color: var(--text); overflow-wrap: anywhere; }
+#view-companion .cp-top { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px;
+  border-block-end: 1px solid var(--line); padding-block: 4px; }
+#view-companion h2 { margin: 0 auto 0 0; font: 600 11px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 #view-companion a { color: inherit; }
 #view-companion .cp-exit { font-size: 13px; color: var(--muted); }
-#view-companion .cp-section { border-block-start: 1px solid var(--line); padding-block: .65rem; }
-#view-companion .cp-section:first-child { border-block-start: 0; }
+#view-companion .cp-section { border-block-start: 1px solid var(--line); padding-block: 6px; }
+#view-companion .cp-head, #view-companion .cp-inst { border-block-start: 0; }
+#view-companion .cp-inst { padding-top: 0; }
+#view-companion .cp-readings { display: flex; flex-direction: column; }
+#view-companion .cp-readings > * { flex: none; }
+@media (max-height: 700px) and (max-width: 760px) {
+  #cp-scope { order: 1; }
+}
+@media (min-width: 761px) {
+  #view-companion .cp-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  #view-companion .cp-reports { border-top: 0; }
+  #view-companion .cp-readings { container-type: inline-size; }
+}
+@media (max-width: 700px) {
+  #view-companion { bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
+}
 #view-companion .cp-label { font: 600 11px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-block-end: 4px; }
 
 #cp-status { margin-block: 8px 0; padding: 8px 10px; border-inline-start: 3px solid var(--warm); background: var(--panel);
@@ -22,10 +45,12 @@
 #view-companion .cp-role { font: 600 11px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 #view-companion .cp-kept { margin: 2px 0 0; font-size: 13px; color: var(--warm); }
 
-#view-companion .cp-line { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+#view-companion .cp-line { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
 #view-companion .cp-line.different { color: var(--warm); }
 #view-companion .cp-line.unknown { color: var(--muted); }
-#view-companion .cp-note { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+#view-companion .cp-route { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+#view-companion .cp-route .cp-line { flex-basis: 100%; }
+#view-companion .cp-note { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
 
 #cp-rigs { border-block-start: 1px solid var(--line); padding-block: .65rem; }
 #view-companion .cp-rigs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -34,7 +59,14 @@
 #view-companion .cp-rig-name { font: 600 13px/1.3 var(--mono); }
 #view-companion .cp-rig-reading { flex: 1; font: 13px/1.3 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
 #view-companion :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-@media (pointer: coarse) { #view-companion .cp-use { min-inline-size: 44px; min-block-size: 44px; } }
+@media (pointer: coarse) {
+  #view-companion :is(.cp-use, .cp-a-edit, .cp-open, .cp-r-link, .cp-exit, summary) {
+    min-inline-size: 44px; min-block-size: 44px;
+  }
+  #view-companion :is(.cp-open, .cp-r-link, .cp-exit):not([hidden]) { display: inline-flex; align-items: center; }
+  #view-companion .cp-top { padding-block: 0; }
+  #view-companion .cp-model summary { padding-block: 12px; }
+}
 
 /* Slice 02 (2026-12-19): the focus radio's live readings and its spectrum. */
 #view-companion .cp-phase { font: 600 12px/1.4 var(--mono); letter-spacing: .08em; padding: 1px 6px; border: 1px solid var(--line-hi);
@@ -60,16 +92,19 @@
 #view-companion .cp-why { margin: 4px 0 0; color: var(--warm); font-size: 13px; }
 #view-companion .cp-stop { margin: 6px 0 0; font: 600 13px/1.4 var(--sans); color: var(--warm); }
 #view-companion .cp-stop[data-level="alarm"] { color: var(--tx); }
-#view-companion .cp-open { display: inline-block; margin-block-start: 6px; font-size: 13px; color: var(--accent); }
-#cp-scope { padding-block: 0 .4rem; }
+#view-companion .cp-open { display: inline-block; font-size: 13px; color: var(--accent); }
+#cp-scope { padding-block: 0 4px; }
 #view-companion .cp-scope-slot { height: 92px; }
+@media (max-width: 760px) {
+  #view-companion .cp-scope-slot { height: 72px; }
+}
 #view-companion .cp-scope-slot .mc-scope { display: block; width: 100%; height: 100%; }
 #view-companion .cp-scope-note { margin: 0; padding: 10px 0; font-size: 13px; color: var(--muted); border-block: 1px dashed var(--line); text-align: center; }
 #view-companion .cp-rig.tx .cp-rig-reading { color: var(--tx); font-weight: 600; }
 
 /* Slice 03 (2026-12-19): where the station was heard, and the switch record. */
 #view-companion .cp-r-body { display: flex; align-items: center; gap: 4%; }
-#view-companion .cp-rose { flex: 0 0 46%; max-width: 220px; margin: 0; }
+#view-companion .cp-rose { flex: 0 0 28%; max-width: 168px; margin: 0; }
 #view-companion .cp-rose[hidden] { display: none; }
 #view-companion .cp-rose svg { display: block; width: 100%; height: auto; }
 #view-companion .cp-ring { fill: none; stroke: var(--line-hi); stroke-width: 1; stroke-dasharray: 2 3; }
@@ -80,7 +115,7 @@
 #view-companion .cp-r-cap { font-size: 11px; color: var(--muted); margin-block-start: 4px; }
 #view-companion .cp-r-text { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
 #view-companion .cp-r-text p { margin: 0 0 6px; }
-#view-companion .cp-r-peak { font: 600 1.35rem/1.2 var(--mono); color: var(--accent); }
+#view-companion .cp-r-peak { font: 600 1.15rem/1.2 var(--mono); color: var(--accent); }
 #view-companion .cp-r-peak:not([data-state="ok"]) { font: 600 14px/1.4 var(--sans); color: var(--text); }
 #view-companion .cp-r-src { color: var(--text); }
 #view-companion .cp-r-caveat { color: var(--warm); }

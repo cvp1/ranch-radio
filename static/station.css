@@ -87,7 +87,15 @@ a.sb-item::after { content: " →"; color: var(--dim); }
   .st-bell.dot::after { top: -2px; right: -2px; }
 }
 @media (max-width: 480px) {
-  .station .topbar { gap: 8px; }
+  .station .topbar { gap: 4px; }
+  /* One row (the tabs are on the bottom bar here): a wider clock face, such
+     as Linux's fallback font, narrows the name instead of dropping the
+     palette to a second row. header.topbar outranks the 860 px wrap below. */
+  .station header.topbar { flex-wrap: nowrap; }
+  .station .topbar :is(.clock, #conn, .st-bell, .theme-pick) { flex: none; }
+  .station .topbar .brand { min-width: 0; margin-right: 0; }
+  .station .topbar :is(.brand-name, .brand-sub) { overflow-wrap: anywhere; }
+  .station .topbar .spacer { min-width: 0; }
   .st-bell { margin-right: -4px; }
 }
 /* Tab groups (static/nav.js, UX plan PR 2a, 2026-11-19): a group is one split
@@ -314,6 +322,21 @@ a.st-card:hover { border-color: rgba(var(--accent-rgb), .45); color: var(--text)
 .rb-rig:not(.focus)::before { content: ""; order: -3; height: 22px; margin-right: -8px; }
 .rb-rig:not(.focus) :is(.rb-head, .rb-name) { order: -2; }
 .rb-rig:not(.focus):not(.rb-aux):is(.tx, :has(.rb-tag:not([hidden]))) { min-width: max-content; }
+/* A touch Use button alone is taller than the desktop clipping row.
+   Size HF entries from their contents, including any second line of
+   safety controls. Let the name wrap before squeezing a button. */
+@media (pointer: coarse) {
+  .rig-bar .rb-rig:not(.rb-aux) {
+    flex-wrap: wrap; min-width: 0; max-width: 100%; height: auto; row-gap: 4px; overflow: visible;
+  }
+  .rb-rig:not(.focus):not(.rb-aux) { flex: 0 1 auto; }
+  .rb-rig:not(.focus):not(.rb-aux)::before { content: none; }
+  .rig-bar .rb-rig:not(.focus):not(.rb-aux):is(.tx, :has(.rb-tag:not([hidden]))) { min-width: 0; }
+  .rb-head { max-width: 100%; }
+  .rb-head .rb-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .rb-use, .rb-release, .rb-stop-cancel { flex: none; min-height: 44px; }
+}
+
 .rb-rig.rb-aux { cursor: default; flex-grow: 1; }
 .rb-rig.rb-aux.tx { min-width: 13em; }
 .rb-aux .rb-air { order: -1; }
@@ -375,7 +398,12 @@ a.rb-tag { text-decoration: none; }
 .rb-ant.offband { color: var(--warm); border-color: rgba(var(--warm-rgb), .6); }
 .rb-ant.differs:not(.unknown)::after { content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px;
   border-radius: 50%; background: var(--accent); }
-.st-ant-pop { gap: 8px; }
+/* Anchor to the main area so a wrapping rig bar always stays clear. */
+.st-ant-pop { position: absolute; top: 6px; max-height: calc(100% - 12px); gap: 8px; }
+@media (max-width: 700px) {
+  .st-ant-pop { max-height: calc(100% - 68px - env(safe-area-inset-bottom, 0px)); }
+}
+.st-ant-pop button:disabled { opacity: .6; cursor: default; }
 .ap-now { font: 600 13px var(--sans); color: var(--text); padding: 0 2px; }
 .ap-now.unknown { color: #1a1000; background: var(--warm); padding: 6px 8px; border-radius: 8px; }
 .ap-warn { font-size: 12.5px; color: var(--warm); padding: 0 2px; }

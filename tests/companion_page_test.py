@@ -462,6 +462,78 @@ try:
     click("#view-companion .cp-use[data-id='b']")
     check("R13 Use works for this window", wait_line("fixed", "Fixed G90 4534"), "Fixed G90 4534")
     check("R13 no command", st.commands(), [])
+
+    # T4. Touch the real hit regions. The compact desktop row can clip a
+    # correctly sized child, so neither offsetHeight nor click() is enough.
+    b.call("Emulation.setTouchEmulationEnabled", enabled=True)
+    b.js("theme.set('ranch')")
+    TX = '.rb-rig[data-id="b"]'
+    STOP = ".rb-stop-btn"
+
+    def viewport(w, h):
+        b.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=True)
+        b.wait("matchMedia('(pointer: coarse)').matches", 5)
+        b.js("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
+
+    def targets(label, selectors):
+        bad = b.js("""(selectors => selectors.filter(s => {
+          const e = document.querySelector(s);
+          if (!e) return true;
+          const r = e.getBoundingClientRect();
+          if (e.matches('button') && (r.width < 44 || r.height < 44)) return true;
+          if (!r.width || !r.height || r.left < 0 || r.top < 0 ||
+              r.right > visualViewport.width || r.bottom > visualViewport.height) return true;
+          for (let p = e.parentElement; p; p = p.parentElement) {
+            const c = getComputedStyle(p), a = p.getBoundingClientRect();
+            if (c.overflowX !== 'visible' && (r.left < a.left || r.right > a.right)) return true;
+            if (c.overflowY !== 'visible' && (r.top < a.top || r.bottom > a.bottom)) return true;
+          }
+          const xs = [r.left + 4, r.right - 4], ys = [r.top + 4, r.bottom - 4];
+          const hit = (x,y) => e.contains(document.elementFromPoint(x,y));
+          return !hit(r.x+r.width/2, r.y+r.height/2) || !xs.every(x => ys.every(y => hit(x,y)));
+        }))(""" + json.dumps(selectors) + ")")
+        check("T4 clipped or undersized: " + label, bad, [])
+
+    def tap(sel):
+        point = b.js("((r) => ({x:r.x+r.width/2, y:r.y+r.height/2}))(document.querySelector("
+                     + json.dumps(sel) + ").getBoundingClientRect())")
+        b.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[point])
+        b.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+
+    viewport(390, 844)
+    tap('.rb-rig[data-id="a"] .rb-use')
+    wait_line("fixed", "Fixed IC-7300 4533")
+    st.radio("b", {"t": "state", "d": {"tx": True, "po": 100}})
+    b.wait("!!document.querySelector('.rb-rig.tx:not(.focus)')", 5)
+    controls = [TX + s for s in (" .rb-use", " .rb-air", " .rb-release")] + [STOP]
+    for w, h in [(360, 640), (390, 844), (480, 820), (844, 390)]:
+        viewport(w, h)
+        targets(str(w), controls)
+    viewport(360, 640)
+    push_radios([A, {**B, "name": "Portable-Transceiver-West-Antenna-Field-Station"}, PEER])
+    st.radio("b", {"t": "winlink", "armed": True})
+    b.wait("document.querySelector('.rb-rig.tx .rb-tag')?.textContent === 'WINLINK' && "
+           "document.querySelectorAll('#rig-bar .rb-rig').length === 3", 5)
+    targets("long name, peer and Winlink", controls + [TX + " .rb-tag"])
+    push_radios([A, B])
+    st.radio("b", {"t": "winlink", "armed": False})
+    b.wait("document.querySelector('.rb-rig.tx .rb-tag')?.hidden && "
+           "document.querySelectorAll('#rig-bar .rb-rig').length === 2", 5)
+    check("T4 Use and status changes send nothing", st.commands(), [])
+    tap(TX + " .rb-release")
+    testkit.wait_for(lambda: bool(st.commands("b")), 3)
+    release = {"t": "set", "k": "tx", "v": False}
+    check("T4 Release only reaches B", (st.commands("a"), st.commands("b")), ([], [release]))
+    st.radio("b", {"t": "state", "d": {"tx": False}})
+    b.wait("!document.querySelector('.rb-rig.tx')", 5)
+    tap(STOP)
+    testkit.wait_for(lambda: len(st.commands()) >= 3, 3)
+    st.radio("b", {"t": "tx_stop", "stopped": {"at": 1, "by": "station"}})
+    b.wait("document.querySelector('.rb-stop-state').dataset.state === 'partial'", 5)
+    targets("latched and pending", [TX + " .rb-tag", TX + " .rb-use", STOP])
+    stop = {"t": "tx_stop"}
+    check("T4 one STOP per radio", (st.commands("a"), st.commands("b")), ([stop], [release, stop]))
+    check("T4 no station command", st.station_sent, [])
 finally:
     b.close()
     st.stop()
