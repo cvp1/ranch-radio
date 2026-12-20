@@ -199,6 +199,21 @@ a.sb-item::after { content: " →"; color: var(--dim); }
 /* The switcher: in the strip's row, so it shares the band strip's place. */
 .op-switch { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .op-switch[hidden] { display: none; }
+/* The switch and the band strip on one row when both fit whole (2026-12-19,
+   slice 05: two rows took the waterfall's room at 1366 x 700); otherwise the
+   strip wraps below as before. max-content: it moves down rather than fold. */
+.st-main.lay-operate > #view-operate:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.st-main.lay-operate > #view-operate > .op-switch { margin-bottom: 0; flex: none; }
+.st-main.lay-operate > #view-operate > .op-bands { flex: 1 1 max-content; min-width: 0; }
+/* One pane (a phone): the band chips are one row that scrolls sideways
+   rather than two rows; station.js keeps the band being decoded in view. */
+.st-main.lay-operate[data-op-layout="one"] > #view-operate > .op-bands .bs-cells { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+/* Two and one (a laptop's short screen, a phone): the gaps between rows and
+   the add-on card's own padding tighten; no control gets smaller. */
+.st-main.lay-operate:is([data-op-layout="two"], [data-op-layout="one"]) { gap: 6px; padding: 6px 8px 8px; }
+.st-main.lay-operate:is([data-op-layout="two"], [data-op-layout="one"]) > .st-view > .st-grid > .panel.addon { padding: 8px 10px; }
+.st-main.lay-operate:is([data-op-layout="two"], [data-op-layout="one"]) .addon-head { margin-bottom: 4px; }
+.st-main.lay-operate:is([data-op-layout="two"], [data-op-layout="one"]) .rs-bar { margin-bottom: 4px; row-gap: 2px; }
 .op-sw { min-height: 32px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 7px; background: none; cursor: pointer;
   font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 .op-sw:hover, .op-sw:focus-visible { color: var(--text); border-color: rgba(var(--accent-rgb), .45); }

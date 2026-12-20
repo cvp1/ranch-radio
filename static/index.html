@@ -107,14 +107,18 @@
   <section class="panel scope">
     <div class="scope-head">
       <span class="label">Spectrum</span>
-      <div class="seg" id="spans"></div>
-      <div class="seg">
-        <button class="chip" id="btn-center">CENTER</button>
-        <button class="chip" id="btn-fixed">FIXED</button>
+      <div class="seg" id="spans" role="group" aria-label="Spectrum span"></div>
+      <!-- In a short pane (2026-12-19) the rest folds behind this toggle; elsewhere it is not shown and the group lays out as before. -->
+      <div class="seg scope-more-toggle"><button class="chip" id="btn-scope-more" aria-expanded="false" aria-controls="scope-more">Center</button></div>
+      <div class="scope-more" id="scope-more">
+        <div class="seg">
+          <button class="chip" id="btn-center">CENTER</button>
+          <button class="chip" id="btn-fixed">FIXED</button>
+        </div>
+        <div class="seg"><button class="chip" id="btn-3d" title="The waterfall in 3D, as the radio's own screen draws it">3D</button></div>
+        <div class="spacer"></div>
+        <span class="scope-range" id="scope-range"></span>
       </div>
-      <div class="seg"><button class="chip" id="btn-3d" title="The waterfall in 3D, as the radio's own screen draws it">3D</button></div>
-      <div class="spacer"></div>
-      <span class="scope-range" id="scope-range"></span>
     </div>
     <div class="scope-body" id="scope-body">
       <canvas id="spectrum"></canvas>
