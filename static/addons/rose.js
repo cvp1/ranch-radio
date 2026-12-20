@@ -77,10 +77,22 @@
     helper = "loading";
     const s = document.createElement("script");
     s.src = "static/ui/rose-view.js";
-    s.onload = () => { helper = ""; render(); };
-    s.onerror = () => { helper = "failed"; render(); };
+    s.onload = () => { helper = ""; render(); heardChanged(); };
+    s.onerror = () => { helper = "failed"; render(); heardChanged(); };
     document.head.appendChild(s);
   }
+
+  // The Heard layer for the station page's Companion (2026-12-19): this
+  // tab's own merged snapshot, read-only, through a getter (a view opened
+  // later reads it then) and an event when it changes. No second index, no
+  // socket, no command: Companion counts it with the same RRUI.roseView.
+  let on = false;                                  // a hello or a merged event since the last off
+  globalThis.RRUI ??= {};
+  globalThis.RRUI.readHeard = () => ({
+    on, heard: on ? snap.heard ?? null : null, reason: on ? snap.heard_why || "" : "",
+    call: on ? snap.heard_call || "" : "", ready: ready(), helper,
+  });
+  function heardChanged() { window.dispatchEvent(new Event("rr:heard-changed")); }
   loadHelper();
 
   function chips(list, cur, key, label) {
@@ -251,10 +263,10 @@
 
   addons.register("rose", {
     mount(b) { body = b; render(); },
-    hello(s) { snap = s || {}; render(); },
+    hello(s) { snap = s || {}; on = true; render(); heardChanged(); },
     // A whole snapshot (every key) on a rebuild; just the heard keys on a new PSKReporter answer.
-    event(m) { snap = { ...snap, ...m }; delete snap.t; delete snap.addon; render(); },
-    off() { snap = {}; render(); },
+    event(m) { snap = { ...snap, ...m }; delete snap.t; delete snap.addon; on = true; render(); heardChanged(); },
+    off() { snap = {}; on = false; render(); heardChanged(); },
     tab() {
       if (!snap.ready) return { dot: "off", title: "Rose: waiting for the logbook" };
       return { dot: "ok", title: "Where you're worked, by compass bearing" };

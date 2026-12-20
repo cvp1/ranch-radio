@@ -1,0 +1,242 @@
+"""Companion's Heard rose and antenna record (2026-12-19, slice 03), in
+headless Chromium against a scripted station (tests/fake_station.py) with the
+real Rose add-on page script.
+
+The Rose add-on's Heard layer (PSKReporter's reports of this station's
+signal) is the same snapshot the Rose tab draws; Companion counts it for the
+focus radio's band, every mode, this UTC hour and the 23 before. Fixture
+(sample callsigns): 20 m has six reports in sector 13 (WNW) in the window,
+40 m eighteen in sector 4 (E), 10 m none, and older cells that must not count.
+Nothing transmits; no geolocation, no PSKReporter. Checks:
+
+  H1. focus on 20 m: "20 m · Heard you · 24 h", "WNW · 6 of 6 reports",
+      "PSKReporter · station-wide", one lobe, marked busiest, and the same in
+      a list; a link to the Rose tab
+  H2. focus on 40 m: "E · 18 of 18 reports"; 10 m: "No reports on 10 m in
+      24 h" and no figure
+  H3. the reason the station gives, with data kept: shown as a caveat
+  H4. the Rose add-on switched off: "Rose is off", at once, no figure
+  H5. on again with no Heard layer and a reason: "Reports unavailable" and why
+  H6. the station link is replaced: "Waiting for reports" until the new
+      hello's snapshot is in; then that snapshot, not the old one
+  H7. the switch record: "Fan dipole · <age>", a band it isn't listed for is
+      said, an unknown switch says "Switch unknown", a radio with no switch has
+      no switch block; the model's estimate is apart, under its own heading
+  H8. the antenna panel opens from Companion; nothing is sent
+  H9. the Rose tab's saved choices (rose.band, rose.source, ...) are unchanged
+  H10. Rose not on this station: "Reports unavailable", no Rose link
+  H11. the rose's drawing code fails to load: "Reports unavailable", and the
+      rest of Companion still reads
+  H12. no command to any radio or the station throughout
+
+    python3 tests/companion_rose_page_test.py [screenshot-dir]
+"""
+import datetime
+import json
+import os
+import shutil
+import sys
+
+os.environ["RANCH_RADIO_HOSTS"] = ""     # never this machine's own host files
+os.environ["RANCH_RADIO_OFFLINE"] = "1"
+os.environ.pop("CC_OBS_TOKENS_FILE", None)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+from cdp_browser import Browser  # noqa: E402
+from fake_station import FakeStation  # noqa: E402
+import testkit  # noqa: E402
+
+CHROME = (os.environ.get("CHROME") or shutil.which("chromium") or shutil.which("google-chrome")
+          or next((p for p in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                               "/Applications/Chromium.app/Contents/MacOS/Chromium") if os.path.exists(p)), None))
+if not CHROME:
+    raise SystemExit("no chromium found (set CHROME=)")
+SHOTS = sys.argv[1] if len(sys.argv) > 1 else None
+if SHOTS:
+    os.makedirs(SHOTS, exist_ok=True)
+
+WEB, CDP = testkit.free_port(), testkit.free_port()
+URL = f"http://127.0.0.1:{WEB}/"
+fails = 0
+
+
+def check(name, got, want):
+    global fails
+    ok = got == want
+    fails += not ok
+    print(f"{'ok  ' if ok else 'FAIL'}  {name:72} got {got!r}" + ("" if ok else f" want {want!r}"), flush=True)
+
+
+def hour(back):
+    t = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=back)
+    return t.strftime("%Y-%m-%dT%H")
+
+
+def heard_index(extra=()):
+    """The Heard layer as the Rose add-on sends it (rose_heard view's shape)."""
+    months = [hour(0), hour(23), hour(24), (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3)).strftime("%Y-%m-%d")]
+    return {"bands": ["20m", "40m"], "modes": ["FT8"], "rings": [1000], "months": months, "spots": 120, "unplaced": 0,
+            "cells": [[0, 0, 13, 0, 0, 4, 0, 0, 800, "N9ABC"], [0, 0, 13, 1, 0, 2, 0, 0, 700, "N9ABD"],
+                      [0, 0, 4, 2, 0, 20, 0, 0, 600, "N9ABE"], [1, 0, 4, 0, 0, 18, 0, 0, 400, "N9ABF"],
+                      [0, 0, 4, 3, 0, 90, 0, 0, 500, "N9ABG"], *extra]}
+
+
+A = {"id": "a", "name": "IC-7300", "present": True, "rigctl": 4533, "shared": True, "winlink": False, "modems": []}
+B = {"id": "b", "name": "G90", "present": True, "rigctl": 4534, "shared": False, "winlink": False, "modems": []}
+ROSE = {"name": "rose", "label": "Rose", "title": "Where you're worked", "group": "tools", "css": True, "on": True, "error": None}
+SINCE = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=40)).strftime("%Y-%m-%dT%H:%M:%SZ")
+ANTENNAS = {"list": [{"id": "fan", "label": "Fan dipole", "bands": ["20m", "40m"]},
+                     {"id": "vert", "label": "Vertical", "bands": ["20m", "40m", "10m"]}],
+            "radios": {"a": {"options": ["fan", "vert"], "current": "fan", "since": SINCE}},
+            "logsync_radio": "a", "note": None, "advice_error": None,
+            "advice": {"generated": "2026-12-01T00:00:00Z", "confidence": "modeled", "confidence_note": "Modeled, not yet confirmed on air",
+                       "antennas": {"fan": "Fan dipole", "vert": "Vertical"}, "path_kinds": {"dx": "long paths", "regional": "short paths"},
+                       "bands": {"20m": {"dx": [{"from": 270, "to": 300, "pick": "fan", "margin_db": 2.1, "gain_dbi": {"fan": 5.0, "vert": 2.9}}],
+                                         "regional": [{"from": 90, "to": 120, "pick": "either", "margin_db": 0.3, "gain_dbi": {"fan": 1.0, "vert": 0.7}}]}}}}
+world = {"addons": [ROSE], "rose": {"ready": True, "bands": [], "modes": [], "months": [], "cells": [], "qsos": 0, "unplaced": 0,
+                                    "heard": heard_index(), "heard_why": "", "heard_call": "N0CALL"},
+         "antennas": ANTENNAS, "freq": {"a": 14_074_000, "b": 7_074_000}}
+
+
+def station_hello():
+    return {"config": {"name": "Test Station", "addons": world["addons"]}, "radios": [A, B], "shared_port": 4532,
+            "packet": {"present": False, "configured": False}, "peers": [], "antennas": world["antennas"],
+            "addons": {"rose": world["rose"]} if world["addons"] else {}}
+
+
+def radio_hello(rid):
+    return lambda: {"state": {"freq": world["freq"][rid], "mode": "USB", "data": True, "tx": False, "connected": True, "smeter": 60},
+                    "config": {"caps": {"freq": [1_800_000, 54_000_000], "max_watts": 100}, "tx_stopped": None}}
+
+
+def q(sel, prop="textContent"):
+    return b.js(f"(() => {{ const e = document.querySelector({json.dumps(sel)}); return e ? e.{prop} : null; }})()")
+
+
+def wait_text(sel, want, timeout=10):
+    b.wait(f"document.querySelector({json.dumps(sel)})?.textContent === {json.dumps(want)}", timeout)
+    return q(sel)
+
+
+def shot(name):
+    if SHOTS:
+        b.screenshot(os.path.join(SHOTS, f"{name}.png"))
+
+
+PEAK, TITLE, SRC = "#view-companion [data-k=heard-peak]", "#view-companion [data-k=heard-title]", "#view-companion [data-k=heard-src]"
+st = FakeStation(WEB, station_hello, {"a": radio_hello("a"), "b": radio_hello("b")}).start()
+b = Browser(CHROME, CDP, size="480,820")
+try:
+    b.call("Emulation.setDeviceMetricsOverride", width=480, height=820, deviceScaleFactor=1, mobile=False)
+    b.goto(URL + "#/home")
+    saved = {"rose.band": '"40m"', "rose.source": '"heard"', "rose.hwin": '"d7"', "rose.view": '"range"'}
+    b.js(f"(() => {{ const s = {json.dumps(saved)}; for (const [k, v] of Object.entries(s)) localStorage.setItem('ic7300.' + k, v); "
+         f"localStorage.setItem('rr-focus', 'a'); }})()")
+    before = b.js("JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter((k) => k.includes('rose.')).sort().map((k) => [k, localStorage.getItem(k)])))")
+    b.goto(URL + "?r=1#/home/companion")
+
+    # H1. 20 m.
+    check("H1 title", wait_text(TITLE, "20 m · Heard you · 24 h", 15), "20 m · Heard you · 24 h")
+    check("H1 the busiest direction, in words", wait_text(PEAK, "WNW · 6 of 6 reports"), "WNW · 6 of 6 reports")
+    check("H1 the source", q(SRC), "PSKReporter · station-wide")
+    check("H1 one lobe, marked busiest", b.js("[...document.querySelectorAll('#view-companion .cp-lobe')].map((p) => p.classList.contains('peak'))"), [True])
+    check("H1 the lobe points WNW, at the outer ring", b.js(
+        "(() => { const p = document.querySelector('#view-companion .cp-lobe').getAttribute('points').split(' ')[2].split(',').map(Number); "
+        "return [Math.round(Math.hypot(p[0], p[1])), p[0] < 0, p[1] < 0]; })()"), [88, True, True])
+    check("H1 the same in a list", b.js("[...document.querySelectorAll('#view-companion .cp-sr li')].map((l) => l.textContent)"), ["WNW: 6"])
+    check("H1 the figure says what it is not", "not which antenna" in (q("#view-companion .cp-r-cap") or ""), True)
+    check("H1 no 'updated' time is claimed", "pdated" in (q("#view-companion #cp-reports") or ""), False)
+    check("H1 a link to the Rose tab", q("#view-companion .cp-r-link", "getAttribute('href')"), "#/rose")
+    shot("companion-480-heard-20m")
+
+    # H7. The switch record and, apart, the model.
+    check("H7 last recorded switch", b.wait("/^Fan dipole · \\d+ min ago$/.test(document.querySelector('#view-companion [data-k=switch]')?.textContent || '')", 5), True)
+    check("H7 the model is under its own heading", q("#view-companion .cp-model summary"), "Model estimate · MODELED")
+    check("H7 its sector, margin and alternative", b.js("[...document.querySelectorAll('#view-companion .cp-m-rows li')].map((l) => l.textContent)"),
+          ["DX 270–300°: Fan dipole by 2.1 dB · also Vertical", "Regional 90–120°: either antenna, within the margin"])
+    check("H7 the model is closed by default", b.js("document.querySelector('#view-companion .cp-model').open"), False)
+
+    # H2. 40 m (focus B) and 10 m (A retuned at the radio).
+    b.js("document.querySelector(\"#view-companion .cp-use[data-id='b']\").click()")
+    check("H2 40 m", wait_text(PEAK, "E · 18 of 18 reports"), "E · 18 of 18 reports")
+    check("H7 a radio with no switch: no switch block", b.wait("document.querySelector('#view-companion .cp-ant').hidden", 5), True)
+    b.js("document.querySelector(\"#view-companion .cp-use[data-id='a']\").click()")
+    wait_text(PEAK, "WNW · 6 of 6 reports")
+    st.radio("a", {"t": "state", "d": {"freq": 28_074_000}})
+    check("H2 10 m: none in the window", wait_text(PEAK, "No reports on 10 m in 24 h"), "No reports on 10 m in 24 h")
+    check("H2 10 m: no figure", q("#view-companion .cp-rose", "hidden"), True)
+    check("H7 a band the switch's antenna isn't listed for is said", wait_text(
+        "#view-companion .cp-a-warn", "Not listed for 10m: QSOs here get no MY_ANTENNA"), "Not listed for 10m: QSOs here get no MY_ANTENNA")
+    st.radio("a", {"t": "state", "d": {"freq": 14_074_000}})
+    wait_text(PEAK, "WNW · 6 of 6 reports")
+
+    # H3. A reason with data kept.
+    st.station({"t": "addon", "addon": "rose", "heard_why": "PSKReporter did not answer the last poll"})
+    check("H3 the caveat", wait_text("#view-companion .cp-r-caveat", "PSKReporter did not answer the last poll"),
+          "PSKReporter did not answer the last poll")
+    check("H3 the data still shows", q(PEAK), "WNW · 6 of 6 reports")
+
+    # H4. Off: at once.
+    st.station({"t": "addon", "addon": "rose", "on": False})
+    check("H4 Rose is off", wait_text(PEAK, "Rose is off", 3), "Rose is off")
+    check("H4 no figure", q("#view-companion .cp-rose", "hidden"), True)
+    check("H4 no Rose link", q("#view-companion .cp-r-link", "hidden"), True)
+    # H5. On, no Heard layer, a reason.
+    st.station({"t": "addon", "addon": "rose", "on": True, "snapshot": {**world["rose"], "heard": None,
+                "heard_why": "The Heard source is off on this station"}})
+    check("H5 unavailable", wait_text(PEAK, "Reports unavailable"), "Reports unavailable")
+    check("H5 and why", q("#view-companion .cp-r-caveat"), "The Heard source is off on this station")
+    st.station({"t": "addon", "addon": "rose", "on": True, "snapshot": world["rose"]})
+    wait_text(PEAK, "WNW · 6 of 6 reports")
+
+    # H6. A new station link: the old snapshot waits for the new one.
+    world["rose"] = {**world["rose"], "heard": heard_index(extra=[[0, 0, 2, 0, 0, 9, 0, 0, 300, "N9ABH"]])}
+    st.close_station(refuse=True)
+    check("H6 link down: waiting, not the old count", wait_text(PEAK, "Waiting for reports", 5), "Waiting for reports")
+    st.station_down = False
+    check("H6 the new hello's snapshot", wait_text(PEAK, "NE · 9 of 15 reports", 15), "NE · 9 of 15 reports")
+
+    # H7 (unknown). The switch not known.
+    st.station({"t": "antennas", "antennas": {**ANTENNAS, "radios": {"a": {"options": ["fan", "vert"], "current": None, "since": None}}}})
+    check("H7 unknown switch", wait_text("#view-companion [data-k=switch]", "Switch unknown"), "Switch unknown")
+    shot("companion-480-switch-unknown")
+    # H8. The antenna panel, from Companion; nothing sent.
+    b.js("document.querySelector('#view-companion .cp-a-edit').click()")
+    check("H8 the antenna panel opens", b.wait("!document.querySelector('#st-ant-pop').hidden", 5), True)
+    b.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+
+    # H9. The Rose tab's choices are as they were.
+    after = b.js("JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter((k) => k.includes('rose.')).sort().map((k) => [k, localStorage.getItem(k)])))")
+    check("H9 the Rose tab's saved choices are unchanged", after, before)
+    # H12.
+    check("H12 no command to any radio", st.commands(), [])
+    check("H12 no command to the station", st.station_sent, [])
+finally:
+    b.close()
+
+# H10. No Rose on this station; H11. its drawing code fails to load.
+world["addons"] = []
+b = Browser(CHROME, testkit.free_port(), size="480,820")
+try:
+    b.goto(URL + "#/home/companion")
+    check("H10 no Rose: unavailable", wait_text(PEAK, "Reports unavailable", 15), "Reports unavailable")
+    check("H10 no Rose link", q("#view-companion .cp-r-link", "hidden"), True)
+finally:
+    b.close()
+world["addons"] = [ROSE]
+b = Browser(CHROME, testkit.free_port(), size="480,820")
+try:
+    b.call("Network.enable")
+    b.call("Network.setBlockedURLs", urls=["*/static/ui/rose-view.js"])
+    b.goto(URL + "#/home/companion")
+    check("H11 the helper missing: unavailable", wait_text(PEAK, "Reports unavailable", 15), "Reports unavailable")
+    check("H11 why", q("#view-companion .cp-r-caveat"), "The rose's drawing code didn't load")
+    check("H11 the rest still reads", b.wait("document.querySelector('#view-companion [data-k=fixed]')?.textContent === 'Fixed IC-7300 4533'", 5), True)
+    check("H12 no command", st.commands(), [])
+finally:
+    b.close()
+    st.stop()
+
+print("\nPASS" if not fails else f"\n{fails} FAILED")
+sys.exit(1 if fails else 0)

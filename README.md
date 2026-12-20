@@ -271,6 +271,20 @@ withdraws the trace rather than show what it was. A spectrum that stops says
 Companion has no transmit control; **Open radio controls** goes to the
 radio's own page, and a pending or partial **STOP TX** is said here too.
 
+With the **Rose** add-on on, **Heard you · 24 h** draws where PSKReporter
+heard this station on the focus radio's band (every mode, this UTC hour and
+the 23 before), as a 16-direction rose with the same facts in words: the
+busiest direction, the count, and that the reports are station-wide rather
+than this radio's. It reads the Rose tab's own snapshot and leaves the tab's
+choices alone. Off, unavailable or waiting each say so instead of a figure,
+and after a reconnect the old count waits for the station's new one.
+
+Below it is the antenna switch you last recorded for the focus radio, with
+its age, and a warning when the band isn't one it is listed for. The
+model's estimate sits apart, under its own heading, because it is modeled,
+not measured. **Antenna panel** opens the rig bar's panel, where the record
+is changed.
+
 </details>
 
 <details>
