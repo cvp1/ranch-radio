@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antenna compass</title>
+<link rel="stylesheet" href="static/app.css">
+<link rel="stylesheet" href="static/themes.css">
+<script src="static/theme.js"></script>
+<style>
+/* The antenna compass (2026-12-21): the model's whole patterns, one band at a
+   time, the antennas and elevations toggled. Series colours are fixed (the
+   validated categorical steps for a dark surface), not the theme's accent,
+   so an antenna keeps its colour across themes. */
+body.compass { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans, system-ui, sans-serif);
+  --ant-efhw: #338ced; --ant-fan: #e76624; --ant-loop: #00a888; --ant-x: #9887ef; }
+.cp-wrap { padding: 14px 18px; max-width: 1200px; }
+.cp-wrap h1 { font-size: 17px; margin: 0 0 2px; }
+.cp-sub { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; }
+.cp-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 8px; }
+.cp-lbl { color: var(--muted); font-size: 12px; margin-right: 6px; }
+.cp-seg { display: inline-flex; border: 1px solid var(--line-hi, var(--line)); border-radius: 9px; overflow: hidden; }
+.cp-seg button { background: none; border: 0; color: var(--text); padding: 6px 10px; font: inherit; cursor: pointer; }
+.cp-seg button + button { border-left: 1px solid var(--line-hi, var(--line)); }
+.cp-seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #000); }
+.cp-seg i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.cp-key { display: inline-flex; gap: 12px; font-size: 12.5px; color: var(--muted); }
+.cp-key svg { vertical-align: middle; margin-right: 4px; }
+.cp-main { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+/* app.css strokes every svg (its icons): the rose's own marks say their stroke. */
+#cp-chart { width: 100%; max-width: 680px; height: auto; touch-action: none; stroke: none; stroke-width: 1; }
+.cp-table { border-collapse: collapse; font-size: 13px; }
+.cp-table th, .cp-table td { padding: 4px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+.cp-table th:first-child, .cp-table td:first-child { text-align: left; }
+.cp-table th { color: var(--muted); font-weight: 600; }
+.cp-table td.best { font-weight: 700; }
+.cp-notes { color: var(--muted); font-size: 12px; max-width: 760px; margin: 10px 0 0; padding-left: 18px; }
+.cp-notes li { margin: 2px 0; }
+.cp-err { color: var(--warm, #ffb547); margin: 14px 0; }
+.cp-tip { position: fixed; pointer-events: none; background: var(--well, #111); border: 1px solid var(--line-hi, var(--line));
+  border-radius: 9px; padding: 8px 10px; font-size: 12.5px; display: none; min-width: 170px; z-index: 5;
+  box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.cp-tip b { display: block; margin-bottom: 3px; }
+.cp-tip .row { display: flex; justify-content: space-between; gap: 12px; }
+.cp-tip .eh { color: var(--muted); margin-top: 3px; }
+.cp-tip i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+</style>
+</head>
+<body class="compass">
+<div class="cp-wrap">
+  <h1>Antenna compass: modelled gain by bearing</h1>
+  <p class="cp-sub" id="cp-sub">Loading the model…</p>
+  <div class="cp-bar">
+    <span><span class="cp-lbl">Band</span><span class="cp-seg" id="cp-bands"></span></span>
+    <span><span class="cp-lbl">Elevation</span><span class="cp-seg" id="cp-elevs"></span></span>
+    <span><span class="cp-lbl">View</span><span class="cp-seg" id="cp-views"></span></span>
+  </div>
+  <div class="cp-bar">
+    <span><span class="cp-lbl">Antennas</span><span class="cp-seg" id="cp-ants"></span></span>
+    <span class="cp-key" id="cp-dashkey"></span>
+  </div>
+  <div class="cp-err" id="cp-err" hidden></div>
+  <div class="cp-main">
+    <svg id="cp-chart" viewBox="0 0 720 600" role="img" aria-label="Antenna gain by compass bearing"></svg>
+    <div id="cp-table" hidden></div>
+  </div>
+  <ul class="cp-notes" id="cp-notes"></ul>
+</div>
+<div class="cp-tip" id="cp-tip"></div>
+<script src="static/compass.js"></script>
+</body>
+</html>

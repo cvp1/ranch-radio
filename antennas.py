@@ -27,6 +27,8 @@ longer reaches, is "unknown": never a guessed antenna.
     State(cfg, state_dir)           current(radio), set(radio, antenna), view()
     stamp(cfg, state, fields, band) -> (label | None, why | None)
     load_advice(path)               -> (advice | None, why | None)
+    view(cfg, state, advice)        the pages' view (advice without its patterns)
+    compass(cfg, state, advice)     -> (the /compass page's data | None, why | None)
 """
 
 import calendar
@@ -40,7 +42,7 @@ STATE_DIR = "~/.local/state/radio-remote"
 STATE_FILE = "antenna-state.json"
 FLIP_LOG = "antenna-flips.log"
 FLIP_CAP = 10_000                 # lines in the flip log before it rotates to .1 (one old generation kept)
-ADVICE_MAX_BYTES = 1 << 20        # the model's table is ~30 kB; anything near this is not it
+ADVICE_MAX_BYTES = 1 << 20        # the model's table and the compass's patterns are ~320 kB; past this it is not it
 HF_BANDS = ("160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m")
 PATH_KINDS = ("dx", "regional")
 SECTORS = 12                      # 0-360 degrees in 30 degree sectors
@@ -293,9 +295,18 @@ def load_advice(path):
     except (OSError, ValueError) as e:
         return None, f"the advice file can't be read ({type(e).__name__})"
     try:
-        return _advice(raw), None
+        out = _advice(raw)
     except (ValueError, TypeError, KeyError, AttributeError) as e:
         return None, f"the advice file is not in the expected shape: {e}"[:200]
+    # The compass's whole patterns (optional): a bad block costs the compass,
+    # never the advice the rig bar shows.
+    out["patterns"], out["patterns_error"] = None, None
+    if raw.get("patterns") is not None:
+        try:
+            out["patterns"] = _patterns(raw["patterns"])
+        except (ValueError, TypeError, KeyError, AttributeError) as e:
+            out["patterns_error"] = f"the advice file's patterns are not in the expected shape: {e}"[:200]
+    return out, None
 
 
 def _advice(raw):
@@ -340,6 +351,66 @@ def _advice(raw):
     return out
 
 
+PATTERN_STEPS = (1, 2, 3, 4, 5, 6, 10)   # degrees between a pattern's points
+PATTERN_ELEVS_MAX = 12
+PLACES_MAX = 40
+
+
+def _patterns(p):
+    """The compass's block: {step_deg, elevations_deg, bands: {band: {antenna:
+    {elevation: [dBi every step_deg from 0]}}}, places: [{name, bearing_deg,
+    km}], feed: {antenna: text}, note}. Gains outside -99..+30 dBi are
+    clamped (a deep null is still a null); anything else misshapen raises."""
+    if not isinstance(p, dict):
+        raise ValueError("patterns is not an object")
+    step = p.get("step_deg")
+    if step not in PATTERN_STEPS:
+        raise ValueError(f"patterns.step_deg = {step!r}: one of {PATTERN_STEPS}")
+    n = 360 // step
+    elevs = p.get("elevations_deg")
+    if (not isinstance(elevs, list) or not elevs or len(elevs) > PATTERN_ELEVS_MAX
+            or not all(isinstance(e, int) and not isinstance(e, bool) and 0 <= e <= 90 for e in elevs)
+            or len(set(elevs)) != len(elevs)):
+        raise ValueError(f"patterns.elevations_deg: 1-{PATTERN_ELEVS_MAX} different whole degrees, 0-90")
+    bands = p.get("bands")
+    if not isinstance(bands, dict):
+        raise ValueError("patterns.bands is not an object")
+    out_b = {}
+    for band, ants in bands.items():
+        if band not in HF_BANDS:
+            continue
+        if not isinstance(ants, dict) or not ants:
+            raise ValueError(f"patterns.bands.{band}: an object of antennas")
+        ob = {}
+        for aid, by_e in ants.items():
+            if not isinstance(aid, str) or not _ID.fullmatch(aid):
+                raise ValueError(f"patterns.bands.{band}: antenna id {aid!r}")
+            if not isinstance(by_e, dict) or set(by_e) != {str(e) for e in elevs}:
+                raise ValueError(f"patterns.bands.{band}.{aid}: one list per elevation in elevations_deg")
+            oe = {}
+            for e, gains in by_e.items():
+                if not isinstance(gains, list) or len(gains) != n or not all(_num(g) for g in gains):
+                    raise ValueError(f"patterns.bands.{band}.{aid}.{e}: {n} numbers (every {step} degrees)")
+                oe[e] = [round(min(30.0, max(-99.0, float(g))), 1) for g in gains]
+            ob[aid] = oe
+        out_b[band] = ob
+    places = []
+    for i, pl in enumerate(p.get("places") or []):
+        if i >= PLACES_MAX:
+            break
+        b, km = pl.get("bearing_deg"), pl.get("km")
+        if not isinstance(pl.get("name"), str) or not _num(b) or not 0 <= b < 360:
+            raise ValueError(f"patterns.places[{i}]: {{name, bearing_deg 0-359, km}}")
+        places.append({"name": pl["name"][:32], "bearing_deg": round(float(b), 1),
+                       "km": round(float(km)) if _num(km) else None})
+    feed = p.get("feed") or {}
+    if not isinstance(feed, dict):
+        raise ValueError("patterns.feed is not an object")
+    return {"step_deg": step, "elevations_deg": list(elevs), "bands": out_b, "places": places,
+            "feed": {str(k)[:32]: str(v)[:200] for k, v in feed.items()},
+            "note": str(p.get("note") or "")[:300]}
+
+
 class Advice:
     """The advice file, re-read when it changes (by mtime and size)."""
 
@@ -364,5 +435,22 @@ def view(cfg, state, advice):
     """What the station's pages get: the antennas, each radio's switch and
     what it's on, any state note, and the advice (or why there is none)."""
     data, why = advice.get() if advice is not None else (None, "no advice_file in the antennas block")
+    # The patterns are the compass page's (compass(), its own route): ~100 kB
+    # that every page's WebSocket must not carry on each flip. compass: whether
+    # there is one, so the panel links it.
+    adv = {k: v for k, v in data.items() if k not in ("patterns", "patterns_error")} if data else None
     return {"list": [dict(a) for a in cfg.list], "radios": state.view(), "logsync_radio": cfg.logsync_radio,
-            "note": state.note, "advice": data, "advice_error": why}
+            "note": state.note, "advice": adv, "advice_error": why, "compass": bool(data and data.get("patterns"))}
+
+
+def compass(cfg, state, advice):
+    """The compass page's data: (dict, None), or (None, why). The patterns,
+    the antennas (labels, bands) and what each radio's switch is on now."""
+    data, why = advice.get() if advice is not None else (None, "no advice_file in the antennas block")
+    if data is None:
+        return None, why
+    if not data.get("patterns"):
+        return None, data.get("patterns_error") or "the advice file has no patterns (re-export it from the model)"
+    return {"patterns": data["patterns"], "list": [dict(a) for a in cfg.list], "radios": state.view(),
+            "names": data.get("antennas") or {}, "generated": data.get("generated") or "",
+            "confidence": data.get("confidence") or "", "confidence_note": data.get("confidence_note") or ""}, None
