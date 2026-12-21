@@ -15,7 +15,11 @@ only reads. Checks:
   6. the table: a row per place, the best antenna in bold
   7. 1366x700, 1280x660, 1536x800: nothing wider than the window, the rose
      whole on screen
-  8. the advice file without patterns (re-read on change): the page says
+  8. the distance chart: each elevation chip says its first hop; a dashed
+     first-hop ring per shown antenna; the measured layer's dots per kind,
+     its key with counts, hours and "thin" under 30; hover names the grid;
+     a broken heard file costs only the dots (the page says why)
+  9. the advice file without patterns (re-read on change): the page says
      why, and /compass/data is 404 with the reason
 
     python3 tests/compass_page_test.py [screenshot-dir]
@@ -87,7 +91,21 @@ def advice(with_patterns=True):
     return a
 
 
+def heard():
+    pt = lambda g, b, km, sp, hd, wk, snr=-10: {"g": g, "b": b, "km": km, "spotted": sp, "heard": hd, "worked": wk, "snr": snr}
+    return {"version": 1, "generated": "2026-12-21T19:30:00Z", "since": "2026-12-17T02:59:33Z", "note": "Test layer.",
+            "bands": {"20m": {
+                "loop": {"counts": {"spotted": 120, "heard": 300, "worked": 2}, "squares": {"spotted": 2, "heard": 2, "worked": 1},
+                         "hours": {"spotted": 6, "heard": 6},
+                         "points": [pt("IO91", 35, 8600, 100, 200, 2), pt("PM95", 310, 9800, 20, 100, 0)]},
+                "fan": {"counts": {"spotted": 12, "heard": 40, "worked": 0}, "squares": {"spotted": 1, "heard": 1, "worked": 0},
+                        "hours": {"spotted": 2, "heard": 2},
+                        "points": [pt("DM79", 20, 900, 12, 40, 0)]}}}}
+
+
 ADV = os.path.join(TMP, "antenna-advice.json")
+HRD = os.path.join(TMP, "antenna-heard.json")
+json.dump(heard(), open(HRD, "w"))
 json.dump(advice(), open(ADV, "w"))
 os.makedirs(os.path.join(HOME, ".local/state/radio-remote"), exist_ok=True)
 json.dump({"r1": {"antenna": "fan", "since": 1766300000}},
@@ -97,7 +115,7 @@ cfg = {"name": "Test Station",
        "antennas": {"list": [{"id": "efhw", "label": "80 m EFHW", "bands": ["80m", "40m", "20m", "15m", "10m"]},
                              {"id": "fan", "label": "40/20 m fan dipole", "bands": ["40m", "20m"]},
                              {"id": "loop", "label": "20 m delta loop", "bands": ["20m", "15m", "10m"]}],
-                    "radios": {"r1": ["efhw", "fan", "loop"]}, "advice_file": ADV},
+                    "radios": {"r1": ["efhw", "fan", "loop"]}, "advice_file": ADV, "heard_file": HRD},
        "addons_state": os.path.join(TMP, "addons.json")}
 cfg_path = os.path.join(TMP, "station.json")
 json.dump(cfg, open(cfg_path, "w"))
@@ -119,7 +137,8 @@ def shot(name):
 
 
 TRACES = "document.querySelectorAll('#cp-chart polyline').length"
-PRESSED = "(id) => [...document.querySelectorAll(`#${id} button[aria-pressed=\"true\"]`)].map((x) => x.textContent)"
+PRESSED = "(id) => [...document.querySelectorAll(`#${id} button[aria-pressed=\"true\"]`)].map((x) => x.dataset.v)"
+ELEV = "(e) => document.querySelector(`#cp-elevs button[data-v=\"${e}\"]`).click()"
 
 front = subprocess.Popen([sys.executable, "station.py", "--config", cfg_path, "--listen", str(WEB), "--token", TOKEN,
                           "--rigctl-port", str(testkit.free_port())],
@@ -141,7 +160,7 @@ try:
     # 2. opens on 40 m, 10 deg
     check("2. opens on 40 m at 10°, one trace per antenna",
           (b.wait(f"{TRACES} === 2 && 'ok'", 15), b.js(f"({PRESSED})('cp-bands')"), b.js(f"({PRESSED})('cp-elevs')")),
-          ("ok", ["40m"], ["10°"]))
+          ("ok", ["40m"], ["10"]))
     check("   the antenna the switch is on is marked",
           b.js("[...document.querySelectorAll('#cp-ants button')].map((x) => x.textContent)"),
           ["80 m EFHW", "40/20 m fan dipole · on now"])
@@ -151,17 +170,17 @@ try:
                "getComputedStyle(document.querySelector('#cp-chart rect')).stroke]"), ["none", "none"])
 
     # 3. elevations
-    b.js("[...document.querySelectorAll('#cp-elevs button')].find((x) => x.textContent === '60°').click()")
+    b.js(f"({ELEV})('60')")
     check("3. 60° added: four traces, the second dashed, a key",
           (b.js(TRACES), b.js("[...document.querySelectorAll('#cp-chart polyline')].map((p) => p.getAttribute('stroke-dasharray'))"),
            b.js("document.querySelectorAll('#cp-dashkey span').length")),
           (4, ["", "", "7 4", "7 4"], 2))
-    for e in ("3°", "30°", "90°"):
-        b.js(f"[...document.querySelectorAll('#cp-elevs button')].find((x) => x.textContent === '{e}').click()")
+    for e in ("3", "30", "90"):
+        b.js(f"({ELEV})('{e}')")
     check("   a fifth elevation drops the oldest (10°): four shown",
-          b.js(f"({PRESSED})('cp-elevs')"), ["3°", "30°", "60°", "90°"])
-    b.js("[...document.querySelectorAll('#cp-elevs button')].forEach((x) => { if (x.getAttribute('aria-pressed') === 'true' && x.textContent !== '3°') x.click(); })")
-    check("   back to 3° alone", (b.js(f"({PRESSED})('cp-elevs')"), b.js(TRACES)), (["3°"], 2))
+          b.js(f"({PRESSED})('cp-elevs')"), ["3", "30", "60", "90"])
+    b.js("[...document.querySelectorAll('#cp-elevs button')].forEach((x) => { if (x.getAttribute('aria-pressed') === 'true' && x.dataset.v !== '3') x.click(); })")
+    check("   back to 3° alone", (b.js(f"({PRESSED})('cp-elevs')"), b.js(TRACES)), (["3"], 2))
 
     # 4. antenna toggles
     b.js("document.querySelectorAll('#cp-ants button')[1].click()")
@@ -192,21 +211,59 @@ try:
            b.js("document.querySelector('#cp-chart').style.display"),
            b.js("[...document.querySelectorAll('#cp-table tbody tr')].every((r) => r.querySelectorAll('td.best').length >= 1)")),
           (3, "none", True))
-    b.js("[...document.querySelectorAll('#cp-views button')].find((x) => x.textContent === 'Compass').click()")
+    b.js("[...document.querySelectorAll('#cp-views button')].find((x) => x.textContent === 'Charts').click()")
 
     # 7. laptop viewports
     for w, h in ((1366, 700), (1280, 660), (1536, 800)):
         b.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
-        r = b.js("(() => { const c = document.querySelector('#cp-chart').getBoundingClientRect(); "
-                 "return [document.documentElement.scrollWidth <= innerWidth, c.left >= 0, c.right <= innerWidth + 0.5, "
+        r = b.js("(() => { const c = document.querySelector('#cp-chart').getBoundingClientRect(), "
+                 "d = document.querySelector('#cp-dist').getBoundingClientRect(); "
+                 "return [document.documentElement.scrollWidth <= innerWidth, c.left >= 0, c.right <= innerWidth + 0.5 && d.right <= innerWidth + 0.5, "
                  "[...document.querySelectorAll('.cp-bar')].every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5)]; })()")
         check(f"7. {w}x{h}: nothing wider than the window, the rose on screen", r, [True, True, True, True])
         shot(f"{w}x{h}")
 
-    # 8. no patterns
+    # 8. distance
+    b.call("Emulation.setDeviceMetricsOverride", width=1366, height=700, deviceScaleFactor=1, mobile=False)
+    hops = b.js("Object.fromEntries([...document.querySelectorAll('#cp-elevs button')].map((x) => [x.dataset.v, x.querySelector('.hop').textContent]))")
+    check("8. each elevation chip says its first hop (300 km layer): 3° ~3,200 km ... 90° local",
+          (hops["3"], hops["10"], hops["30"], hops["60"], hops["90"]), ("~3,200 km", "~2,200 km", "~900 km", "local", "local"))
+    check("   a dashed first-hop ring per shown antenna (20 m: three)",
+          b.js("[...document.querySelectorAll('#cp-dist circle[data-hop]')].map((c) => c.dataset.hop)"), ["efhw", "fan", "loop"])
+    DOTS = "[...document.querySelectorAll('#cp-dist circle[data-grid]')].map((c) => c.dataset.ant + ':' + c.dataset.grid)"
+    check("   spotted dots: the loop's two squares, the fan's one",
+          (b.js("document.querySelector('#cp-kindbox').hidden"), sorted(b.js(DOTS))), (False, ["fan:DM79", "loop:IO91", "loop:PM95"]))
+    key = b.js("[...document.querySelectorAll('#cp-distkey div')].map((d) => d.textContent)")
+    check("   the key: peak, first hop, count, squares, hours; the fan's 12 spots marked thin, efhw has none",
+          key, ["80 m EFHW: peak 3°, first hop ~3,200 km · no spots on 20m yet",
+                "40/20 m fan dipole: peak 3°, first hop ~3,200 km · 12 spots from 1 square in 2 h on air (thin: too few to judge)",
+                "20 m delta loop: peak 3°, first hop ~3,200 km · 120 spots from 2 squares in 6 h on air"])
+    b.js("[...document.querySelectorAll('#cp-kinds button')].find((x) => x.dataset.v === 'worked').click()")
+    check("   worked: only the loop's IO91", b.js(DOTS), ["loop:IO91"])
+    tip = b.js("""(() => {
+      const s = document.querySelector('#cp-dist'), d = s.querySelector('circle[data-grid="IO91"]');
+      const p = s.createSVGPoint(); p.x = +d.getAttribute('cx'); p.y = +d.getAttribute('cy');
+      const c = p.matrixTransform(s.getScreenCTM());
+      s.querySelector('rect').dispatchEvent(new PointerEvent('pointermove', {clientX: c.x, clientY: c.y, bubbles: true}));
+      const t = document.querySelector('#cp-tip');
+      return [t.style.display, t.querySelector('b').textContent, t.querySelector('.row').textContent];
+    })()""")
+    check("   hover a dot: the square, bearing, distance and the count", tip,
+          ["block", "IO91 · 35° · 8,600 km", "20 m delta loop2 QSOs"])
+    b.js("[...document.querySelectorAll('#cp-kinds button')].find((x) => x.dataset.v === 'spotted').click()")
+    shot("distance")
+    open(HRD, "w").write("{not json")
+    b.goto(f"{BASE}/compass?band=20m&token={TOKEN}")
+    check("   a broken heard file: no dots, the rings stay, the page says why",
+          (b.wait("document.querySelectorAll('#cp-dist circle[data-hop]').length === 3 && 'ok'", 10), b.js(DOTS),
+           b.js("document.querySelector('#cp-kindbox').hidden"),
+           b.js("[...document.querySelectorAll('#cp-notes li')].some((l) => l.textContent.includes(\"No measured layer: the heard file can't be read\"))")),
+          ("ok", [], True, True))
+
+    # 9. no patterns
     json.dump(advice(with_patterns=False), open(ADV, "w"))
     st, d = get(f"/compass/data?token={TOKEN}")
-    check("8. no patterns: 404 with the reason", (st, d.get("error")),
+    check("9. no patterns: 404 with the reason", (st, d.get("error")),
           (404, "the advice file has no patterns (re-export it from the model)"))
     b.goto(f"{BASE}/compass?token={TOKEN}")
     check("   the page says why", b.wait("!document.querySelector('#cp-err').hidden && "

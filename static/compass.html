@@ -14,7 +14,7 @@
    so an antenna keeps its colour across themes. */
 body.compass { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans, system-ui, sans-serif);
   --ant-efhw: #338ced; --ant-fan: #e76624; --ant-loop: #00a888; --ant-x: #9887ef; }
-.cp-wrap { padding: 14px 18px; max-width: 1200px; }
+.cp-wrap { padding: 14px 18px; max-width: 1240px; }
 .cp-wrap h1 { font-size: 17px; margin: 0 0 2px; }
 .cp-sub { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; }
 .cp-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 8px; }
@@ -28,7 +28,13 @@ body.compass { margin: 0; background: var(--bg); color: var(--text); font: 14px/
 .cp-key svg { vertical-align: middle; margin-right: 4px; }
 .cp-main { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
 /* app.css strokes every svg (its icons): the rose's own marks say their stroke. */
-#cp-chart { width: 100%; max-width: 680px; height: auto; touch-action: none; stroke: none; stroke-width: 1; }
+#cp-chart, #cp-dist { width: 100%; max-width: 580px; height: auto; touch-action: none; stroke: none; stroke-width: 1; }
+.cp-figs { display: flex; flex-direction: column; gap: 4px; flex: 1 1 480px; max-width: 580px; min-width: 0; }
+.cp-figs h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0; }
+.cp-seg small.hop { display: block; font-size: 10px; color: inherit; opacity: .75; }
+.cp-distkey { font-size: 12.5px; color: var(--muted); max-width: 580px; }
+.cp-distkey svg { vertical-align: middle; margin-right: 6px; }
+.cp-distkey b { color: var(--warm, #ffb547); font-weight: 600; }
 .cp-table { border-collapse: collapse; font-size: 13px; }
 .cp-table th, .cp-table td { padding: 4px 10px; text-align: right; border-bottom: 1px solid var(--line); }
 .cp-table th:first-child, .cp-table td:first-child { text-align: left; }
@@ -48,12 +54,13 @@ body.compass { margin: 0; background: var(--bg); color: var(--text); font: 14px/
 </head>
 <body class="compass">
 <div class="cp-wrap">
-  <h1>Antenna compass: modelled gain by bearing</h1>
+  <h1>Antenna compass: modelled gain and distance by bearing</h1>
   <p class="cp-sub" id="cp-sub">Loading the model…</p>
   <div class="cp-bar">
     <span><span class="cp-lbl">Band</span><span class="cp-seg" id="cp-bands"></span></span>
     <span><span class="cp-lbl">Elevation</span><span class="cp-seg" id="cp-elevs"></span></span>
     <span><span class="cp-lbl">View</span><span class="cp-seg" id="cp-views"></span></span>
+    <span id="cp-kindbox" hidden><span class="cp-lbl">Measured</span><span class="cp-seg" id="cp-kinds"></span></span>
   </div>
   <div class="cp-bar">
     <span><span class="cp-lbl">Antennas</span><span class="cp-seg" id="cp-ants"></span></span>
@@ -61,7 +68,11 @@ body.compass { margin: 0; background: var(--bg); color: var(--text); font: 14px/
   </div>
   <div class="cp-err" id="cp-err" hidden></div>
   <div class="cp-main">
-    <svg id="cp-chart" viewBox="0 0 720 600" role="img" aria-label="Antenna gain by compass bearing"></svg>
+    <div class="cp-figs"><h2>Gain by bearing (model)</h2>
+      <svg id="cp-chart" viewBox="0 0 720 600" role="img" aria-label="Antenna gain by compass bearing"></svg></div>
+    <div class="cp-figs"><h2>Distance: projected first hop, and where each antenna was heard</h2>
+      <svg id="cp-dist" viewBox="0 0 720 600" role="img" aria-label="Distance by compass bearing: projected first hop and measured reach"></svg>
+      <div class="cp-distkey" id="cp-distkey"></div></div>
     <div id="cp-table" hidden></div>
   </div>
   <ul class="cp-notes" id="cp-notes"></ul>
