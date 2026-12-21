@@ -31,8 +31,14 @@
   // little long at low angles; real paths of thousands of km are many hops).
   const RE = 6371, HOP_H = 300;
   const hopKm = (e) => { const r = e * Math.PI / 180; return 2 * RE * (Math.acos(RE * Math.cos(r) / (RE + HOP_H)) - r); };
-  const fmtKm = (km) => globalThis.theme?.units?.dist ? theme.units.dist(km) : `${Math.round(km).toLocaleString()} km`;
-  const hopLbl = (e) => e >= 60 ? "local" : `~${fmtKm(Math.round(hopKm(e) / 100) * 100)}`;
+  // Distance units: the station-wide km / mi pick (theme.js; a top-level const, so not on globalThis).
+  const U = typeof theme !== "undefined" && theme.units ? theme.units : null;
+  const unit = () => (U ? U.get() : "km");
+  const KM_PER = () => (unit() === "mi" ? (U.KM_PER_MI || 1.609344) : 1);
+  const fmtKm = (km) => U ? U.dist(km) : `${Math.round(km).toLocaleString()} km`;
+  // A rounded distance, rounded in the unit shown ("~2,000 mi", never "~1,988 mi").
+  const fmtRound = (km, step = 100) => `${(Math.round(km / KM_PER() / step) * step).toLocaleString()} ${unit()}`;
+  const hopLbl = (e) => e >= 60 ? "local" : `~${fmtRound(hopKm(e))}`;
   // Each antenna's peak on this band: the sampled elevation with the most gain at any bearing.
   const peakOf = (k) => {
     let best = null;
@@ -83,7 +89,7 @@
     const all = Object.keys(D.patterns.bands[band]);
     seg("cp-bands", bands.map((b) => [b, esc(b)]), (v) => v === band, (v) => { band = v; });
     seg("cp-elevs", D.patterns.elevations_deg.map((e) => [String(e), `${e}°<small class="hop">${esc(hopLbl(e))}</small>`,
-      e >= 60 ? "Near-vertical: local / NVIS coverage" : `A ray at ${e}° first comes down about ${fmtKm(Math.round(hopKm(e) / 100) * 100)} away (one hop off a 300 km F2 layer)`]),
+      e >= 60 ? "Near-vertical: local / NVIS coverage" : `A ray at ${e}° first comes down about ${fmtRound(hopKm(e))} away (one hop off a ${fmtRound(HOP_H, 1)} F2 layer)`]),
     (v) => elevs.includes(v), (v) => {
       if (elevs.includes(v)) { if (elevs.length > 1) elevs = elevs.filter((x) => x !== v); }
       else { elevs.push(v); if (elevs.length > DASH.length) elevs.shift(); }
@@ -97,6 +103,9 @@
       else if (all.filter((k) => !off.has(k)).length > 1) off.add(v);
     });
     seg("cp-views", [["compass", "Charts"], ["table", "Table"]], (v) => v === view, (v) => { view = v; });
+    // km / mi: the station-wide pick, so every tab follows (theme.js fires rr-units, which re-renders this page).
+    $("cp-unitbox").hidden = !U;
+    if (U) seg("cp-units", [["km", "km", "Metric: kilometres"], ["mi", "mi", "Imperial: miles"]], (v) => v === unit(), (v) => U.set(v));
     $("cp-kindbox").hidden = !D.heard;
     if (D.heard) seg("cp-kinds", KINDS.map(([v, l, t]) => [v, esc(l), t]), (v) => v === kind, (v) => { kind = v; });
     $("cp-dashkey").innerHTML = elevs.length > 1 ? shownE().map((e) =>
@@ -113,7 +122,7 @@
       D.patterns.note || "Pattern gain; feed-line loss not subtracted.",
       ...all.map((k) => `${nameOf(k)}: ${D.patterns.feed[k] || "feed line not described"}`),
       "Bearings are short-path great circles from this station; the long path is the bearing + 180°.",
-      `Distance chart (square-root scale: the near rings are spread out): the dashed rings are each antenna's first hop at its peak angle (a 300 km F2 layer, one hop); ` +
+      `Distance chart (square-root scale: the near rings are spread out): the dashed rings are each antenna's first hop at its peak angle (a ${fmtRound(HOP_H, 1)} F2 layer, one hop); ` +
         "real DX is usually several hops, so a station far past the ring is normal.",
       D.heard ? `Measured ${D.heard.since ? `since ${D.heard.since.slice(0, 10)}` : ""}${D.heard.generated ? ` (updated ${D.heard.generated.slice(0, 16).replace("T", " ")} UTC)` : ""}: ${D.heard.note}`
         : `No measured layer: ${D.heard_error || "no heard file"}.`,
@@ -190,9 +199,13 @@
     const maxKm = Math.min(20000, Math.max(5000, Math.ceil(far / 5000) * 5000));
     // Square-root radius: the near ground (first hops, the US) gets room beside the far DX; the rings say the scale.
     const dr = (km) => Math.sqrt(Math.min(km, maxKm) / maxKm) * R1;
-    for (const km of [500, 1000, 2500, 5000, 10000, 15000, 20000].filter((x) => x <= maxKm)) {
-      svg("circle", { cx: CX, cy: CY, r: dr(km), fill: "none", stroke: grid }, s);
-      svg("text", { x: CX + 4, y: CY - dr(km) - 3, fill: muted, "font-size": 10 }, s).textContent = fmtKm(km);
+    // Rings at round numbers in the unit shown.
+    const RINGS = unit() === "mi" ? [250, 500, 1000, 2500, 5000, 10000] : [500, 1000, 2500, 5000, 10000, 15000, 20000];
+    for (const n of RINGS) {
+      const km = n * KM_PER();
+      if (km > maxKm) continue;
+      svg("circle", { cx: CX, cy: CY, r: dr(km), fill: "none", stroke: grid, "data-ring": n }, s);
+      svg("text", { x: CX + 4, y: CY - dr(km) - 3, fill: muted, "font-size": 10 }, s).textContent = `${n.toLocaleString()} ${unit()}`;
     }
     for (let b = 0; b < 360; b += 30) { const [x, y] = xy(b, R1); svg("line", { x1: CX, y1: CY, x2: x, y2: y, stroke: grid }, s); }
     for (const [b, t] of [[0, "N"], [90, "E"], [180, "S"], [270, "W"]]) {
@@ -269,7 +282,7 @@
         const ts = T.filter((t) => t.e === e), g = ts.map((t) => gainAt(t.k, e, p.bearing_deg)), best = Math.max(...g);
         cells += g.map((x) => `<td class="${x === best && ts.length > 1 ? "best" : ""}">${x.toFixed(1)}</td>`).join("");
       }
-      const km = p.km == null ? "–" : globalThis.theme?.units?.dist ? theme.units.dist(p.km) : `${p.km.toLocaleString()} km`;
+      const km = p.km == null ? "–" : fmtKm(p.km);
       return `<tr><td>${esc(p.name)}</td><td>${Math.round(p.bearing_deg)}°</td><td>${esc(km)}</td>${cells}</tr>`;
     });
     $("cp-table").innerHTML = `<table class="cp-table"><thead><tr><th>Place</th><th>Bearing</th><th>Distance</th>` +

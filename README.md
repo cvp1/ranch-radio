@@ -1509,6 +1509,8 @@ it a distance chart: each antenna's projected first hop, and where it has actual
   reads it (by mtime, like the advice file); something else writes it (the
   author's: spots and decodes credited by `antenna-flips.log`, QSOs by their
   `MY_ANTENNA`). Missing or misshapen: the rings stay, the page says why.
+  The **Units** toggle (km / mi) is the station-wide pick, so every tab
+  follows it; rings and first hops are rounded in the unit shown.
 - Changing the antenna is operator-only; a read-only page sees it.
 
 </details>
