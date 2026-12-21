@@ -22,7 +22,8 @@ Nothing transmits; no geolocation, no PSKReporter. Checks:
   H7. the switch record: "Fan dipole · <age>", a band it isn't listed for is
       said, an unknown switch says "Switch unknown", a radio with no switch has
       no switch block; the model's estimate is apart, under its own heading
-  H8. the antenna panel opens from Companion; nothing is sent
+  H8. the antenna panel opens from Companion; nothing is sent; it links the
+      antenna compass (on the radio's band) only when the view says there is one
   H9. the Rose tab's saved choices (rose.band, rose.source, ...) are unchanged
   H10. Rose not on this station: "Reports unavailable", no Rose link
   H11. the rose's drawing code fails to load: "Reports unavailable", and the
@@ -296,7 +297,17 @@ try:
     # H8. The antenna panel, from Companion; nothing sent.
     b.js("document.querySelector('#view-companion .cp-a-edit').click()")
     check("H8 the antenna panel opens", b.wait("!document.querySelector('#st-ant-pop').hidden", 5), True)
+    check("H8 no patterns: no compass link", b.js("!!document.querySelector('#st-ant-pop .ap-compass')"), False)
     b.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+    # The antenna compass (2026-12-21): linked when the view says there is one, on the radio's band.
+    st.station({"t": "antennas", "antennas": {**ANTENNAS, "compass": True}})
+    b.wait("document.querySelector('#view-companion [data-k=switch]')?.textContent.includes('Fan dipole') || true", 5)
+    b.js("document.querySelector('#view-companion .cp-a-edit').click()")
+    check("H8 compass in the view: the panel links it, on the radio's band, in a new tab",
+          b.wait("(() => { const a = document.querySelector('#st-ant-pop .ap-compass'); "
+                 "return a && [a.getAttribute('href'), a.target].join(' '); })()", 5), "compass?band=20m _blank")
+    b.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+    check("H8 no antenna write", st.station_sent, [])
 
     # H9. The Rose tab's choices are as they were.
     after = b.js("JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter((k) => k.includes('rose.')).sort().map((k) => [k, localStorage.getItem(k)])))")

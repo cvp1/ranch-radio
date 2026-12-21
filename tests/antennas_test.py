@@ -26,6 +26,11 @@ no JTDX, no destination is real, and nothing keys.
               callback; a broken block -> the station still starts
   advice      the fixture loads (12 sectors per kind); missing, unreadable,
               oversize or misshapen -> None with a reason, never a raise
+  patterns    the compass's block loads beside the advice; deep nulls clamp;
+              each misshapen field costs the compass (its why said), never the
+              advice; the view leaves them off the socket and says compass;
+              compass() hands the page patterns, antennas and the switch, or why
+              (the routes and the page: tests/compass_page_test.py)
 
     python3 tests/antennas_test.py
 """
@@ -232,6 +237,67 @@ v = A.view(c, st, A.Advice(str(HOME / "nope.json")))
 check("view: a missing file says so, the rest stands", (v["advice"], v["advice_error"], v["radios"]["r1"]["current"]),
       (None, "the advice file is not there", "fan"))
 
+# ================================================================ the compass's patterns
+
+def patterns(**over):
+    """A small patterns block: every 10 degrees, two elevations, 20 m and 40 m."""
+    row = lambda g: [g] * 36  # noqa: E731
+    p = {"step_deg": 10, "elevations_deg": [10, 60],
+         "bands": {"20m": {"efhw": {"10": row(1.5), "60": row(-3.0)}, "fan": {"10": row(-2.0), "60": row(4.0)}},
+                   "40m": {"efhw": {"10": row(0.5), "60": row(-9.0)}, "fan": {"10": row(-1.0), "60": row(6.0)}}},
+         "places": [{"name": "Slovenia", "bearing_deg": 35, "km": 9721}, {"name": "Japan", "bearing_deg": 310, "km": 9900}],
+         "feed": {"fan": "150 ft LMR-400"}, "note": "Pattern gain; feed loss not subtracted."}
+    p.update(over)
+    return p
+
+
+def with_patterns(name, p):
+    raw = json.loads(FIX.read_text())
+    raw["patterns"] = p
+    (HOME / name).write_text(json.dumps(raw))
+    return str(HOME / name)
+
+
+adv, why = A.load_advice(with_patterns("pat.json", patterns()))
+check("patterns: load beside the advice", (why, adv["patterns_error"], sorted(adv["patterns"]["bands"]),
+                                           len(adv["patterns"]["bands"]["20m"]["fan"]["60"])),
+      (None, None, ["20m", "40m"], 36))
+check("  places and feed kept", ([p["name"] for p in adv["patterns"]["places"]], adv["patterns"]["feed"]),
+      (["Slovenia", "Japan"], {"fan": "150 ft LMR-400"}))
+deep = patterns()
+deep["bands"]["20m"]["efhw"]["10"] = [-250.0] + [1.0] * 35
+check("patterns: a gain past -99 dBi is clamped, not refused",
+      A.load_advice(with_patterns("deep.json", deep))[0]["patterns"]["bands"]["20m"]["efhw"]["10"][0], -99.0)
+for label, p, want in (
+        ("a step that doesn't divide 360", patterns(step_deg=7), "step_deg"),
+        ("a short row", patterns(bands={"20m": {"efhw": {"10": [1.0] * 35, "60": [1.0] * 36}}}), "36 numbers"),
+        ("an elevation missing", patterns(bands={"20m": {"efhw": {"10": [1.0] * 36}}}), "one list per elevation"),
+        ("a non-number gain", patterns(bands={"20m": {"efhw": {"10": ["x"] * 36, "60": [1.0] * 36}}}), "36 numbers"),
+        ("an elevation past 90", patterns(elevations_deg=[10, 95]), "elevations_deg"),
+        ("a bad antenna id", patterns(bands={"20m": {"EFHW!": {"10": [1.0] * 36, "60": [1.0] * 36}}}), "antenna id"),
+        ("a place with no bearing", patterns(places=[{"name": "X"}]), "places[0]"),
+        ("not an object", "nope", "not an object")):
+    a, why = A.load_advice(with_patterns("badpat.json", p))
+    check(f"patterns: {label} -> no compass, the advice stands",
+          (why, a["patterns"], want in (a["patterns_error"] or ""), len(a["bands"])), (None, None, True, 3))
+check("patterns: none in the file -> None, no error", (A.load_advice(str(FIX))[0]["patterns"],
+                                                       A.load_advice(str(FIX))[0]["patterns_error"]), (None, None))
+pat_adv = A.Advice(with_patterns("pat.json", patterns()))
+v = A.view(c, st, pat_adv)
+check("view: the patterns stay off the socket, compass says there is one",
+      ("patterns" in v["advice"], "patterns_error" in v["advice"], v["compass"], len(v["advice"]["bands"])), (False, False, True, 3))
+check("view: no patterns -> compass False", A.view(c, st, A.Advice(str(FIX)))["compass"], False)
+d, why = A.compass(c, st, pat_adv)
+check("compass(): patterns, antennas, what the switch is on",
+      (why, sorted(d["patterns"]["bands"]), [a["id"] for a in d["list"]], d["radios"]["r1"]["current"], d["names"]["fan"]),
+      (None, ["20m", "40m"], ["efhw", "fan"], "fan", "40/20 m fan dipole"))
+check("compass(): no patterns -> why", A.compass(c, st, A.Advice(str(FIX))),
+      (None, "the advice file has no patterns (re-export it from the model)"))
+check("compass(): misshapen patterns -> their why",
+      "not in the expected shape" in (A.compass(c, st, A.Advice(with_patterns("badpat2.json", patterns(step_deg=7))))[1] or ""), True)
+check("compass(): no file -> its why", A.compass(c, st, A.Advice(str(HOME / "nope.json"))),
+      (None, "the advice file is not there"))
+
 # ================================================================ station: the command, operator-only
 
 import station as S  # noqa: E402
@@ -255,6 +321,11 @@ async def station_case():
     stn.clients |= {op, ro}
     v = stn.antennas_view()
     out["hello view"] = (v["radios"]["r1"]["current"], v["advice"] is not None)
+    out["compass without patterns"] = stn.compass_data()
+    with_p = S.Station({"radios": [RADIO], "antennas": block(advice_file=with_patterns("pat.json", patterns()))}, ARGS)
+    d, why = with_p.compass_data()
+    out["compass with patterns"] = (why, sorted(d["patterns"]["bands"]), with_p.antennas_view()["compass"])
+    out["compass, no block"] = S.Station({"radios": [RADIO]}, ARGS).compass_data()
     await stn._command(ro, {"t": "antenna_set", "radio": "r1", "antenna": "fan"})
     await asyncio.sleep(0.05)
     out["read-only refused"] = (stn.antennas.state.current("r1")[0], [m.get("msg") for m in ro.sent if m["t"] == "notice"])
@@ -297,6 +368,10 @@ async def station_case():
 
 r = asyncio.run(station_case())
 check("station: hello view (unknown at first, advice loaded)", r["hello view"], (None, True))
+check("station: compass_data without patterns says why", r["compass without patterns"],
+      (None, "the advice file has no patterns (re-export it from the model)"))
+check("station: compass_data with patterns", r["compass with patterns"], (None, ["20m", "40m"], True))
+check("station: compass_data with no block", r["compass, no block"], (None, "no antennas block on this station"))
 check("station: a read-only page is refused, nothing changes", r["read-only refused"], (None, ["Read-only: unlock to operate."]))
 check("station: antenna_set is not in READONLY_OK", r["read-only: not in READONLY_OK"], False)
 check("station: the operator's set lands", r["operator set"], "fan")

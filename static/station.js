@@ -1524,6 +1524,19 @@ const station = (() => {
     if (!v.unknown && v.band && !v.bandOk) {
       pop.append(el("div", "ap-warn", `${v.band} isn't one of the ${v.label}'s bands: QSOs here get no MY_ANTENNA.`));
     }
+    // The antenna compass (2026-12-21): the model's whole patterns, a page
+    // of its own (GET compass/data), opened on this radio's band.
+    if (antennas?.compass) {
+      const q = new URLSearchParams();
+      if (v.band) q.set("band", v.band);
+      if (token) q.set("token", token);
+      const link = el("a", "chip chip-mini ap-compass", "Open the antenna compass");
+      link.href = `compass${q.toString() ? `?${q}` : ""}`;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.title = "Every antenna's modeled pattern on a compass rose, by band and elevation";
+      pop.append(link);
+    }
     const a = v.advice;
     pop.append(el("div", "sb-head", `Model's pick${v.band ? ` · ${v.band}` : ""}`));
     if (a.note || a.confidence) {

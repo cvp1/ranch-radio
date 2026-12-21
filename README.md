@@ -1452,7 +1452,8 @@ which antenna each radio is on, from the **Ant** chip beside the focus radio's
 band in the rig bar; the station keeps it, timestamps every flip, and stamps
 each QSO JTDX logs with ADIF `MY_ANTENNA` (sent to Wavelog and QRZ with the
 QSO; LoTW's signed record has no antenna field). The chip's panel shows which antenna a model recommends
-for the radio's band, by compass sector, for DX and regional paths.
+for the radio's band, by compass sector, for DX and regional paths, and opens the **antenna
+compass**: every antenna's modeled pattern on a compass rose, by band and elevation.
 
 <details>
 <summary><b>The block and what it does</b></summary>
@@ -1482,6 +1483,16 @@ for the radio's band, by compass sector, for DX and regional paths.
   `regional` paths, each with its `pick` and `margin_db`. The panel shows its
   `confidence_note` above the table and outlines the sectors where the other
   antenna is modeled better. Missing or unreadable: the panel says so.
+  The margin is over the runner-up when more than two antennas are modeled.
+- The compass (`/compass`, linked from the panel) draws the advice file's
+  optional `patterns`: `step_deg`, `elevations_deg`, per band and antenna a
+  list of dBi every `step_deg` from north at each elevation, `places` (`name`,
+  `bearing_deg`, `km`) marked on the rim, and a `feed` note per antenna. Toggle
+  antennas and up to four elevations; hover for every shown trace's gain at a
+  bearing; Table lists the places. Pattern gain only: feed-line loss is noted,
+  not subtracted. Its data is `GET /compass/data` (the station's token when it
+  has one); the patterns never ride the page's WebSocket. A file without them,
+  or with them misshapen, loses the compass, not the advice.
 - Changing the antenna is operator-only; a read-only page sees it.
 
 </details>

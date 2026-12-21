@@ -791,3 +791,4 @@ body.wall .topbar { display: none; }
      on More (2026-12-12 UX review): lifted above the bar. */
   #rr-auth { bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important; }
 }
+.ap-compass { align-self: flex-start; text-decoration: none; }

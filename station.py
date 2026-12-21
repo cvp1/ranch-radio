@@ -26,7 +26,8 @@ transmit safety. This process is the front of the station:
   Antennas which antenna each radio's mechanical coax switch is on, as the
           operator says (antennas.py, station.json's "antennas" block): each
           flip timestamped, each JTDX QSO stamped MY_ANTENNA, the model's
-          advice shown. Nothing here touches a radio.
+          advice shown, its whole patterns on the /compass page. Nothing here
+          touches a radio.
 
 Safety the radio servers rely on: a session's lane is armed over this
 process's WebSocket to that radio's server, so if this process dies the
@@ -1106,6 +1107,17 @@ class Station:
             log.error("antennas: view: %s", type(e).__name__)
             return {"error": f"view failed: {type(e).__name__}"}
 
+    def compass_data(self):
+        """The /compass page's data: (dict, None) or (None, why)."""
+        if self.antennas is None:
+            return None, self.antennas_error or "no antennas block on this station"
+        a = self.antennas
+        try:
+            return a.A.compass(a.cfg, a.state, a.advice)
+        except Exception as e:  # noqa: BLE001 -- the page says it; the station runs on
+            log.error("antennas: compass: %s", type(e).__name__)
+            return None, f"the compass data failed ({type(e).__name__})"
+
     def antenna_set(self, ws, m):
         """{"t": "antenna_set", "radio", "antenna"}: the operator flipped the
         switch. Operator-only (not in READONLY_OK). Every page hears it."""
@@ -1481,6 +1493,19 @@ def make_app(station, args):
             return await proxy(request, f"{peer.url}/r/{there}", tail, peer=peer)
         return await proxy(request, f"http://127.0.0.1:{r.web}", tail)
 
+    async def compass_page(request):
+        # The antenna compass (antennas.py compass()): a page of its own, its
+        # data on the route below, so no WebSocket carries the patterns.
+        return web.FileResponse(HERE / "static" / "compass.html", headers={"Cache-Control": "no-cache"})
+
+    async def compass_data(request):
+        if not authorised(request):
+            return web.json_response({"error": "token required"}, status=401)
+        data, why = station.compass_data()
+        if data is None:
+            return web.json_response({"error": why}, status=404)
+        return web.json_response(data, headers={"Cache-Control": "no-cache"})
+
     async def api_radios(request):
         if not authorised(request):
             return web.json_response({"error": "token required"}, status=401)
@@ -1538,6 +1563,8 @@ def make_app(station, args):
     r.add_get("/ws", ws_control)
     r.add_get("/audio", lone_audio)
     r.add_get("/api/radios", api_radios)        # what a peer station reads (station_peers.py)
+    r.add_get("/compass", compass_page)          # the antenna compass (antennas.py)
+    r.add_get("/compass/data", compass_data)
     r.add_get("/r/{rid}", slash("/r/"))
     r.add_route("*", "/r/{rid}/{tail:.*}", radio_page)
     r.add_get("/packet", slash("/packet"))
