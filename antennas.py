@@ -13,7 +13,8 @@ The host file's block (station-level, optional; absent: nothing here runs):
                {"id": "fan", "label": "40/20 m fan dipole", "bands": ["40m", "20m"]}],
       "radios": {"ic7300": ["efhw", "fan"]},     # what each radio's switch reaches
       "logsync_radio": "ic7300",                 # the radio JTDX logs from (optional with one radio)
-      "advice_file": "~/path/antenna-advice.json"  # the model's table (optional)
+      "advice_file": "~/path/antenna-advice.json",  # the model's table (optional)
+      "heard_file": "~/path/antenna-heard.json"     # where each antenna was heard (optional)
     }
 
 State, under the legacy state directory (~/.local/state/radio-remote/):
@@ -28,7 +29,8 @@ longer reaches, is "unknown": never a guessed antenna.
     stamp(cfg, state, fields, band) -> (label | None, why | None)
     load_advice(path)               -> (advice | None, why | None)
     view(cfg, state, advice)        the pages' view (advice without its patterns)
-    compass(cfg, state, advice)     -> (the /compass page's data | None, why | None)
+    load_heard(path)                -> (heard | None, why | None)
+    compass(cfg, state, advice, heard=None) -> (the /compass page's data | None, why | None)
 """
 
 import calendar
@@ -43,6 +45,7 @@ STATE_FILE = "antenna-state.json"
 FLIP_LOG = "antenna-flips.log"
 FLIP_CAP = 10_000                 # lines in the flip log before it rotates to .1 (one old generation kept)
 ADVICE_MAX_BYTES = 1 << 20        # the model's table and the compass's patterns are ~320 kB; past this it is not it
+HEARD_MAX_BYTES = 2 << 20         # the measured layer: ~370 kB with three antennas (2026-12-21)
 HF_BANDS = ("160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m")
 PATH_KINDS = ("dx", "regional")
 SECTORS = 12                      # 0-360 degrees in 30 degree sectors
@@ -61,7 +64,7 @@ class Config:
     def __init__(self, b, radio_ids=None):
         if not isinstance(b, dict):
             raise ValueError("antennas must be an object")
-        unknown = set(b) - {"list", "radios", "logsync_radio", "advice_file"}
+        unknown = set(b) - {"list", "radios", "logsync_radio", "advice_file", "heard_file"}
         if unknown:
             raise ValueError(f"antennas: unknown key(s) {', '.join(sorted(unknown))}")
         lst = b.get("list")
@@ -115,15 +118,21 @@ class Config:
         if lr is not None and lr not in self.radios:
             raise ValueError(f"antennas.logsync_radio = {lr!r}: not one of antennas.radios")
         self.logsync_radio = lr                     # None: several radios and none named: no QSO is stamped
-        af = b.get("advice_file")
-        if af is not None:
-            if not isinstance(af, str) or not af.strip():
-                raise ValueError(f"antennas.advice_file = {af!r}: a file path")
-            p = os.path.expanduser(af)
-            if not os.path.isabs(p):
-                raise ValueError(f"antennas.advice_file = {af!r}: an absolute path (or ~/...)")
-            af = p
-        self.advice_file = af
+        self.advice_file = _path(b, "advice_file")
+        self.heard_file = _path(b, "heard_file")
+
+
+def _path(b, key):
+    """An optional file path in the block, ~ expanded, or None."""
+    v = b.get(key)
+    if v is None:
+        return None
+    if not isinstance(v, str) or not v.strip():
+        raise ValueError(f"antennas.{key} = {v!r}: a file path")
+    p = os.path.expanduser(v)
+    if not os.path.isabs(p):
+        raise ValueError(f"antennas.{key} = {v!r}: an absolute path (or ~/...)")
+    return p
 
 
 def check_block(block, radio_ids=None):
@@ -411,24 +420,113 @@ def _patterns(p):
             "note": str(p.get("note") or "")[:300]}
 
 
-class Advice:
-    """The advice file, re-read when it changes (by mtime and size)."""
+HEARD_KINDS = ("spotted", "heard", "worked")
+HEARD_POINTS_MAX = 600            # grid squares per band and antenna
+HEARD_COUNT_MAX = 10_000_000
+_GRID4 = re.compile(r"[A-R]{2}[0-9]{2}")
+
+
+def load_heard(path):
+    """The measured layer (radio-reach's antenna_heard.py), checked, or
+    (None, why). Never raises: a broken file costs the distance chart's dots,
+    nothing else."""
+    if not path:
+        return None, "no heard_file in the antennas block"
+    try:
+        st = os.stat(path)
+        if st.st_size > HEARD_MAX_BYTES:
+            return None, f"the heard file is {st.st_size} bytes (more than {HEARD_MAX_BYTES}): not read"
+        with open(path) as f:
+            raw = json.load(f)
+    except FileNotFoundError:
+        return None, "the heard file is not there"
+    except (OSError, ValueError) as e:
+        return None, f"the heard file can't be read ({type(e).__name__})"
+    try:
+        return _heard(raw), None
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        return None, f"the heard file is not in the expected shape: {e}"[:200]
+
+
+def _count(v):
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= HEARD_COUNT_MAX
+
+
+def _heard(raw):
+    """{generated, since, note, bands: {band: {antenna: {counts, squares,
+    hours, points: [{g, b, km, spotted, heard, worked, snr}]}}}}. Points past
+    HEARD_POINTS_MAX are dropped (the file lists the busiest first)."""
+    if not isinstance(raw, dict) or raw.get("version") != 1:
+        raise ValueError("version is not 1")
+    bands = raw.get("bands")
+    if not isinstance(bands, dict):
+        raise ValueError("bands is not an object")
+    out_b = {}
+    for band, ants in bands.items():
+        if band not in HF_BANDS:
+            continue
+        if not isinstance(ants, dict):
+            raise ValueError(f"bands.{band}: an object of antennas")
+        ob = {}
+        for aid, a in ants.items():
+            where = f"bands.{band}.{aid}"
+            if not isinstance(aid, str) or not _ID.fullmatch(aid) or not isinstance(a, dict):
+                raise ValueError(f"{where}: an antenna id and an object")
+            counts, squares, hours = (a.get(k) or {} for k in ("counts", "squares", "hours"))
+            if not all(isinstance(x, dict) for x in (counts, squares, hours)):
+                raise ValueError(f"{where}: counts, squares and hours are objects")
+            pts = a.get("points")
+            if not isinstance(pts, list):
+                raise ValueError(f"{where}.points: a list")
+            op = []
+            for i, p in enumerate(pts[:HEARD_POINTS_MAX]):
+                g, b, km = p.get("g"), p.get("b"), p.get("km")
+                if (not isinstance(g, str) or not _GRID4.fullmatch(g) or not _num(b) or not 0 <= b <= 360
+                        or not _num(km) or not 0 <= km <= 20040
+                        or not all(_count(p.get(k, 0)) for k in HEARD_KINDS)):
+                    raise ValueError(f"{where}.points[{i}]: {{g (4-character grid), b 0-360, km 0-20040, counts}}")
+                snr = p.get("snr")
+                op.append({"g": g, "b": round(float(b), 1), "km": round(float(km)),
+                           **{k: p.get(k, 0) for k in HEARD_KINDS},
+                           "snr": round(float(snr)) if _num(snr) and -60 <= snr <= 60 else None})
+            ob[aid] = {"counts": {k: counts.get(k) if _count(counts.get(k)) else 0 for k in HEARD_KINDS},
+                       "squares": {k: squares.get(k) if _count(squares.get(k)) else 0 for k in HEARD_KINDS},
+                       "hours": {k: hours[k] for k in HEARD_KINDS if _count(hours.get(k))},
+                       "points": op}
+        out_b[band] = ob
+    return {"generated": str(raw.get("generated") or "")[:40], "since": str(raw.get("since") or "")[:40],
+            "note": str(raw.get("note") or "")[:400], "bands": out_b}
+
+
+class _Watched:
+    """A file, loaded by `loader` and re-read when it changes (by mtime and size)."""
+    LOADER, NONE = None, ""
 
     def __init__(self, path):
         self.path, self._sig, self.data, self.why = path, None, None, None
 
     def get(self):
         if not self.path:
-            return None, "no advice_file in the antennas block"
+            return None, self.NONE
         try:
             st = os.stat(self.path)
             sig = (st.st_mtime_ns, st.st_size)
         except OSError:
             sig = None
         if sig is None or sig != self._sig:
-            self.data, self.why = load_advice(self.path)
+            self.data, self.why = type(self).LOADER(self.path)
             self._sig = sig
         return self.data, self.why
+
+
+class Advice(_Watched):
+    """The advice file, re-read when it changes."""
+    LOADER, NONE = staticmethod(load_advice), "no advice_file in the antennas block"
+
+
+class Heard(_Watched):
+    """The heard file, re-read when it changes."""
+    LOADER, NONE = staticmethod(load_heard), "no heard_file in the antennas block"
 
 
 def view(cfg, state, advice):
@@ -443,14 +541,18 @@ def view(cfg, state, advice):
             "note": state.note, "advice": adv, "advice_error": why, "compass": bool(data and data.get("patterns"))}
 
 
-def compass(cfg, state, advice):
+def compass(cfg, state, advice, heard=None):
     """The compass page's data: (dict, None), or (None, why). The patterns,
-    the antennas (labels, bands) and what each radio's switch is on now."""
+    the antennas (labels, bands), what each radio's switch is on now, and the
+    measured layer when there is one (heard, or heard_error saying why not:
+    its absence never costs the compass)."""
     data, why = advice.get() if advice is not None else (None, "no advice_file in the antennas block")
     if data is None:
         return None, why
     if not data.get("patterns"):
         return None, data.get("patterns_error") or "the advice file has no patterns (re-export it from the model)"
+    h, hwhy = heard.get() if heard is not None else (None, "no heard_file in the antennas block")
     return {"patterns": data["patterns"], "list": [dict(a) for a in cfg.list], "radios": state.view(),
             "names": data.get("antennas") or {}, "generated": data.get("generated") or "",
-            "confidence": data.get("confidence") or "", "confidence_note": data.get("confidence_note") or ""}, None
+            "confidence": data.get("confidence") or "", "confidence_note": data.get("confidence_note") or "",
+            "heard": h, "heard_error": hwhy}, None

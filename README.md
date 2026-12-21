@@ -1453,7 +1453,8 @@ band in the rig bar; the station keeps it, timestamps every flip, and stamps
 each QSO JTDX logs with ADIF `MY_ANTENNA` (sent to Wavelog and QRZ with the
 QSO; LoTW's signed record has no antenna field). The chip's panel shows which antenna a model recommends
 for the radio's band, by compass sector, for DX and regional paths, and opens the **antenna
-compass**: every antenna's modeled pattern on a compass rose, by band and elevation.
+compass**: every antenna's modeled pattern on a compass rose, by band and elevation, and beside
+it a distance chart: each antenna's projected first hop, and where it has actually been heard.
 
 <details>
 <summary><b>The block and what it does</b></summary>
@@ -1463,7 +1464,8 @@ compass**: every antenna's modeled pattern on a compass rose, by band and elevat
                       {"id": "fan", "label": "40/20 m fan dipole", "bands": ["40m", "20m"]}],
              "radios": {"ic7300": ["efhw", "fan"]},
              "logsync_radio": "ic7300",
-             "advice_file": "~/.config/ranch-radio/antenna-advice.json"}
+             "advice_file": "~/.config/ranch-radio/antenna-advice.json",
+             "heard_file": "~/.config/ranch-radio/antenna-heard.json"}
 ```
 
 - `list`: each antenna's `id`, its `label` (what lands in `MY_ANTENNA`;
@@ -1493,6 +1495,20 @@ compass**: every antenna's modeled pattern on a compass rose, by band and elevat
   not subtracted. Its data is `GET /compass/data` (the station's token when it
   has one); the patterns never ride the page's WebSocket. A file without them,
   or with them misshapen, loses the compass, not the advice.
+- Beside the rose, a **distance** chart on the same bearings (km outward, on a
+  square-root scale). Projected: each elevation chip says where a ray at that
+  angle first comes down (one hop off a 300 km F2 layer; 60° and up is local),
+  and a dashed ring per antenna marks its first hop at its peak angle on the
+  band. Measured, from the optional `heard_file`: dots per grid square where
+  each antenna was **heard me** (spotted by others), **I heard** (decoded
+  here) or **worked**, sized by count, with each antenna's count, squares and
+  hours on air in the key and "thin" under 30. The file: `version` 1,
+  `generated`, `since`, `note`, and per band and antenna `counts`,
+  `squares`, `hours` and up to 600 `points` (`g` a 4-character grid, `b`
+  bearing, `km`, `spotted`, `heard`, `worked`, best `snr`). The station only
+  reads it (by mtime, like the advice file); something else writes it (the
+  author's: spots and decodes credited by `antenna-flips.log`, QSOs by their
+  `MY_ANTENNA`). Missing or misshapen: the rings stay, the page says why.
 - Changing the antenna is operator-only; a read-only page sees it.
 
 </details>

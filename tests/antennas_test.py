@@ -298,6 +298,60 @@ check("compass(): misshapen patterns -> their why",
 check("compass(): no file -> its why", A.compass(c, st, A.Advice(str(HOME / "nope.json"))),
       (None, "the advice file is not there"))
 
+# ---------------------------------------------------------------- the measured layer (heard_file)
+
+
+def heard_raw(**over):
+    pt = {"g": "IO91", "b": 35.2, "km": 8612, "spotted": 3, "heard": 9, "worked": 1, "snr": -7}
+    h = {"version": 1, "generated": "2026-12-21T19:30:00Z", "since": "2026-12-17T02:59:33Z", "note": "n",
+         "bands": {"20m": {"loop": {"counts": {"spotted": 3, "heard": 9, "worked": 1},
+                                    "squares": {"spotted": 1, "heard": 1, "worked": 1},
+                                    "hours": {"spotted": 2, "heard": 3}, "points": [pt]}},
+                   "2m": {"loop": {"counts": {}, "points": []}}}}       # not HF: dropped, not refused
+    h.update(over)
+    return h
+
+
+def heard_file(name, raw):
+    (HOME / name).write_text(raw if isinstance(raw, str) else json.dumps(raw))
+    return str(HOME / name)
+
+
+check("heard_file kept absolute, ~ expanded", (A.Config(block(heard_file="~/h.json")).heard_file, c.heard_file),
+      (str(HOME / "h.json"), None))
+check("a relative heard_file is refused", "antennas.heard_file" in (refuses(block(heard_file="out/h.json")) or ""), True)
+hd, why = A.load_heard(heard_file("h.json", heard_raw()))
+check("heard: loads; only HF bands; a point kept whole",
+      (why, sorted(hd["bands"]), hd["bands"]["20m"]["loop"]["points"][0], hd["bands"]["20m"]["loop"]["hours"]),
+      (None, ["20m"], {"g": "IO91", "b": 35.2, "km": 8612, "spotted": 3, "heard": 9, "worked": 1, "snr": -7},
+       {"spotted": 2, "heard": 3}))
+many = heard_raw()
+many["bands"]["20m"]["loop"]["points"] = [dict(many["bands"]["20m"]["loop"]["points"][0]) for _ in range(A.HEARD_POINTS_MAX + 50)]
+check("heard: points past the cap dropped (busiest first in the file)",
+      len(A.load_heard(heard_file("many.json", many))[0]["bands"]["20m"]["loop"]["points"]), A.HEARD_POINTS_MAX)
+for label, mut, want in (
+        ("a 6-character grid", lambda h: h["bands"]["20m"]["loop"]["points"][0].update(g="IO91wm"), "points[0]"),
+        ("a bearing past 360", lambda h: h["bands"]["20m"]["loop"]["points"][0].update(b=400), "points[0]"),
+        ("a negative count", lambda h: h["bands"]["20m"]["loop"]["points"][0].update(spotted=-1), "points[0]"),
+        ("a bad antenna id", lambda h: h["bands"]["20m"].update({"LOOP!": {"points": []}}), "antenna id"),
+        ("the wrong version", lambda h: h.update(version=2), "version")):
+    h = heard_raw(); mut(h)
+    d0, why = A.load_heard(heard_file("bad.json", h))
+    check(f"heard: {label} -> refused with why", (d0, want in (why or "")), (None, True))
+check("heard: not JSON -> why", A.load_heard(heard_file("nj.json", "{nope")), (None, "the heard file can't be read (JSONDecodeError)"))
+check("heard: no file -> why", A.load_heard(str(HOME / "nope.json")), (None, "the heard file is not there"))
+hw = A.Heard(heard_file("live.json", heard_raw()))
+d, why = A.compass(c, st, pat_adv, hw)
+check("compass(): the heard layer rides along", (why, d["heard_error"], d["heard"]["since"]), (None, None, "2026-12-17T02:59:33Z"))
+heard_file("live.json", "{broken")
+os.utime(HOME / "live.json", (1, 1))                   # a different mtime even within one clock tick
+d, why = A.compass(c, st, pat_adv, hw)
+check("compass(): a broken heard file (re-read on change) costs only the layer",
+      (why, d["heard"], "can't be read" in d["heard_error"], bool(d["patterns"])), (None, None, True, True))
+check("compass(): no heard_file -> heard None and why",
+      (A.compass(c, st, pat_adv)[0]["heard"], A.compass(c, st, pat_adv)[0]["heard_error"]),
+      (None, "no heard_file in the antennas block"))
+
 # ================================================================ station: the command, operator-only
 
 import station as S  # noqa: E402

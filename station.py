@@ -1088,7 +1088,8 @@ class Station:
         try:
             A = _antennas_module()
             c = A.Config(block, {r.id for r in self.radios})
-            self.antennas = SimpleNamespace(A=A, cfg=c, state=A.State(c), advice=A.Advice(c.advice_file))
+            self.antennas = SimpleNamespace(A=A, cfg=c, state=A.State(c), advice=A.Advice(c.advice_file),
+                                            heard=A.Heard(c.heard_file))
             if self.antennas.state.note:
                 log.warning("antennas: %s", self.antennas.state.note)
         except Exception as e:
@@ -1113,7 +1114,7 @@ class Station:
             return None, self.antennas_error or "no antennas block on this station"
         a = self.antennas
         try:
-            return a.A.compass(a.cfg, a.state, a.advice)
+            return a.A.compass(a.cfg, a.state, a.advice, a.heard)
         except Exception as e:  # noqa: BLE001 -- the page says it; the station runs on
             log.error("antennas: compass: %s", type(e).__name__)
             return None, f"the compass data failed ({type(e).__name__})"

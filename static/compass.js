@@ -6,6 +6,14 @@
 // a bearing; a table lists the marked places. Pattern gain only: the
 // feed-line loss is stated, not subtracted. Read-only: it changes nothing.
 // ?band=20m opens on that band (the antenna panel's link passes the radio's).
+//
+// Distance (2026-12-21), a second chart on the same bearings, km from the
+// station outward on a square-root scale (one scale per chart: gain and
+// distance never share a radius). Projected: each antenna's peak takeoff angle on the band, as the
+// distance its first hop off a 300 km F2 layer comes down (a dashed ring);
+// each elevation chip says its own. Measured, when the station has a heard
+// file (radio-reach): grid squares where each antenna was spotted by others,
+// heard here, or worked, with counts and hours on air so a thin sample says so.
 (() => {
   const $ = (id) => document.getElementById(id);
   const NS = "http://www.w3.org/2000/svg";
@@ -14,7 +22,27 @@
   const FLOOR = -20, TOP = 10, CX = 360, CY = 300, R0 = 40, R1 = 215;
   const q = new URLSearchParams(location.search);
   const token = q.get("token");
-  let D = null, band = q.get("band") || "20m", elevs = ["10"], view = "compass";
+  let D = null, band = q.get("band") || "20m", elevs = ["10"], view = "compass", kind = "spotted";
+  const KINDS = [["spotted", "Heard me", "Grid squares where PSKReporter stations decoded this station"],
+    ["heard", "I heard", "Grid squares of stations decoded here"], ["worked", "Worked", "QSOs, by the antenna in their log record"]];
+  const THIN = 30;               // fewer than this (spots, decodes or QSOs): the key says "thin"
+  // First hop: where a ray leaving at e degrees comes back down off a
+  // reflecting layer at HOP_H km (a mirror model of F2: no refraction, so a
+  // little long at low angles; real paths of thousands of km are many hops).
+  const RE = 6371, HOP_H = 300;
+  const hopKm = (e) => { const r = e * Math.PI / 180; return 2 * RE * (Math.acos(RE * Math.cos(r) / (RE + HOP_H)) - r); };
+  const fmtKm = (km) => globalThis.theme?.units?.dist ? theme.units.dist(km) : `${Math.round(km).toLocaleString()} km`;
+  const hopLbl = (e) => e >= 60 ? "local" : `~${fmtKm(Math.round(hopKm(e) / 100) * 100)}`;
+  // Each antenna's peak on this band: the sampled elevation with the most gain at any bearing.
+  const peakOf = (k) => {
+    let best = null;
+    for (const e of D.patterns.elevations_deg) {
+      const g = Math.max(...D.patterns.bands[band][k][String(e)]);
+      if (!best || g > best.g) best = { e, g };
+    }
+    return best;
+  };
+  const heardOf = (k) => D.heard?.bands?.[band]?.[k] || null;
   const off = new Set();
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -36,7 +64,7 @@
     const s = $(id); s.textContent = "";
     for (const [v, html, title] of items) {
       const b = document.createElement("button");
-      b.type = "button"; b.innerHTML = html; if (title) b.title = title;
+      b.type = "button"; b.innerHTML = html; b.dataset.v = v; if (title) b.title = title;
       b.setAttribute("aria-pressed", String(pressed(v)));
       b.onclick = () => { click(v); render(); };
       s.appendChild(b);
@@ -54,7 +82,9 @@
     if (!bands.includes(band)) band = bands.includes("20m") ? "20m" : bands[0];
     const all = Object.keys(D.patterns.bands[band]);
     seg("cp-bands", bands.map((b) => [b, esc(b)]), (v) => v === band, (v) => { band = v; });
-    seg("cp-elevs", D.patterns.elevations_deg.map((e) => [String(e), `${e}°`]), (v) => elevs.includes(v), (v) => {
+    seg("cp-elevs", D.patterns.elevations_deg.map((e) => [String(e), `${e}°<small class="hop">${esc(hopLbl(e))}</small>`,
+      e >= 60 ? "Near-vertical: local / NVIS coverage" : `A ray at ${e}° first comes down about ${fmtKm(Math.round(hopKm(e) / 100) * 100)} away (one hop off a 300 km F2 layer)`]),
+    (v) => elevs.includes(v), (v) => {
       if (elevs.includes(v)) { if (elevs.length > 1) elevs = elevs.filter((x) => x !== v); }
       else { elevs.push(v); if (elevs.length > DASH.length) elevs.shift(); }
     });
@@ -66,19 +96,27 @@
       if (off.has(v)) off.delete(v);
       else if (all.filter((k) => !off.has(k)).length > 1) off.add(v);
     });
-    seg("cp-views", [["compass", "Compass"], ["table", "Table"]], (v) => v === view, (v) => { view = v; });
+    seg("cp-views", [["compass", "Charts"], ["table", "Table"]], (v) => v === view, (v) => { view = v; });
+    $("cp-kindbox").hidden = !D.heard;
+    if (D.heard) seg("cp-kinds", KINDS.map(([v, l, t]) => [v, esc(l), t]), (v) => v === kind, (v) => { kind = v; });
     $("cp-dashkey").innerHTML = elevs.length > 1 ? shownE().map((e) =>
       `<span><svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="currentColor" stroke-width="2" stroke-dasharray="${dashOf(e)}"/></svg>${e}°</span>`).join("") : "";
     $("cp-sub").textContent = `${band}, ${shownE().join("°, ")}° elevation. Pattern gain in dBi: outer ring +10, centre −20 or lower. ` +
       `Low angles (3–15°) are long-haul DX; 60–90° is local / NVIS. Up to ${DASH.length} elevations at once.`;
     $("cp-chart").style.display = view === "compass" ? "" : "none";
+    $("cp-dist").style.display = view === "compass" ? "" : "none";
+    $("cp-distkey").hidden = view !== "compass";
     $("cp-table").hidden = view !== "table";
-    drawChart(); drawTable();
+    drawChart(); drawDist(); drawTable();
     const notes = [
       `${(D.confidence || "modeled").toUpperCase()}${D.generated ? ` (model of ${D.generated.slice(0, 10)})` : ""}: ${D.confidence_note || "not confirmed on air"}`,
       D.patterns.note || "Pattern gain; feed-line loss not subtracted.",
       ...all.map((k) => `${nameOf(k)}: ${D.patterns.feed[k] || "feed line not described"}`),
       "Bearings are short-path great circles from this station; the long path is the bearing + 180°.",
+      `Distance chart (square-root scale: the near rings are spread out): the dashed rings are each antenna's first hop at its peak angle (a 300 km F2 layer, one hop); ` +
+        "real DX is usually several hops, so a station far past the ring is normal.",
+      D.heard ? `Measured ${D.heard.since ? `since ${D.heard.since.slice(0, 10)}` : ""}${D.heard.generated ? ` (updated ${D.heard.generated.slice(0, 16).replace("T", " ")} UTC)` : ""}: ${D.heard.note}`
+        : `No measured layer: ${D.heard_error || "no heard file"}.`,
     ];
     $("cp-notes").innerHTML = notes.map((t) => `<li>${esc(t)}</li>`).join("");
   }
@@ -141,6 +179,88 @@
     });
   }
 
+  function drawDist() {
+    const s = $("cp-dist"); s.textContent = "";
+    const css = getComputedStyle(document.body), v = (n) => css.getPropertyValue(n).trim();
+    const grid = v("--line-hi") || v("--line"), muted = v("--muted"), text = v("--text");
+    const all = Object.keys(D.patterns.bands[band]), shown = all.filter((k) => !off.has(k));
+    // One scale per band (every antenna and kind), so a toggle never rescales the chart.
+    let far = 0;
+    for (const k of Object.keys(D.heard?.bands?.[band] || {})) for (const p of heardOf(k).points) far = Math.max(far, p.km);
+    const maxKm = Math.min(20000, Math.max(5000, Math.ceil(far / 5000) * 5000));
+    // Square-root radius: the near ground (first hops, the US) gets room beside the far DX; the rings say the scale.
+    const dr = (km) => Math.sqrt(Math.min(km, maxKm) / maxKm) * R1;
+    for (const km of [500, 1000, 2500, 5000, 10000, 15000, 20000].filter((x) => x <= maxKm)) {
+      svg("circle", { cx: CX, cy: CY, r: dr(km), fill: "none", stroke: grid }, s);
+      svg("text", { x: CX + 4, y: CY - dr(km) - 3, fill: muted, "font-size": 10 }, s).textContent = fmtKm(km);
+    }
+    for (let b = 0; b < 360; b += 30) { const [x, y] = xy(b, R1); svg("line", { x1: CX, y1: CY, x2: x, y2: y, stroke: grid }, s); }
+    for (const [b, t] of [[0, "N"], [90, "E"], [180, "S"], [270, "W"]]) {
+      const [x, y] = xy(b, R1 + 14);
+      svg("text", { x, y: y + 4, "text-anchor": "middle", fill: text, "font-size": 13, "font-weight": 700 }, s).textContent = t;
+    }
+    // Measured dots: area grows with the count; each with a surface ring so overlaps stay readable.
+    const dots = [];
+    // The antenna with the most squares goes down first, so a sparse one is never buried under a busy one.
+    const order = [...shown].sort((a, b) => (heardOf(b)?.points.length || 0) - (heardOf(a)?.points.length || 0));
+    for (const k of order) {
+      const h = heardOf(k);
+      if (!h) continue;
+      for (const p of h.points) {
+        const n = p[kind];
+        if (!n) continue;
+        const [x, y] = xy(p.b, dr(p.km)), r = Math.min(8, 2.2 + Math.sqrt(n) * 0.6);
+        svg("circle", { cx: x.toFixed(1), cy: y.toFixed(1), r: r.toFixed(1), fill: v(COLOR[k] || "--ant-x"), "fill-opacity": 0.75,
+          stroke: v("--bg"), "stroke-width": 1, "data-ant": k, "data-grid": p.g }, s);
+        dots.push({ x, y, k, p });
+      }
+    }
+    // Projected: the first-hop ring at each shown antenna's peak angle.
+    for (const k of shown) {
+      const pk = peakOf(k);
+      svg("circle", { cx: CX, cy: CY, r: Math.max(3, dr(hopKm(pk.e))), fill: "none", stroke: v(COLOR[k] || "--ant-x"),
+        "stroke-width": 2, "stroke-dasharray": "7 4", "data-hop": k }, s);
+    }
+    for (const p of D.patterns.places) {
+      if (p.km == null) continue;
+      const [x, y] = xy(p.bearing_deg, dr(p.km));
+      svg("circle", { cx: x, cy: y, r: 3.5, fill: "none", stroke: text, "stroke-width": 1.5 }, s);
+      const east = p.bearing_deg > 0 && p.bearing_deg < 180;     // label inward, off the N/E/S/W letters
+      svg("text", { x: east ? x - 6 : x + 6, y: y - 6, "text-anchor": east ? "end" : "start", fill: muted, "font-size": 10.5 }, s)
+        .textContent = p.name + (p.km > maxKm ? " (farther)" : "");
+    }
+    if (!D.heard) svg("text", { x: CX, y: 590, "text-anchor": "middle", fill: muted, "font-size": 12 }, s).textContent =
+      "No measured layer on this station: the rings are the model's projection only.";
+    // The key under the chart: each shown antenna's ring, and its sample with hours on air.
+    const noun = { spotted: "spots", heard: "decodes", worked: "QSOs" }[kind];
+    $("cp-distkey").innerHTML = shown.map((k) => {
+      const pk = peakOf(k), h = heardOf(k), n = h ? h.counts[kind] : 0, sq = h ? h.squares[kind] : 0, hr = h?.hours?.[kind];
+      const meas = !D.heard ? "" : n ? ` · ${n.toLocaleString()} ${noun} from ${sq} square${sq === 1 ? "" : "s"}${hr ? ` in ${hr} h on air` : ""}` +
+        (n < THIN ? " <b>(thin: too few to judge)</b>" : "") : ` · no ${noun} on ${esc(band)} yet`;
+      return `<div><svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="${v(COLOR[k] || "--ant-x")}" stroke-width="2" stroke-dasharray="7 4"/></svg>` +
+        `${esc(nameOf(k))}: peak ${pk.e}°, first hop ${esc(hopLbl(pk.e))}${meas}</div>`;
+    }).join("");
+    const tip = $("cp-tip");
+    const hit = svg("rect", { x: 0, y: 0, width: 720, height: 600, fill: "transparent" }, s);
+    const move = (ev) => {
+      const pt = s.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+      const c = pt.matrixTransform(s.getScreenCTM().inverse());
+      let near = null, dmin = 14 * 14;
+      for (const d of dots) { const q2 = (d.x - c.x) ** 2 + (d.y - c.y) ** 2; if (q2 < dmin) { dmin = q2; near = d; } }
+      if (!near) { tip.style.display = "none"; return; }
+      const g = near.p.g, rows = shown.map((k) => [k, heardOf(k)?.points.find((p) => p.g === g)]).filter(([, p]) => p);
+      tip.innerHTML = `<b>${esc(g)} · ${Math.round(near.p.b)}° · ${esc(fmtKm(near.p.km))}</b>` + rows.map(([k, p]) =>
+        `<div class="row"><span><i style="background:${colorOf(k)}"></i>${esc(nameOf(k))}</span>` +
+        `<span style="font-weight:${k === near.k ? 700 : 400}">${p[kind]} ${noun}${p.snr != null && kind !== "worked" ? `, best ${p.snr} dB` : ""}</span></div>`).join("");
+      tip.style.display = "block";
+      tip.style.left = `${Math.min(ev.clientX + 14, innerWidth - 230)}px`;
+      tip.style.top = `${ev.clientY + 14}px`;
+    };
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerdown", move);
+    hit.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+  }
+
   function drawTable() {
     const T = traces(), multi = elevs.length > 1;
     const rows = [...D.patterns.places].sort((a, b) => a.bearing_deg - b.bearing_deg).map((p) => {
@@ -168,7 +288,7 @@
       D = j;
       if (!elevs.every((e) => D.patterns.elevations_deg.map(String).includes(e))) elevs = [String(D.patterns.elevations_deg[0])];
       render();
-      addEventListener("rr-units", () => { if (view === "table") drawTable(); });
+      addEventListener("rr-units", () => render());
     })
     .catch((e) => {
       $("cp-sub").textContent = "";
