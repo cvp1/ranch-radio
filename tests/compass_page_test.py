@@ -15,7 +15,8 @@ only reads. Checks:
   6. the table: a row per place, the best antenna in bold
   7. 1366x700, 1280x660, 1536x800: nothing wider than the window, the rose
      whole on screen
-  8. the distance chart: each elevation chip says its first hop; a dashed
+  8. the distance chart: each elevation chip says its first hop (km, or mi
+     from the page's units toggle, saved for every tab); a dashed
      first-hop ring per shown antenna; the measured layer's dots per kind,
      its key with counts, hours and "thin" under 30; hover names the grid;
      a broken heard file costs only the dots (the page says why)
@@ -252,6 +253,25 @@ try:
           ["block", "IO91 · 35° · 8,600 km", "20 m delta loop2 QSOs"])
     b.js("[...document.querySelectorAll('#cp-kinds button')].find((x) => x.dataset.v === 'spotted').click()")
     shot("distance")
+    # Units: the station-wide km / mi pick, from the page's own toggle
+    check("   units: km by default, the toggle shown",
+          (b.js(f"({PRESSED})('cp-units')"), b.js("document.querySelector('#cp-unitbox').hidden")), (["km"], False))
+    b.js("document.querySelector('#cp-units button[data-v=\"mi\"]').click()")
+    hops = b.js("Object.fromEntries([...document.querySelectorAll('#cp-elevs button')].map((x) => [x.dataset.v, x.querySelector('.hop').textContent]))")
+    check("   mi: hops rounded in miles, rings at round miles, the pick saved for every tab",
+          (b.js(f"({PRESSED})('cp-units')"), hops["3"], hops["30"], hops["90"],
+           b.js("[...document.querySelectorAll('#cp-dist circle[data-ring]')].map((c) => +c.dataset.ring)"),
+           b.js("localStorage.getItem('rr.units')")),
+          (["mi"], "~2,000 mi", "~600 mi", "local", [250, 500, 1000, 2500, 5000], "mi"))
+    check("   mi: the key and the table say miles",
+          (b.js("document.querySelector('#cp-distkey div').textContent.includes('first hop ~2,000 mi')"),),
+          (True,))
+    b.js("[...document.querySelectorAll('#cp-views button')].find((x) => x.textContent === 'Table').click()")
+    check("   mi: the table's distances", b.js("[...document.querySelectorAll('#cp-table tbody tr')].map((r) => r.children[2].textContent)"),
+          ["6,040 mi", "9,161 mi", "6,152 mi"])
+    b.js("[...document.querySelectorAll('#cp-views button')].find((x) => x.textContent === 'Charts').click()")
+    b.js("document.querySelector('#cp-units button[data-v=\"km\"]').click()")
+    check("   back to km", b.js("document.querySelector('#cp-elevs button[data-v=\"3\"] .hop').textContent"), "~3,200 km")
     open(HRD, "w").write("{not json")
     b.goto(f"{BASE}/compass?band=20m&token={TOKEN}")
     check("   a broken heard file: no dots, the rings stay, the page says why",
