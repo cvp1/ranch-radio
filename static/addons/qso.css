@@ -34,3 +34,7 @@
 .qso-q td, .qso-q th { padding: 2px 8px; text-align: left; }
 .qso-grp { border: 1px solid rgba(127,127,127,0.35); border-radius: 6px; padding: 6px 10px; display: flex; flex-direction: column; gap: 6px; }
 .qso-ok { color: #3c9a5f; }
+/* Log is what the form is for (2026-12-22): filled, unlike Clear beside it. */
+.qso .qso-log { padding: 0 22px; font-size: 14px; }
+.qso .qso-log:not(:disabled) { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.qso .qso-log:disabled { opacity: .5; cursor: default; }

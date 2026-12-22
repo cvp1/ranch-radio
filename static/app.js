@@ -242,6 +242,7 @@ function connect() {
 }
 
 setInterval(() => send({ t: "ping", ts: performance.now() }), 2000);
+setInterval(() => scope.checkQuiet(), 1000);
 
 // ============================================================ rendering
 
@@ -559,10 +560,29 @@ class Scope {
     this.pushLine(dv.getFloat64(1, true), dv.getFloat64(9, true), new Uint8Array(buf, 17));
   }
 
+  // A radio that sends no spectrum (2026-12-22: an IC-7300 stopped, and a
+  // third of Operate's radio pane was an empty box saying "Waiting"): after
+  // QUIET_MS the pane keeps one line that says so (app.css). The first line
+  // brings the scope back.
+  quiet = false;
+  lineAt = performance.now();
+  setQuiet(v) {
+    if (!$("#scope-quiet")) return;       // a radio's server from before this serves its own page
+    this.quiet = v;
+    $(".scope").classList.toggle("quiet", v);
+    $("#scope-quiet").hidden = !v;
+  }
+  checkQuiet() {
+    if (!document.hidden && !this.quiet && !$(".scope").hidden && !$(".scope").classList.contains("audio-scope") && S.connected && !S.tx && performance.now() - this.lineAt > 8000) this.setQuiet(true);
+    if (S.tx || !S.connected || document.hidden) this.lineAt = performance.now();        // counted from here
+  }
+
   // One spectrum line: values 0..160 spread evenly from start to end (Hz).
   pushLine(start, end, data) {
     const n = data.length;
     $("#scope-empty").hidden = true;
+    this.lineAt = performance.now();
+    if (this.quiet) this.setQuiet(false);
 
     if (n !== this.n || Math.abs((end - start) - (this.end - this.start)) > 1) {
       // New geometry: restart averages and waterfall history.
@@ -1937,7 +1957,7 @@ function buildControls() {
     return !!c && c !== pointerCtrl;
   };
   window.addEventListener("keydown", (e) => {
-    if (ownKeys(e)) return;
+    if (ownKeys(e) || window.rrShortcuts?.open()) return;     // the shortcuts card is open: nothing keys or tunes
     if (e.code === "Space") { e.preventDefault(); if (!e.repeat) pttDown(); return; }
     if (e.key === "l" || e.key === "L") { setLocked(!locked); return; }
     const mult = e.shiftKey ? 10 : 1;

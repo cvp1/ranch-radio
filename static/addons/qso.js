@@ -100,14 +100,22 @@
     sel.value = cur;
   }
 
+  // Log: the form's one main button, off until there is a call to log.
+  function paintLog() { $(".qso-log").disabled = !snap.logsync || !val(".qso-call"); }
+
   function paintDial() {
+    paintLog();
     const mhz = parseFloat(val(".qso-mhz")), side = $(".qso-mode").dataset.side || "";
     $(".qso-dial").textContent = Number.isFinite(mhz)
       ? `${mhz.toFixed(5)} MHz · ${bandOf(mhz) || "out of band"} · ${val(".qso-mode")}${side ? ` (${side})` : ""}` : "";
-    const cw = val(".qso-mode") === "CW";
+    // Keyboard and Morse modes report 599; FT8 and its kin report dB, which
+    // only the decode knows, so nothing is put there (59 was logged, 2026-12-22).
+    const mode = val(".qso-mode"), db = ["FT8", "FT4", "JS8"].includes(mode);
+    const usual = db ? "" : ["CW", "RTTY", "PSK31", "OLIVIA"].includes(mode) ? "599" : "59";
     for (const sel of [".qso-rsts", ".qso-rstr"]) {
       const el = $(sel);
-      if (!typed.has(sel) && (el.value === "" || el.value === "59" || el.value === "599")) el.value = cw ? "599" : "59";
+      if (!typed.has(sel) && (el.value === "" || el.value === "59" || el.value === "599")) el.value = usual;
+      el.placeholder = db ? "dB" : "";
     }
   }
 
@@ -156,7 +164,7 @@
         </div>
       </details>
       <div class="qso-row">
-        <button class="chip qso-log" ${snap.logsync ? "" : "disabled"} title="Log it (Ctrl+Enter)">Log</button>
+        <button class="chip qso-log" disabled title="Log it (Ctrl+Enter)">Log</button>
         <button class="chip chip-mini qso-clear">Clear</button>
         <span class="qso-status stat"></span>
         <span class="qso-sp"></span>
@@ -187,6 +195,7 @@
     $(".qso-call").oninput = () => {
       const c = $(".qso-call"), ton = $(".qso-ton");
       c.value = c.value.toUpperCase().replace(/\s/g, "");
+      paintLog();
       if (c.value && !ton.dataset.auto) { ton.dataset.auto = utcNow(); ton.placeholder = ton.dataset.auto.slice(0, 5); }
       if (!c.value) { delete ton.dataset.auto; ton.placeholder = "HH:MM"; }
       clearTimeout(t);

@@ -63,7 +63,7 @@
         <span class="badge badge-data" id="b-data" hidden>DATA</span>
         <span class="badge badge-split" id="b-split" hidden>SPLIT</span>
         <span class="badge badge-tx" id="b-tx" hidden>ON AIR</span>
-        <button type="button" class="badge badge-hold" id="b-hold" hidden title="An app (WSJT-X, JTDX…) set this frequency and mode, so a change at the radio is put back. Click to release: the radio stays where you put it until an app sets it again.">HELD</button>
+        <button type="button" class="badge badge-hold" id="b-hold" hidden title="An app (WSJT-X, JTDX…) set this frequency and mode, so a change at the radio is put back. Click to release: the radio stays where you put it until an app sets it again.">Held by app ✕</button>
         <span class="badge badge-data" id="b-usbsrc" hidden title="The radio takes its transmit audio from USB for this page's voice; put back after the unkey">USB AUDIO</span>
       </div>
     </div>
@@ -126,6 +126,7 @@
       <div class="scope-cursor" id="scope-cursor" hidden><span></span></div>
       <div class="scope-empty" id="scope-empty">Waiting for scope data…</div>
     </div>
+    <div class="scope-quiet" id="scope-quiet" role="status" hidden>The radio is sending no spectrum.</div>
   </section>
 
   <!-- Band / mode -->
@@ -436,6 +437,7 @@
 <div class="toasts" id="toasts"></div>
 
 <script src="static/common.js"></script>
+<script src="static/ui/shortcuts.js"></script>
 <script src="static/scope3d.js"></script>
 <script src="static/app.js"></script>
 <script src="static/winlink.js"></script>

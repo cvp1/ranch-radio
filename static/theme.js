@@ -206,7 +206,7 @@ const theme = (() => {
     const open = el.classList.contains("open");
     // "Match theme"'s swatch: what the current theme gives the waterfall.
     const themeStops = () => parseStops(getComputedStyle(document.documentElement).getPropertyValue("--wf-stops").trim()) || WF_DEFAULT;
-    el.innerHTML = `<button type="button" title="Theme" aria-label="Theme" aria-haspopup="true" aria-expanded="${open}">${ICON}</button>` +
+    el.innerHTML = `<button type="button" title="Display: theme, waterfall, distance" aria-label="Display" aria-haspopup="true" aria-expanded="${open}">${ICON}</button>` +
       (open ? `<div class="theme-menu" role="menu">` +
         `<div class="theme-head" role="presentation">Theme</div>` +
         THEMES.map(([id, label, bg, ac, group], i) =>
@@ -221,8 +221,11 @@ const theme = (() => {
         UNITS.map(([id, label]) =>
           `<button type="button" role="menuitemradio" aria-checked="${id === ucur}" data-units-id="${id}" class="${id === ucur ? "on" : ""}">` +
           `<span class="theme-sw theme-unit">${id}</span>${label}</button>`).join("") +
+        (window.rrShortcuts ? `<button type="button" role="menuitem" class="theme-keys"><span class="theme-sw theme-unit">?</span>Keyboard shortcuts</button>` : "") +
         `</div>` : "");
     el.firstElementChild.onclick = (e) => { e.stopPropagation(); el.classList.toggle("open"); render(el); };
+    const keys = el.querySelector(".theme-keys");
+    if (keys) keys.onclick = (e) => { e.stopPropagation(); el.classList.remove("open"); render(el); window.rrShortcuts.show(); };
     for (const b of el.querySelectorAll("[data-theme-id]")) {
       b.onclick = (e) => { e.stopPropagation(); el.classList.remove("open"); set(b.dataset.themeId); };
     }

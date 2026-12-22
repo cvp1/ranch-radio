@@ -132,6 +132,7 @@ a.sb-item::after { content: " →"; color: var(--dim); }
 .op-tool { min-height: 26px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 7px; background: none; cursor: pointer;
   font: 600 12px var(--sans); color: var(--muted); white-space: nowrap; }
 .op-tool:hover, .op-tool[aria-expanded="true"], .op-tool.has { color: var(--text); border-color: var(--line-hi); }
+#op-other { color: var(--warm, #ffb547); border-color: currentColor; }
 #op-bandchip[data-state="ok"] { color: var(--accent); }
 #op-bandchip::before { content: "\25B8  "; }
 #op-bandchip[aria-expanded="true"]::before { content: "\25BE  "; }

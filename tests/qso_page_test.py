@@ -170,7 +170,19 @@ try:
     check("dial: another radio, CW, reports 599", (v(".qso-mode"), v(".qso-rsts"), v(".qso-rstr")), ("CW", "599", "599"))
     b.js("(() => { const s = document.querySelector('.qso-radio'); s.value = 'g90'; s.dispatchEvent(new Event('change')); })()")
     check("dial: back to phone, reports 59", (v(".qso-mode"), v(".qso-rsts")), ("SSB", "59"))
+    LOG = "document.querySelector('.qso-log')"
+    check("Log: off until there is a call", b.js(LOG + ".disabled"), True)
+    event({"event": "rigs", "rigs": [{**SNAP["rigs"][0], "freq": 14_074_000, "mode": "USB", "data": True}, SNAP["rigs"][1]]})
+    check("dial: FT8 reports dB, so 59 is not put there", (v(".qso-mode"), v(".qso-rsts"), v(".qso-rstr"),
+          b.js("document.querySelector('.qso-rsts').placeholder")), ("FT8", "", "", "dB"))
+    typein(".qso-rsts", "-07")
     event({"event": "rigs", "rigs": SNAP["rigs"]})
+    check("dial: back to phone, 59 again, and a typed report is kept", (v(".qso-rsts"), v(".qso-rstr")), ("-07", "59"))
+    typein(".qso-call", "N9ABC")
+    check("Log: a call turns it on", b.js(LOG + ".disabled"), False)
+    b.js("document.querySelector('.qso-clear').click()")
+    check("  and clearing the form turns it off", (b.js(LOG + ".disabled"), v(".qso-rsts")), (True, "-07"))
+    mount(SNAP)
 
     # The page's own radio list: a radio on another station on the LAN
     # (station_peers.py, <radio>@<peer>) with the dial this page watches it on.
