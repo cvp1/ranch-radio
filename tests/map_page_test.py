@@ -350,6 +350,9 @@ try:
     # ---- the wheel (basemaps.wheel, 2026-11-19: the map "would not hold a zoom and kept zooming out")
     LEVEL = "Number(document.querySelector('#mapbox [data-basemap=\"earth\"] .bm-tile').src.split('GoogleMapsCompatible_Level8/')[1].split('/')[0])"
     VIEW = "document.querySelector('#mapbox .rm-world').getAttribute('transform')"
+    # The wheel only reaches what is on screen: this page has no style sheet, so
+    # the bar over the map is as tall as its text (CI's fonts put the middle below the window).
+    b.js("document.querySelector('#mapbox .rm-wrap').scrollIntoView({block: 'center'})")
     mid = json.loads(b.js("JSON.stringify((() => { const r = document.querySelector('#mapbox .rm-wrap').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })())"))
 
     def wheel(dx, dy, n=1, ctrl=False):
