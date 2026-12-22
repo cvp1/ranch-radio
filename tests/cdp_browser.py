@@ -93,7 +93,10 @@ class Browser:
             # --mute-audio: the page tests play simulator audio (Listen, the
             # audio scope); headless Chrome still sends it to the host's
             # speakers without this (2026-11-19). Web Audio keeps running.
-            [chrome, "--headless=new", "--mute-audio", f"--remote-debugging-port={cdp_port}", f"--user-data-dir={self.dir}",
+            # --use-mock-keychain: a test started by hand under a scratch HOME has no
+            # login keychain, and macOS put a keychain error window on the desktop
+            # for each Chrome (2026-12-22). run_all.sh's RR_REAL_HOME hid that.
+            [chrome, "--headless=new", "--mute-audio", "--use-mock-keychain", f"--remote-debugging-port={cdp_port}", f"--user-data-dir={self.dir}",
              "--no-first-run", "--no-default-browser-check", f"--window-size={size}", *extra, "about:blank"],
             # its own process group: Chrome's helpers (the network service)
             # outlive the browser process and kept writing into the profile

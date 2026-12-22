@@ -10,6 +10,7 @@ more). Stand-in Chromes, one real start; nothing transmits, no page is served.
     still running, kills it, shows its stderr
   a DevTools port that answers with no page: says so
   the stderr tail is bounded
+  Chrome is told to leave the Mac's keychain alone
   a real Chrome still starts, evaluates and closes cleanly
   a page test killed mid-run leaves no Chrome behind (2026-12-01: 13 orphans
     from run_all.sh's timeout had the host swapping): on SIGTERM its finally:
@@ -133,6 +134,10 @@ try:
     check("  it shows Chrome's stderr", "boom: no usable sandbox" in msg, True)
     check("  it keeps the old words, for anyone grepping CI logs", msg.startswith("chromium did not start"), True)
     check("  no profile directory is left", left, set())
+
+    print("\n# the Mac's keychain is left alone", flush=True)
+    msg, took, left = start(fake("argv", 'sys.stderr.write(" ".join(sys.argv[1:])); sys.exit(3)'))
+    check("Chrome gets --use-mock-keychain", "--use-mock-keychain" in msg, True)
 
     print("\n# a Chrome that hangs with the DevTools port closed", flush=True)
     pidfile = os.path.join(TMP, "hang.pid")
