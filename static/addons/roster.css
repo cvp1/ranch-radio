@@ -19,14 +19,15 @@
 .rs-reply:hover:not(:disabled) { background: rgba(var(--accent-rgb, 110, 168, 255), 0.18); }
 .rs-reply:disabled { opacity: 0.4; cursor: not-allowed; }
 .rs-lotw { font-size: 0.7em; padding: 0 3px; border-radius: 3px; background: #3c9a5f; color: #fff; vertical-align: middle; }
-.rs-dxcc { border-left-color: #e5484d; } .rs-dxcc .rs-need { color: #e5484d; font-weight: 700; }
-.rs-band { border-left-color: #f76b15; } .rs-band .rs-need { color: #f76b15; font-weight: 600; }
-.rs-mode { border-left-color: #ffc53d; } .rs-mode .rs-need { color: #d4a017; }
-.rs-grid, .rs-gridband, .rs-gridmode { border-left-color: #3e63dd; } .rs-grid .rs-need, .rs-gridband .rs-need, .rs-gridmode .rs-need { color: #5b7fff; }
-.rs-unconf { border-left-color: #8e4ec6; } .rs-unconf .rs-need { color: #a970e0; }
+/* --nd-*: a theme's own need colours (the Nexus themes set them, themes.css). */
+.rs-dxcc { border-left-color: var(--nd-dxcc, #e5484d); } .rs-dxcc .rs-need { color: var(--nd-dxcc, #e5484d); font-weight: 700; }
+.rs-band { border-left-color: var(--nd-band, #f76b15); } .rs-band .rs-need { color: var(--nd-band, #f76b15); font-weight: 600; }
+.rs-mode { border-left-color: var(--nd-mode, #ffc53d); } .rs-mode .rs-need { color: var(--nd-mode, #d4a017); }
+.rs-grid, .rs-gridband, .rs-gridmode { border-left-color: var(--nd-grid, #3e63dd); } .rs-grid .rs-need, .rs-gridband .rs-need, .rs-gridmode .rs-need { color: var(--nd-grid, #5b7fff); }
+.rs-unconf { border-left-color: var(--nd-unconf, #8e4ec6); } .rs-unconf .rs-need { color: var(--nd-unconf, #a970e0); }
 /* "New call" is the lowest tier and most rows have it: its word stays quiet so the
    higher needs stand out (2026-11-19, UX plan PR 0.3). The edge keeps its colour. */
-.rs-newcall { border-left-color: #00d8ff; } .rs-newcall .rs-need { color: var(--dim); font-weight: 400; }
+.rs-newcall { border-left-color: var(--nd-call, #00d8ff); } .rs-newcall .rs-need { color: var(--dim); font-weight: 400; }
 .rs-none { opacity: 0.6; }
 .rs-me { background: rgba(229,72,77,0.12); }
 .rs-nocq .rs-callbtn { opacity: 0.55; }

@@ -17,6 +17,11 @@ on a simulated radio page (tools/readme_screenshots.py):
     Distance section picks miles, which theme.units.dist formats (1,000 mi
     for 1,609.344 km; one decimal under 10 with fine), fires rr-units, is
     stored and outlives a reload; an unknown stored value is km
+  - the Nexus finish (2026-12-22): in an nx theme the frequency is Nexus's
+    readout colour (Ember: amber, not its teal accent), panels and page are
+    flat, a selected chip is the lighter fill with an accent underline, and
+    the spectrum's ground is flat; on the air the frequency is still the TX
+    red; back in Midnight blue every one of them is the page's own again
   - touch (PR 6b, 2026-12-12): on a coarse pointer the lock, Listen, STOP TX
     and PTT are each at least 44 x 44 px and none overlaps another; a button
     reached by Tab shows a focus ring; with reduced motion the lock's flash
@@ -146,6 +151,27 @@ try:
     b.js("document.documentElement.style.setProperty('--wf-stops', '0 1 2, nonsense')")
     check("a broken --wf-stops: the page's own palette", b.js(LUT % "theme.wfLut()"), page_own)
     b.js("document.documentElement.style.removeProperty('--wf-stops')")
+
+    # The Nexus finish (2026-12-22). The Midnight blue pass is the control: the same probe must differ there.
+    LOOK = """(() => { const css = (q) => getComputedStyle(document.querySelector(q));
+      const chip = document.createElement('button'); chip.className = 'chip on'; document.body.append(chip);
+      const c = getComputedStyle(chip);
+      const r = { freq: css('.freq').color, glow: css('.freq').textShadow !== 'none', panel: css('.panel').backgroundImage !== 'none',
+        body: css('body').backgroundImage !== 'none', radius: css('.panel').borderTopLeftRadius, chip: c.backgroundColor,
+        under: /inset/.test(c.boxShadow) && /-2px/.test(c.boxShadow), scope: SCOPE_BG };
+      chip.remove(); return r; })()"""
+    b.js("document.head.append(Object.assign(document.createElement('style'), {textContent: '*{transition:none !important}'}))")
+    b.js("document.body.classList.remove('tx'); theme.set('nx-ember')")
+    check("Nexus Ember: readout amber, flat, the selection its own fill and underline", b.js(LOOK),
+          {"freq": "rgb(245, 184, 61)", "glow": False, "panel": False, "body": False, "radius": "12px",
+           "chip": "rgb(51, 44, 39)", "under": True, "scope": "#1a1613"})
+    b.js("document.body.classList.add('tx')")
+    check("  on the air the frequency is the TX red", b.js("getComputedStyle(document.querySelector('.freq')).color"), "rgb(255, 77, 94)")
+    b.js("document.body.classList.remove('tx'); theme.set('midnight')")
+    m = b.js(LOOK)
+    check("  Midnight blue keeps the page's own look",
+          [m[k] for k in ("freq", "glow", "panel", "body", "radius", "under", "scope")],
+          ["rgb(110, 168, 255)", True, True, True, "16px", False, ""])
 
     # Touch, focus and motion (2026-12-12, UX build PR 6b), on the radio page.
     b.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)

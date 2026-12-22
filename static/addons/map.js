@@ -120,8 +120,10 @@ const rrMapMath = (() => {
     : km == null || !Number.isFinite(Number(km)) ? ""
     : `${o.fine && km < 10 ? Number(km).toFixed(1) : Math.round(km).toLocaleString()}${o.bare ? "" : " km"}`);
   const TILE = 256, ZMIN = 1, ZMAX = 10, SVGNS = "http://www.w3.org/2000/svg";
-  const NEED = { dxcc: "#e5484d", dxcc_band: "#f76b15", dxcc_mode: "#ffc53d", grid: "#5b7fff", grid_band: "#5b7fff", grid_mode: "#5b7fff",
-                 dxcc_unconfirmed: "#a970e0", call_band_mode: "#00d8ff" };
+  // The Roster's need colours; --nd-* is a theme's own (the Nexus themes, themes.css).
+  const NEED = { dxcc: "var(--nd-dxcc, #e5484d)", dxcc_band: "var(--nd-band, #f76b15)", dxcc_mode: "var(--nd-mode, #ffc53d)",
+                 grid: "var(--nd-grid, #5b7fff)", grid_band: "var(--nd-grid, #5b7fff)", grid_mode: "var(--nd-grid, #5b7fff)",
+                 dxcc_unconfirmed: "var(--nd-unconf, #a970e0)", call_band_mode: "var(--nd-call, #00d8ff)" };
   const NEED_WORD = { dxcc: "new DXCC", dxcc_band: "new DXCC on this band", dxcc_mode: "new DXCC in this mode", grid: "new grid",
                       grid_band: "new grid on this band", grid_mode: "new grid in this mode", dxcc_unconfirmed: "DXCC worked, never confirmed", call_band_mode: "new call" };
   const LAYERS = [["hear", "You hear", "Stations JTDX decoded"], ["heard", "Hears you", "Stations that reported you to PSKReporter"],
@@ -426,7 +428,7 @@ const rrMapMath = (() => {
       if (r.rx) {
         const rr = radius(r.rx.snr);
         if (r.both) el("circle", { r: rr + (z <= 2 ? 2.2 : 3.5), class: "rm-ring" }, gs);
-        el("circle", { r: rr, fill: NEED[need] || "#9aa0a6", class: "rm-d" }, gs);
+        el("circle", { r: rr, style: `fill:${NEED[need] || "#9aa0a6"}`, class: "rm-d" }, gs);
       } else {
         const d = radius(r.tx.snr) + 1;
         el("path", { d: `M0,${-d} L${d},0 L0,${d} L${-d},0 Z`, class: "rm-dia" }, gs);
