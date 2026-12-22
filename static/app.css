@@ -179,7 +179,7 @@ body.tx .tx-bar { opacity: 1; animation: pulse 1.2s ease-in-out infinite; }
   color: var(--text); background: rgba(255,255,255,.06); border: 1px solid var(--line);
 }
 .badge-data { color: var(--warm); border-color: rgba(var(--warm-rgb), .4); background: rgba(var(--warm-rgb), .08); }
-.badge-hold { color: #38bdf8; border-color: rgba(56,189,248,.4); background: rgba(56,189,248,.08); cursor: pointer; font: inherit; }
+.badge-hold { color: #38bdf8; border-color: rgba(56,189,248,.4); background: rgba(56,189,248,.08); cursor: pointer; }
 .badge-split { color: #a78bfa; border-color: rgba(167,139,250,.4); background: rgba(167,139,250,.08); }
 .badge-tx { color: #fff; background: var(--tx); border-color: var(--tx); box-shadow: 0 0 18px rgba(var(--tx-rgb), .7); animation: pulse 1.2s infinite; }
 
@@ -946,12 +946,17 @@ html.pane #waterfall { flex: 3 1 0; height: auto; min-height: 0; }
   html.pane:not(.pane-open) .txpanel .arm-row { flex-direction: row; align-items: center; gap: 10px; }
   html.pane:not(.pane-open) .txpanel .ptt { min-height: 40px; }
   /* The VFO's head (lock, mode badges, ON AIR, HELD, SPLIT) beside the
-     frequency rather than a row above it; the badges wrap in their column. */
-  html.pane .vfo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+     frequency rather than a row above it. The frequency keeps its width and
+     the badges wrap in what is left; HELD sits with the lock, so ON AIR fits
+     on the badges' own line. */
+  html.pane .vfo { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; column-gap: 8px; }
   html.pane .vfo > .freq { grid-column: 1; grid-row: 1; }
-  html.pane .vfo > .vfo-head { grid-column: 2; grid-row: 1; flex-direction: column; align-items: flex-end; gap: 4px; }
-  html.pane .vfo > .vfo-head .spacer { display: none; }
-  html.pane .vfo > .vfo-head .badges { justify-content: flex-end; flex-wrap: wrap; }
+  html.pane .vfo > .vfo-head { grid-column: 2; grid-row: 1; flex-wrap: wrap; justify-content: flex-end; gap: 2px 4px; }
+  html.pane .vfo > .vfo-head .badges { display: contents; }
+  html.pane .vfo > .vfo-head .badge { padding: 4px 5px; }   /* room for wider fonts (Linux) */
+  html.pane .vfo > .vfo-head #b-hold { order: 1; }
+  html.pane .vfo > .vfo-head .spacer { order: 2; flex: 0 0 100%; height: 0; }
+  html.pane .vfo > .vfo-head .badge:not(#b-hold) { order: 3; }
   html.pane .vfo > :is(.freq-entry, .vfo-foot) { grid-column: 1 / -1; }
   html.pane .scope-head > .label { display: none; }
   html.pane .scope-head { flex-wrap: nowrap; }

@@ -447,6 +447,16 @@ try:
         frame_js("document.querySelector('.grid').scrollTop = 0; true")
         ptt = frame_js("['#btn-arm', '#ptt'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; })")
         check(f"10. {w} x {h}: the arm switch and PTT are in the pane", ptt, [True, True])
+        # All the badges at once, as on the air in FT8 with an app holding the
+        # radio: none of them over the frequency, nothing cut off, and ON AIR
+        # coming and going doesn't move the pane.
+        fit = frame_js("(() => { const q = (s) => document.querySelector(s), ids = ['#b-data', '#b-split', '#b-tx', '#b-hold'], was = ids.map((i) => q(i).hidden); "
+                       "ids.forEach((i) => { q(i).hidden = false; }); const R = (e) => e.getBoundingClientRect(), p = R(q('.vfo')); "
+                       "const f = [...q('#freq').querySelectorAll('*')].map(R).filter((r) => r.width), c = [...document.querySelectorAll('.vfo-head .badge, #btn-lock')].map(R).filter((r) => r.width); "
+                       "const over = c.filter((x) => f.some((y) => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom)).length; "
+                       "const inside = c.every((r) => r.left >= p.left && r.right <= p.right); q('#b-tx').hidden = true; const h = R(q('.vfo')).height; "
+                       "ids.forEach((i, k) => { q(i).hidden = was[k]; }); return [f.length > 6, c.length >= 7, over, inside, Math.abs(h - p.height) < 1]; })()")
+        check("  every badge shown: none over the frequency, all in the pane, ON AIR moves nothing", fit, [True, True, 0, True, True])
         if w < 1500:
             top = b.js(f"{BOX}('#view-radio')")[2]
             check("  the panes start higher than 211 px", (top < 180, top), (True, top))
