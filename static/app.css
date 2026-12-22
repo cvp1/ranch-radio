@@ -41,7 +41,9 @@ body {
   user-select: none;
   padding-bottom: env(safe-area-inset-bottom);
 }
-body.tx { --accent: #ff4d5e; --accent-rgb: 255, 77, 94; }
+/* --readout (2026-12-22): the frequency's own colour, where a theme sets one
+   apart from its accent (the Nexus themes); red on the air like the accent. */
+body.tx { --accent: #ff4d5e; --accent-rgb: 255, 77, 94; --readout: #ff4d5e; --readout-rgb: 255, 77, 94; }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 :focus-visible { outline: 2px solid rgba(var(--accent-rgb), 0.7); outline-offset: 2px; }
@@ -185,7 +187,7 @@ body.tx .tx-bar { opacity: 1; animation: pulse 1.2s ease-in-out infinite; }
   position: relative; z-index: 1;
   font: 500 clamp(46px, 7.4vw, 104px)/1 var(--mono);
   font-variant-numeric: tabular-nums; letter-spacing: -0.04em;
-  color: var(--accent); text-shadow: 0 0 24px rgba(var(--accent-rgb), .35);
+  color: var(--readout, var(--accent)); text-shadow: 0 0 24px rgba(var(--readout-rgb, var(--accent-rgb)), .35);
   display: flex; align-items: baseline; padding: 10px 0 6px; cursor: ns-resize;
   white-space: nowrap; outline: none;
   transition: color .2s, text-shadow .2s;
@@ -198,12 +200,12 @@ body.tx .tx-bar { opacity: 1; animation: pulse 1.2s ease-in-out infinite; }
   background: var(--accent); border-radius: 2px; box-shadow: 0 0 8px var(--accent);
 }
 .freq .d.ghost, .freq .sep.ghost { display: none; }
-.freq .sep { color: rgba(var(--accent-rgb), .55); margin: 0 -.12em; }
+.freq .sep { color: rgba(var(--readout-rgb, var(--accent-rgb)), .55); margin: 0 -.12em; }
 .freq .hz { font-size: .62em; opacity: .75; }
 .freq .unit { font: 600 14px var(--sans); letter-spacing: .1em; color: var(--muted); margin-left: 14px; text-shadow: none; align-self: flex-end; padding-bottom: .9em; }
 .freq-entry { display: flex; align-items: center; gap: 14px; padding: 14px 0; }
 .freq-entry input {
-  width: min(420px, 100%); font: 500 44px var(--mono); color: var(--accent);
+  width: min(420px, 100%); font: 500 44px var(--mono); color: var(--readout, var(--accent));
   background: rgba(0,0,0,.35); border: 1px solid rgba(var(--accent-rgb), .45); border-radius: 12px;
   padding: 8px 16px; outline: none; box-shadow: 0 0 24px -6px rgba(var(--accent-rgb), .45);
 }

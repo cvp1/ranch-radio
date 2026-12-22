@@ -26,6 +26,11 @@ const TXRED = [255, 77, 94], VIOLET = [167, 139, 250];
 // The accent follows the theme (theme.js); the canvases redraw with it.
 let ACCENT = theme.rgb("--accent-rgb", [57, 225, 198]);
 window.addEventListener("rr-theme", () => { ACCENT = theme.rgb("--accent-rgb", ACCENT); });
+// A flat theme (2026-12-22, the Nexus ones) names the spectrum's ground and
+// gets no glow on the trace or the S meter; the others keep the page's own.
+const scopeGround = () => getComputedStyle(document.documentElement).getPropertyValue("--scope-bg").trim();
+let SCOPE_BG = scopeGround();
+window.addEventListener("rr-theme", () => { SCOPE_BG = scopeGround(); });
 
 // ============================================================ helpers
 
@@ -703,7 +708,7 @@ class Scope {
     c.clearRect(0, 0, W, H);
     const bg = c.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, "#081018"); bg.addColorStop(1, "#04060a");
-    c.fillStyle = bg; c.fillRect(0, 0, W, H);
+    c.fillStyle = SCOPE_BG || bg; c.fillRect(0, 0, W, H);
     if (!this.n) { this.spotBoxes = []; return; }
 
     // The radio's window fills the height, as on its screen; else the page's own.
@@ -755,7 +760,7 @@ class Scope {
     c.beginPath();
     for (let i = 0; i < n; i++) { const y = yv(this.avg[i]); i ? c.lineTo(i * dx, y) : c.moveTo(0, y); }
     c.strokeStyle = rgba(accent, 0.95); c.lineWidth = 1.4 * dpr;
-    c.shadowColor = rgba(accent, 0.8); c.shadowBlur = 8 * dpr; c.stroke(); c.shadowBlur = 0;
+    c.shadowColor = rgba(accent, 0.8); c.shadowBlur = SCOPE_BG ? 0 : 8 * dpr; c.stroke(); c.shadowBlur = 0;
 
     // spot labels (PR 4a), under the split and dial markers
     this.layoutSpots(c);
@@ -936,7 +941,7 @@ function drawSmeter() {
     else { const t = (r - 120) / 121; col = [255, Math.round(181 - t * 104), Math.round(71 + t * 23)]; }
     const sx = pad + i * (segW + gap);
     x.fillStyle = lit ? rgba(col, 0.95) : (i === peakSeg && smeter.peak > 4 ? rgba(col, 0.85) : rgba(col, r <= 120 ? 0.07 : 0.1));
-    if (lit) { x.shadowColor = rgba(col, 0.7); x.shadowBlur = 8 * dpr; } else x.shadowBlur = 0;
+    if (lit && !SCOPE_BG) { x.shadowColor = rgba(col, 0.7); x.shadowBlur = 8 * dpr; } else x.shadowBlur = 0;
     x.beginPath(); x.roundRect(sx, barY, segW, barH, 2 * dpr); x.fill();
   }
   x.shadowBlur = 0;

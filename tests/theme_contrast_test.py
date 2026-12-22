@@ -7,6 +7,8 @@ the others themes.css), checked with the WCAG 2 contrast ratio:
   - the accent on the page and on a panel: at least 3:1, as the opportunity
     dot (station.css .st-dot.opp) and a focus ring are graphics that must be
     seen, not read (WCAG 1.4.11)
+  - a theme's own readout colour (the Nexus themes' frequency) on the page and
+    on a panel, and text on its selected fill: at least 4.5:1
 
 Dim (--dim) is decoration (placeholders, separators), not checked. Pure:
 reads two files, no browser.
@@ -93,6 +95,10 @@ for name, t in sorted(themes.items()):
         c = rgba(t[tok])
         worst[tok] = round(min(ratio(c, bg), ratio(c, panel)), 2)
         check(f"{name}: {tok} on the page and a panel >= {need}", worst[tok] >= need, True)
+    if "--readout" in t:
+        r = rgba(t["--readout"])
+        check(f"{name}: --readout on the page and a panel >= 4.5", min(ratio(r, bg), ratio(r, panel)) >= 4.5, True)
+        check(f"{name}: text on the selected fill >= 4.5", ratio(rgba(t["--text"]), rgba(t["--sel-bg"])) >= 4.5, True)
     print(f"      {name}: " + ", ".join(f"{k[2:]} {v}" for k, v in worst.items()), flush=True)
 
 print("\nPASS" if not fails else f"\n{fails} FAILED")

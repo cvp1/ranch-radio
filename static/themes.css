@@ -344,7 +344,12 @@
    Bright) are not here: this page is dark-only, and a light theme needs
    component rules, not a palette. The status colours stay the page's own, as
    Nexus keeps them locked across its themes. Generated, not hand-tuned:
-   regenerate from Nexus rather than edit a value. */
+   regenerate from Nexus rather than edit a value.
+   2026-12-22 (v1.26.3): the frequency readout's own colour (--readout; in
+   Ember it is amber beside a teal accent), the selected control's fill
+   (--sel-bg, its bg-elev-2) and its need colours (styles.css --need-*: entity,
+   band, mode, grid, confirm, pota). Nexus has no "new call" need: that one is
+   a blue of ours, apart from the rest. The finish is below the themes. */
 
 :root[data-theme="nx-amber-lcd"] {
   --bg: #0c0a07;
@@ -359,19 +364,22 @@
   --accent: #e9dcc3;
   --accent-rgb: 233, 220, 195;
   --accent-hi: #f0e6d5;
+  --readout: #fdbe45;
+  --readout-rgb: 253, 190, 69;
+  --sel-bg: #221c13;
   --deep: #0c0a07;
   --well: #1a160f;
   --on-accent: #1c1408;
   /* Nexus pairs this theme with its "amber-crt" waterfall (Auto): Match theme does the same. */
   --wf-stops: 0 0 0 0, 0.0625 13 5 0, 0.125 21 11 0, 0.1875 36 20 0, 0.25 56 32 0, 0.3125 70 41 0, 0.375 95 59 0, 0.4375 119 77 0, 0.5 138 90 0, 0.5625 169 114 0, 0.625 194 133 0, 0.6875 215 151 13, 0.75 233 171 35, 0.8125 250 189 47, 0.875 255 207 114, 0.9375 255 224 164, 1 255 240 200;
-  --need-dxcc-rgb: 255, 92, 108;
-  --need-band-rgb: 255, 140, 66;
-  --need-mode-rgb: 255, 214, 92;
-  --need-grid-rgb: 140, 170, 255;
-  --need-unconf-rgb: 196, 140, 255;
-  --need-call-rgb: 94, 234, 255;
-  --need-none-rgb: 147, 160, 196;
-  --spot-pota-rgb: 52, 211, 153;
+  --need-dxcc-rgb: 242, 62, 192;
+  --need-band-rgb: 245, 158, 11;
+  --need-mode-rgb: 34, 211, 238;
+  --need-grid-rgb: 52, 211, 153;
+  --need-unconf-rgb: 156, 163, 175;
+  --need-call-rgb: 77, 163, 255;
+  --need-none-rgb: 122, 150, 171;
+  --spot-pota-rgb: 74, 222, 128;
 }
 
 :root[data-theme="nx-green-lcd"] {
@@ -387,19 +395,22 @@
   --accent: #cfe3d1;
   --accent-rgb: 207, 227, 209;
   --accent-hi: #ddebdf;
+  --readout: #70ec90;
+  --readout-rgb: 112, 236, 144;
+  --sel-bg: #1a231b;
   --deep: #070a08;
   --well: #131a14;
   --on-accent: #0c1a10;
   /* Nexus pairs this theme with its "sdr-green" waterfall (Auto): Match theme does the same. */
   --wf-stops: 0 0 0 0, 0.0625 0 19 0, 0.125 0 30 0, 0.1875 0 39 0, 0.25 0 57 0, 0.3125 0 72 0, 0.375 0 84 0, 0.4375 0 102 0, 0.5 0 120 0, 0.5625 0 136 0, 0.625 12 154 12, 0.6875 30 176 30, 0.75 41 195 41, 0.8125 68 211 68, 0.875 123 227 123, 0.9375 157 242 157, 1 184 255 184;
-  --need-dxcc-rgb: 255, 92, 108;
-  --need-band-rgb: 255, 140, 66;
-  --need-mode-rgb: 255, 214, 92;
-  --need-grid-rgb: 140, 170, 255;
-  --need-unconf-rgb: 196, 140, 255;
-  --need-call-rgb: 94, 234, 255;
-  --need-none-rgb: 147, 160, 196;
-  --spot-pota-rgb: 52, 211, 153;
+  --need-dxcc-rgb: 242, 62, 192;
+  --need-band-rgb: 245, 158, 11;
+  --need-mode-rgb: 34, 211, 238;
+  --need-grid-rgb: 52, 211, 153;
+  --need-unconf-rgb: 156, 163, 175;
+  --need-call-rgb: 77, 163, 255;
+  --need-none-rgb: 122, 150, 171;
+  --spot-pota-rgb: 74, 222, 128;
 }
 
 :root[data-theme="nx-blue-vfd"] {
@@ -415,19 +426,22 @@
   --accent: #7fb6ff;
   --accent-rgb: 127, 182, 255;
   --accent-hi: #a5ccff;
+  --readout: #8dc8ff;
+  --readout-rgb: 141, 200, 255;
+  --sel-bg: #182440;
   --deep: #06090f;
   --well: #111a2d;
   --on-accent: #061a3a;
   /* Nexus pairs this theme with its "blue" waterfall (Auto): Match theme does the same. */
   --wf-stops: 0 0 0 16, 0.0625 0 9 41, 0.125 0 16 56, 0.1875 0 25 74, 0.25 0 37 97, 0.3125 0 45 115, 0.375 0 61 137, 0.4375 0 76 158, 0.5 0 88 176, 0.5625 17 113 196, 0.625 27 133 213, 0.6875 56 152 228, 0.75 95 175 240, 0.8125 121 194 251, 0.875 172 216 255, 0.9375 219 236 255, 1 255 255 255;
-  --need-dxcc-rgb: 255, 92, 108;
-  --need-band-rgb: 255, 140, 66;
-  --need-mode-rgb: 255, 214, 92;
-  --need-grid-rgb: 140, 170, 255;
-  --need-unconf-rgb: 196, 140, 255;
-  --need-call-rgb: 94, 234, 255;
-  --need-none-rgb: 147, 160, 196;
-  --spot-pota-rgb: 52, 211, 153;
+  --need-dxcc-rgb: 242, 62, 192;
+  --need-band-rgb: 245, 158, 11;
+  --need-mode-rgb: 34, 211, 238;
+  --need-grid-rgb: 52, 211, 153;
+  --need-unconf-rgb: 156, 163, 175;
+  --need-call-rgb: 77, 163, 255;
+  --need-none-rgb: 122, 150, 171;
+  --spot-pota-rgb: 74, 222, 128;
 }
 
 :root[data-theme="nx-midnight"] {
@@ -443,19 +457,22 @@
   --accent: #4cc9f0;
   --accent-rgb: 76, 201, 240;
   --accent-hi: #82d9f4;
+  --readout: #4cc9f0;
+  --readout-rgb: 76, 201, 240;
+  --sel-bg: #17171c;
   --deep: #000000;
   --well: #101014;
   --on-accent: #06222c;
   /* Nexus pairs this theme with its "inferno" waterfall (Auto): Match theme does the same. */
   --wf-stops: 0 0 0 4, 0.0625 17 6 46, 0.125 27 12 65, 0.1875 56 12 89, 0.25 74 12 107, 0.3125 100 21 108, 0.375 120 28 109, 0.4375 145 37 103, 0.5 165 44 96, 0.5625 188 57 84, 0.625 207 68 70, 0.6875 223 89 56, 0.75 237 105 37, 0.8125 244 132 26, 0.875 251 154 6, 0.9375 252 212 120, 1 252 255 164;
-  --need-dxcc-rgb: 255, 92, 108;
-  --need-band-rgb: 255, 140, 66;
-  --need-mode-rgb: 255, 214, 92;
-  --need-grid-rgb: 140, 170, 255;
-  --need-unconf-rgb: 196, 140, 255;
-  --need-call-rgb: 94, 234, 255;
-  --need-none-rgb: 147, 160, 196;
-  --spot-pota-rgb: 52, 211, 153;
+  --need-dxcc-rgb: 242, 62, 192;
+  --need-band-rgb: 245, 158, 11;
+  --need-mode-rgb: 34, 211, 238;
+  --need-grid-rgb: 52, 211, 153;
+  --need-unconf-rgb: 156, 163, 175;
+  --need-call-rgb: 77, 163, 255;
+  --need-none-rgb: 122, 150, 171;
+  --spot-pota-rgb: 74, 222, 128;
 }
 
 :root[data-theme="nx-slate"] {
@@ -471,19 +488,22 @@
   --accent: #88c4d6;
   --accent-rgb: 136, 196, 214;
   --accent-hi: #acd6e2;
+  --readout: #66cff8;
+  --readout-rgb: 102, 207, 248;
+  --sel-bg: #2a3140;
   --deep: #14181f;
   --well: #222833;
   --on-accent: #0e2a33;
   /* Nexus pairs this theme with its "viridis" waterfall (Auto): Match theme does the same. */
   --wf-stops: 0 68 1 84, 0.0625 70 30 106, 0.125 71 45 123, 0.1875 65 67 131, 0.25 59 82 139, 0.3125 52 100 141, 0.375 44 114 142, 0.4375 39 131 141, 0.5 33 145 140, 0.5625 37 160 134, 0.625 40 174 128, 0.6875 73 188 114, 0.75 94 201 98, 0.8125 141 211 78, 0.875 173 220 48, 0.9375 218 226 43, 1 253 231 37;
-  --need-dxcc-rgb: 255, 92, 108;
-  --need-band-rgb: 255, 140, 66;
-  --need-mode-rgb: 255, 214, 92;
-  --need-grid-rgb: 140, 170, 255;
-  --need-unconf-rgb: 196, 140, 255;
-  --need-call-rgb: 94, 234, 255;
-  --need-none-rgb: 147, 160, 196;
-  --spot-pota-rgb: 52, 211, 153;
+  --need-dxcc-rgb: 242, 62, 192;
+  --need-band-rgb: 245, 158, 11;
+  --need-mode-rgb: 34, 211, 238;
+  --need-grid-rgb: 52, 211, 153;
+  --need-unconf-rgb: 156, 163, 175;
+  --need-call-rgb: 77, 163, 255;
+  --need-none-rgb: 122, 150, 171;
+  --spot-pota-rgb: 74, 222, 128;
 }
 
 :root[data-theme="nx-lagoon"] {
@@ -499,19 +519,22 @@
   --accent: #66d1d6;
   --accent-rgb: 102, 209, 214;
   --accent-hi: #94dfe2;
+  --readout: #66e2ea;
+  --readout-rgb: 102, 226, 234;
+  --sel-bg: #0b3a44;
   --deep: #001a20;
   --well: #063039;
   --on-accent: #04252a;
   /* Nexus pairs this theme with its "viridis" waterfall (Auto): Match theme does the same. */
   --wf-stops: 0 68 1 84, 0.0625 70 30 106, 0.125 71 45 123, 0.1875 65 67 131, 0.25 59 82 139, 0.3125 52 100 141, 0.375 44 114 142, 0.4375 39 131 141, 0.5 33 145 140, 0.5625 37 160 134, 0.625 40 174 128, 0.6875 73 188 114, 0.75 94 201 98, 0.8125 141 211 78, 0.875 173 220 48, 0.9375 218 226 43, 1 253 231 37;
-  --need-dxcc-rgb: 255, 92, 108;
-  --need-band-rgb: 255, 140, 66;
-  --need-mode-rgb: 255, 214, 92;
-  --need-grid-rgb: 140, 170, 255;
-  --need-unconf-rgb: 196, 140, 255;
-  --need-call-rgb: 94, 234, 255;
-  --need-none-rgb: 147, 160, 196;
-  --spot-pota-rgb: 52, 211, 153;
+  --need-dxcc-rgb: 242, 62, 192;
+  --need-band-rgb: 245, 158, 11;
+  --need-mode-rgb: 34, 211, 238;
+  --need-grid-rgb: 52, 211, 153;
+  --need-unconf-rgb: 156, 163, 175;
+  --need-call-rgb: 77, 163, 255;
+  --need-none-rgb: 122, 150, 171;
+  --spot-pota-rgb: 74, 222, 128;
 }
 
 :root[data-theme="nx-ember"] {
@@ -527,19 +550,22 @@
   --accent: #89c4c0;
   --accent-rgb: 137, 196, 192;
   --accent-hi: #acd6d3;
+  --readout: #f5b83d;
+  --readout-rgb: 245, 184, 61;
+  --sel-bg: #332c27;
   --deep: #1a1613;
   --well: #2a2420;
   --on-accent: #0d2624;
   /* Nexus pairs this theme with its "inferno" waterfall (Auto): Match theme does the same. */
   --wf-stops: 0 0 0 4, 0.0625 17 6 46, 0.125 27 12 65, 0.1875 56 12 89, 0.25 74 12 107, 0.3125 100 21 108, 0.375 120 28 109, 0.4375 145 37 103, 0.5 165 44 96, 0.5625 188 57 84, 0.625 207 68 70, 0.6875 223 89 56, 0.75 237 105 37, 0.8125 244 132 26, 0.875 251 154 6, 0.9375 252 212 120, 1 252 255 164;
-  --need-dxcc-rgb: 255, 92, 108;
-  --need-band-rgb: 255, 140, 66;
-  --need-mode-rgb: 255, 214, 92;
-  --need-grid-rgb: 140, 170, 255;
-  --need-unconf-rgb: 196, 140, 255;
-  --need-call-rgb: 94, 234, 255;
-  --need-none-rgb: 147, 160, 196;
-  --spot-pota-rgb: 52, 211, 153;
+  --need-dxcc-rgb: 242, 62, 192;
+  --need-band-rgb: 245, 158, 11;
+  --need-mode-rgb: 34, 211, 238;
+  --need-grid-rgb: 52, 211, 153;
+  --need-unconf-rgb: 156, 163, 175;
+  --need-call-rgb: 77, 163, 255;
+  --need-none-rgb: 122, 150, 171;
+  --spot-pota-rgb: 74, 222, 128;
 }
 
 :root[data-theme="nx-nebula"] {
@@ -555,19 +581,22 @@
   --accent: #b79bfa;
   --accent-rgb: 183, 155, 250;
   --accent-hi: #cdb9fc;
+  --readout: #bf9bfc;
+  --readout-rgb: 191, 155, 252;
+  --sel-bg: #2f2b3f;
   --deep: #16151e;
   --well: #262333;
   --on-accent: #22183a;
   /* Nexus pairs this theme with its "inferno" waterfall (Auto): Match theme does the same. */
   --wf-stops: 0 0 0 4, 0.0625 17 6 46, 0.125 27 12 65, 0.1875 56 12 89, 0.25 74 12 107, 0.3125 100 21 108, 0.375 120 28 109, 0.4375 145 37 103, 0.5 165 44 96, 0.5625 188 57 84, 0.625 207 68 70, 0.6875 223 89 56, 0.75 237 105 37, 0.8125 244 132 26, 0.875 251 154 6, 0.9375 252 212 120, 1 252 255 164;
-  --need-dxcc-rgb: 255, 92, 108;
-  --need-band-rgb: 255, 140, 66;
-  --need-mode-rgb: 255, 214, 92;
-  --need-grid-rgb: 140, 170, 255;
-  --need-unconf-rgb: 196, 140, 255;
-  --need-call-rgb: 94, 234, 255;
-  --need-none-rgb: 147, 160, 196;
-  --spot-pota-rgb: 52, 211, 153;
+  --need-dxcc-rgb: 242, 62, 192;
+  --need-band-rgb: 245, 158, 11;
+  --need-mode-rgb: 34, 211, 238;
+  --need-grid-rgb: 52, 211, 153;
+  --need-unconf-rgb: 156, 163, 175;
+  --need-call-rgb: 77, 163, 255;
+  --need-none-rgb: 122, 150, 171;
+  --spot-pota-rgb: 74, 222, 128;
 }
 
 :root[data-theme="nx-console"] {
@@ -583,20 +612,59 @@
   --accent: #6cb4c8;
   --accent-rgb: 108, 180, 200;
   --accent-hi: #98cad8;
+  --readout: #6cb4c8;
+  --readout-rgb: 108, 180, 200;
+  --sel-bg: #1b222c;
   --deep: #020304;
   --well: #12161d;
   --on-accent: #0b1218;
   /* Nexus pairs this theme with its "blue" waterfall (Auto): Match theme does the same. */
   --wf-stops: 0 0 0 16, 0.0625 0 9 41, 0.125 0 16 56, 0.1875 0 25 74, 0.25 0 37 97, 0.3125 0 45 115, 0.375 0 61 137, 0.4375 0 76 158, 0.5 0 88 176, 0.5625 17 113 196, 0.625 27 133 213, 0.6875 56 152 228, 0.75 95 175 240, 0.8125 121 194 251, 0.875 172 216 255, 0.9375 219 236 255, 1 255 255 255;
-  --need-dxcc-rgb: 255, 92, 108;
-  --need-band-rgb: 255, 140, 66;
-  --need-mode-rgb: 255, 214, 92;
-  --need-grid-rgb: 140, 170, 255;
-  --need-unconf-rgb: 196, 140, 255;
-  --need-call-rgb: 94, 234, 255;
-  --need-none-rgb: 147, 160, 196;
-  --spot-pota-rgb: 52, 211, 153;
+  --need-dxcc-rgb: 242, 62, 192;
+  --need-band-rgb: 245, 158, 11;
+  --need-mode-rgb: 34, 211, 238;
+  --need-grid-rgb: 52, 211, 153;
+  --need-unconf-rgb: 156, 163, 175;
+  --need-call-rgb: 77, 163, 255;
+  --need-none-rgb: 122, 150, 171;
+  --spot-pota-rgb: 74, 222, 128;
 }
+
+/* ---------- Nexus's finish (2026-12-22): how it draws things, not only in
+   which colours. The nx themes matched value for value and still looked
+   unlike Nexus beside it: this page draws gradients, glows and tinted
+   buttons; Nexus is flat, and a selected control is a lighter fill with the
+   accent as a thin underline (tokens/finish.ts, styles.css THE SELECTION).
+   The nx themes only: every other theme keeps the page's own look. Nothing
+   that says "transmitting" or "careful" is touched: STOP TX, PTT, ON AIR,
+   the TX reds and the warm (caution) controls stay as they are. */
+:root[data-theme^="nx-"] {
+  --radius: 12px;
+  --radius-ctl: 8px;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sel-mark: inset 0 -2px 0 var(--accent);
+  --scope-bg: var(--deep);
+  --nd-dxcc: #f23ec0; --nd-band: #f59e0b; --nd-mode: #22d3ee; --nd-grid: #34d399;
+  --nd-unconf: #9ca3af; --nd-call: #4da3ff;
+}
+:root[data-theme="nx-console"] { --radius: 5px; --radius-ctl: 4px; }
+:root[data-theme^="nx-"] :is(body, body.station .st-view) { background-image: none; }
+:root[data-theme^="nx-"] body { background: var(--bg); }
+:root[data-theme^="nx-"] .panel { background: var(--panel); box-shadow: none; }
+:root[data-theme^="nx-"] :is(.mc-band, .mc-card):not(.tx, :has(.mc-air.tx)) { background: var(--panel); box-shadow: none; border-color: var(--line); }
+:root[data-theme^="nx-"] :is(.st-card, .mc-band) { border-radius: var(--radius); }
+:root[data-theme^="nx-"] .vfo::after, :root[data-theme^="nx-"] .mc-band:not(:has(.mc-air.tx))::before { display: none; }
+:root[data-theme^="nx-"] :is(.freq, .mc-card:not(.tx) .mc-f, .gd-big) { text-shadow: none; }
+:root[data-theme^="nx-"] :is(.pill i, .st-dot:not(.tx), .bar i, .sl-fill, .sl-thumb, .freq-entry input) { box-shadow: none; }
+:root[data-theme^="nx-"] :is(.brand-mark, .knob .val) { filter: none; }
+:root[data-theme^="nx-"] :is(.seg, .st-nav) { background: var(--panel-hi); border-radius: var(--radius-ctl); }
+:root[data-theme^="nx-"] :is(.chip, .st-tab, .icon-btn) { border-radius: var(--radius-ctl); }
+:root[data-theme^="nx-"] :is(.chip.on, .tog.on:not(.tog-warm), .st-tab.on, .st-mi.on, .theme-menu button.on, .op-sw[aria-pressed="true"]) {
+  color: var(--text); background: var(--sel-bg); border-color: var(--line-hi); box-shadow: var(--sel-mark); }
+:root[data-theme^="nx-"] .st-split.on .st-chev { color: var(--text); background: var(--sel-bg); }
+:root[data-theme^="nx-"] .st-tab.on small, :root[data-theme^="nx-"] .tog.on:not(.tog-warm) small { color: var(--muted); }
+:root[data-theme^="nx-"] .rb-rig.focus:not(.tx) { background: var(--panel-hi); border-color: var(--line-hi); }
 
 /* ---------- the picker (theme.js) ---------- */
 .theme-pick { position: relative; }
