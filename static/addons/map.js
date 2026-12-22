@@ -138,6 +138,7 @@ const rrMapMath = (() => {
   let body = null, snap = {}, z = 3, cx = null, cy = null, w = 0, h = 0, built = false, drag = null, centred = false;
   let sel = null, skew = 0, stations = [], me = null, timer = null, fitted = false;
   let layers = { hear: true, heard: true, paths: true, grids: true, pota: true, night: true, ...keep.get("map.layers", {}) };
+  let folds = { layers: false, key: false, ...keep.get("map.folds", {}) };   // the bar's second lines
   let windowMin = WINDOWS.includes(keep.get("map.window", 60)) ? keep.get("map.window", 60) : 60;
   let listOpen = keep.get("map.list", window.innerWidth > 700);   // on a phone the map comes first
   // In the station's Operate pane (UX plan PR 2b, 2026-11-19) the list is shut
@@ -507,16 +508,27 @@ const rrMapMath = (() => {
       .map((b) => `<option${(b === "current" ? !snap.chosen : snap.chosen === b) ? " selected" : ""}>${b}</option>`).join("");
     const far = (k) => stations.filter((r) => r[k] && r.km != null).sort((x, y) => y.km - x.km)[0];
     const fr = far("rx"), ft = far("tx");
-    el2.innerHTML = `<span>band <select class="rm-band rr-select">${sel2}</select> (${esc(M.showing || "")})</span>
-      <span>last <select class="rm-win rr-select">${WINDOWS.map((m) => `<option value="${m}"${m === windowMin ? " selected" : ""}>${m} min</option>`).join("")}</select></span>
-      <span class="rm-sum"><b class="rm-n-rx">${c.rx}</b> you hear${fr ? ` <small>(farthest ${esc(fr.call)} ${km(fr.km)})</small>` : ""}</span>
-      <span class="rm-sum"><b class="rm-n-tx">${snap.hears_me ? c.tx : "–"}</b> hear you${ft ? ` <small>(farthest ${esc(ft.call)} ${km(ft.km)})</small>` : ""}</span>
+    const fold = (k, t) => `<button type="button" class="chip chip-mini rm-fold" data-fold="${k}" aria-expanded="${!!folds[k]}">${t}</button>`;
+    const farT = (r) => (r ? `Farthest: ${r.call}, ${km(r.km)}` : "");
+    // One line (2026-12-22): the layer buttons and the key each open on a
+    // line of their own (map.css: a wide map shows the layers always).
+    const focused = el2.contains(document.activeElement) ? document.activeElement.dataset : null;
+    const back = focused?.fold ? `[data-fold="${focused.fold}"]` : focused?.layer ? `[data-layer="${focused.layer}"]` : null;
+    el2.innerHTML = `<span><select class="rm-band rr-select" aria-label="Band">${sel2}</select> (${esc(M.showing || "")})</span>
+      <span><select class="rm-win rr-select" aria-label="Heard in the last">${WINDOWS.map((m) => `<option value="${m}"${m === windowMin ? " selected" : ""}>${m} min</option>`).join("")}</select></span>
+      <span class="rm-sum" title="${esc(farT(fr))}"><b class="rm-n-rx">${c.rx}</b> you hear</span>
+      <span class="rm-sum" title="${esc(farT(ft))}"><b class="rm-n-tx">${snap.hears_me ? c.tx : "–"}</b> hear you</span>
       <span class="rm-sum"><b class="rm-n-both">${snap.hears_me ? c.both : "–"}</b> two-way</span>
-      <span class="rm-layers">${LAYERS.map(([k, t, why]) => `<button class="chip chip-mini${layers[k] ? " on" : ""}" data-layer="${k}" title="${esc(why)}">${t}</button>`).join("")}</span>
-      <span class="rm-dim">${n.length} grids worked, ${n.filter((s) => s === "c").length} confirmed${snap.pota ? ` · ${snap.pota.length} POTA` : ""}${snap.pota_error ? ` <span class="lb-bad">${esc(snap.pota_error)}</span>` : ""}</span>
-      <span class="rm-key"><i class="rm-kd"></i>you hear <i class="rm-kdia"></i>hears you <i class="rm-kboth"></i>two-way
+      ${snap.pota_error ? `<span class="lb-bad">${esc(snap.pota_error)}</span>` : ""}
+      <span class="rm-folds">${fold("layers", "Layers")}${fold("key", "Key")}</span>
+      <span class="rm-layers${folds.layers ? " open" : ""}">${LAYERS.map(([k, t, why]) => `<button class="chip chip-mini${layers[k] ? " on" : ""}" data-layer="${k}" title="${esc(why)}">${t}</button>`).join("")}</span>
+      <span class="rm-key${folds.key ? " open" : ""}"><span class="rm-dim">${n.length} grids worked, ${n.filter((s) => s === "c").length} confirmed${snap.pota ? ` · ${snap.pota.length} POTA` : ""}</span>
+        ${[["you hear", fr], ["hears you", ft]].filter(([, r]) => r).map(([t, r]) => `<span class="rm-dim">farthest ${t} ${esc(r.call)} ${km(r.km)}</span>`).join(" ")}
+        <i class="rm-kd"></i>you hear <i class="rm-kdia"></i>hears you <i class="rm-kboth"></i>two-way
         ${Object.entries({ dxcc: "DXCC", dxcc_band: "band", dxcc_mode: "mode", grid: "grid", dxcc_unconfirmed: "unconfirmed", call_band_mode: "new call" })
           .map(([k, t]) => `<i class="rm-dot" style="background:${NEED[k]}"></i>${t}`).join(" ")}</span>`;
+    if (back) el2.querySelector(back)?.focus({ preventScroll: true });     // redrawn under the keyboard
+    for (const b of el2.querySelectorAll("[data-fold]")) b.onclick = () => { folds[b.dataset.fold] = !folds[b.dataset.fold]; keep.set("map.folds", folds); bar(); };
     // blur: a menu that keeps the focus after its choice would hold the bar still (above) for good
     el2.querySelector(".rm-band").onchange = (e) => { e.target.blur(); snap.chosen = e.target.value === "current" ? null : e.target.value; send({ t: "addon", addon: "map", do: "show", band: e.target.value }); };
     el2.querySelector(".rm-win").onchange = (e) => { e.target.blur(); windowMin = Number(e.target.value); keep.set("map.window", windowMin); refresh(); };

@@ -159,10 +159,11 @@
     rowsByKey.clear(); trs.clear();
     b.innerHTML = `<h2 class="rs-h" tabindex="-1">Roster</h2>
       <div class="rs-bar stat">
-        <span class="rs-where"></span><span class="rs-heard"></span><span class="rs-dx"></span>
+        <span class="rs-where"></span><span class="rs-heard"></span>
+        <button type="button" class="chip chip-mini rs-needed" title="Only stations you need for DXCC or grids on this band and mode, and anyone calling you">Needed only</button>
+        <span class="rs-dx"></span>
         <details class="rs-filters"><summary>Filters<span class="rs-fcount"></span></summary><div class="rs-fbody">
           <label><input type="checkbox" class="rs-o rr-check" data-o="cq"> CQ only</label>
-          <label><input type="checkbox" class="rs-o rr-check" data-o="needs"> needs only</label>
           <label>alert <select class="rs-alert rr-select">${Object.keys(ALERTS).map((k) => `<option>${k}</option>`).join("")}</select></label>
         </div></details>
       </div>
@@ -172,18 +173,24 @@
     els = { head: b.querySelector(".rs-h"), where: b.querySelector(".rs-where"), heard: b.querySelector(".rs-heard"),
             dx: b.querySelector(".rs-dx"), status: b.querySelector(".rs-status"), hint: b.querySelector(".rs-hint"),
             table: b.querySelector(".rs-t"), tbody: b.querySelector(".rs-t tbody"), bar: b.querySelector(".rs-bar"),
-            alert: b.querySelector(".rs-alert"), checks: [...b.querySelectorAll(".rs-o")], fcount: b.querySelector(".rs-fcount") };
+            alert: b.querySelector(".rs-alert"), checks: [...b.querySelectorAll(".rs-o")], fcount: b.querySelector(".rs-fcount"), needed: b.querySelector(".rs-needed") };
     // The filters behind one labelled control (2026-12-19, slice 05: their
     // two lines on a phone pushed the first call below the fold); how many
     // are on stays in its label, so a hidden filter is never a surprise.
     const fcount = () => {
-      const n = (opt.cq ? 1 : 0) + (opt.needs ? 1 : 0) + (opt.alert !== "off" ? 1 : 0);
+      const n = (opt.cq ? 1 : 0) + (opt.alert !== "off" ? 1 : 0);
       els.fcount.textContent = n ? ` · ${n} on` : "";
     };
     for (const c of els.checks) {
       c.checked = !!opt[c.dataset.o];
       c.addEventListener("change", () => { opt[c.dataset.o] = c.checked; save(); fcount(); render(); });
     }
+    // Needed only (2026-12-22): one press, out of the folded filters, and the
+    // same needs the band strip counts. Any need at all kept nearly every row,
+    // since most of them are "New call".
+    const needed = () => { els.needed.classList.toggle("on", opt.needs); els.needed.setAttribute("aria-pressed", String(opt.needs)); };
+    needed();
+    els.needed.addEventListener("click", () => { opt.needs = !opt.needs; save(); needed(); render(); });
     els.alert.value = opt.alert;
     els.alert.addEventListener("change", () => {
       opt.alert = els.alert.value; save(); fcount();
@@ -252,6 +259,7 @@
     tr.querySelector(".rs-reply").setAttribute("aria-label", `Reply to ${r.call} in JTDX`);
     set(cell(tr, 1), r.cq ? `CQ${r.cq_word ? " " + esc(r.cq_word) : ""}` : r.to_me ? "<b>you</b>" : esc(r.to || ""));
     set(cell(tr, 2), esc(r.entity));
+    cell(tr, 2).title = r.entity || "";       // a narrow pane cuts it short
     set(cell(tr, 3), esc(r.grid));
     set(cell(tr, 4), r.km != null ? `${esc(distU(r.km))}<span class="rs-c-brg"> ${esc(r.bearing)}°</span>` : "");
     set(cell(tr, 5), esc(r.snr));
@@ -280,7 +288,7 @@
     const status = snap.error ? snap.error : !R ? "Waiting for JTDX…" : "";
     let rows = R?.rows || [];
     if (opt.cq) rows = rows.filter((r) => r.cq || r.to_me);
-    if (opt.needs) rows = rows.filter((r) => r.need || r.to_me);
+    if (opt.needs) rows = rows.filter((r) => STRONG.includes(r.need) || r.to_me);
     const n = R?.needs;
     els.bar.hidden = !!snap.error || !R;
     if (R) {

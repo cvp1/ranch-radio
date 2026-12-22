@@ -231,6 +231,12 @@ try:
     check("Phone at 1300 x 1000: stacked, every pane, no switcher",
           state("stack", ["radio", "qso", "map"]), ["stack", ["radio", "qso", "map"], None])
 
+    # What keyed and unkeyed, in order. The page repeats "on" every 500 ms while
+    # held (the server's dead-man), so a slow machine sees more than one.
+    def keyings(n):
+        v = [m["v"] for m in radio_cmds(frame_js(f"window.__sent.slice({n})")) if m["k"] == "tx"]
+        return [x for i, x in enumerate(v) if not i or v[i - 1] != x]
+
     # 1. PTT held in the radio pane when the pane goes.
     frame_js("document.querySelector('#btn-arm').click()")
     check("the radio's page is armed", frame_wait("document.querySelector('#btn-arm').getAttribute('aria-checked') === 'true'", 5), True)
@@ -240,7 +246,7 @@ try:
     key("Space", "keyDown")
     keyed = frame_wait("document.body.classList.contains('tx')", 5)
     check("1. Space held in the radio pane keys (the radio reports transmit)",
-          (keyed, [m["v"] for m in radio_cmds(frame_js(f"window.__sent.slice({n0})")) if m["k"] == "tx"]), (True, [True]))
+          (keyed, keyings(n0)), (True, [True]))
     resize(390, 800)
     s = state("one", ["qso"])
     check("  at 390 x 800: one pane, the log entry; the radio pane hidden", s[:2], ["one", ["qso"]])
@@ -248,11 +254,11 @@ try:
           b.js("document.activeElement?.closest('#op-switch') ? document.activeElement.dataset.sw : document.activeElement?.tagName"), "radio")
     released = frame_wait("!document.body.classList.contains('tx')", 5)
     check("  the frame's blur released PTT: set tx false went out, the radio is receiving",
-          (released, [m["v"] for m in radio_cmds(frame_js(f"window.__sent.slice({n0})")) if m["k"] == "tx"]), (True, [True, False]))
+          (released, keyings(n0)), (True, [True, False]))
     key("Space", "keyUp")
     time.sleep(0.3)
     check("  the key-up afterwards keys nothing and switches nothing",
-          ([m["v"] for m in radio_cmds(frame_js(f"window.__sent.slice({n0})")) if m["k"] == "tx"], b.js(STATE)[1]), ([True, False], ["qso"]))
+          (keyings(n0), b.js(STATE)[1]), ([True, False], ["qso"]))
     frame_js("document.querySelector('#btn-arm').click()")
     frame_wait("document.querySelector('#btn-arm').getAttribute('aria-checked') === 'false'", 5)
     resize(1300)
@@ -443,6 +449,19 @@ try:
         b.js("document.querySelector('#op-menu [data-k=reset]').click()")
         check("  Reset: as it came", (b.js("document.querySelector('#op-panels').textContent"), b.js("document.querySelector('.st-main').classList.contains('op-custom')")), ("Panels", False))
     resize(1920, 1000)
+    # The Map's controls are one line in a third of a wide window (2026-12-22:
+    # they were five, about 165 px); Layers and Key open under it.
+    BAR = ("(() => { const m = document.querySelector('#view-addon-map .rm-bar'), v = (q) => getComputedStyle(m.querySelector(q)).display !== 'none'; "
+           "return [m.getBoundingClientRect().height <= 40, m.scrollWidth <= m.clientWidth, v('.rm-layers'), v('.rm-key')]; })()")
+    b.wait("document.querySelector('#view-addon-map .rm-bar').getBoundingClientRect().height > 0", 5)
+    print("     map bar:", b.js("(() => { const m = document.querySelector('#view-addon-map .rm-bar'), r = m.getBoundingClientRect(); return [r.width, r.height, document.querySelector('#view-addon-map').hidden]; })()"))
+    check("  the Map's bar is one line at 1920", b.js(BAR), [True, True, False, False])
+    b.js("document.querySelector('#view-addon-map [data-fold=\"layers\"]').click()")
+    check("    Layers opens under it", b.js(BAR), [False, True, True, False])
+    b.js("document.querySelector('#view-addon-map [data-fold=\"layers\"]').click()")
+    check("  the Roster beside it has the entity and Need, inside its pane",
+          b.js("(() => { const t = document.querySelector('#view-addon-roster .rs-t'), v = (q) => getComputedStyle(t.querySelector(q)).display !== 'none'; "
+               "return [v('td.rs-c-entity'), v('td.rs-need'), t.scrollWidth <= t.parentElement.clientWidth]; })()"), [True, True, True])
     b.js("document.querySelector('#view-addon-map .op-hide').click()")
     check("  the X on the Map hides it, and Panels has the focus and says so", (shown(), b.js("document.activeElement.id"), b.js("document.activeElement.textContent"), full(2)),
           (["radio", "addon-roster"], "op-panels", "Panels \u00b7 1 hidden", True))

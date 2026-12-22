@@ -350,6 +350,9 @@ try:
     # ---- the wheel (basemaps.wheel, 2026-11-19: the map "would not hold a zoom and kept zooming out")
     LEVEL = "Number(document.querySelector('#mapbox [data-basemap=\"earth\"] .bm-tile').src.split('GoogleMapsCompatible_Level8/')[1].split('/')[0])"
     VIEW = "document.querySelector('#mapbox .rm-world').getAttribute('transform')"
+    # The wheel only reaches what is on screen: this page has no style sheet, so
+    # the bar over the map is as tall as its text (CI's fonts put the middle below the window).
+    b.js("document.querySelector('#mapbox .rm-wrap').scrollIntoView({block: 'center'})")
     mid = json.loads(b.js("JSON.stringify((() => { const r = document.querySelector('#mapbox .rm-wrap').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })())"))
 
     def wheel(dx, dy, n=1, ctrl=False):
@@ -405,6 +408,17 @@ try:
     check("  a 15 minute window: what was heard or reported longer ago is off",
           sorted(json.loads(b.js("JSON.stringify(rrMap.stations().map((r) => r.call))"))), ["JA1ABC", "K6ABC"])
     b.js("(() => { const s = document.querySelector('#mapbox .rm-win'); s.value = '60'; s.dispatchEvent(new Event('change')); })()")
+    # One line (2026-12-22): Layers and Key each open under it, are kept, and
+    # the keyboard stays on the button through the bar's redraw.
+    # (The one line itself is measured on the station's page: operate_widths_page_test.)
+    OPEN = "['layers', 'key'].map((k) => document.querySelector('#mapbox .rm-' + k).classList.contains('open'))"
+    check("the bar: the layers and the key are folded", b.js(OPEN), [False, False])
+    b.js("(() => { const k = document.querySelector('#mapbox [data-fold=\"key\"]'); k.focus(); k.click(); })()")
+    check("  Key opens it, says so and keeps the focus",
+          (b.js(OPEN), b.js("[document.activeElement.dataset.fold, document.activeElement.getAttribute('aria-expanded')]")),
+          ([False, True], ["key", "true"]))
+    b.js("document.activeElement.click()")
+    check("  and closes it", b.js(OPEN), [False, False])
     b.js("document.querySelector('#mapbox [data-layer=\"heard\"]').click()")
     check("  'Hears you' off: only what you hear is drawn, and no amber path",
           (b.js("document.querySelectorAll('#mapbox .rm-s').length"), b.js("document.querySelectorAll('#mapbox .rm-p-tx').length")), (3, 0))
