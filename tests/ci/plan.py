@@ -24,7 +24,7 @@ from ci import shard  # noqa: E402
 
 # A free account runs 20 jobs at once: a pull request, which somebody waits on,
 # may take nearly all of them; main, which nobody does, leaves room for one.
-TARGET_S, MAX_SHARDS, MAIN_SHARDS = 120, 16, 8
+TARGET_S, MAX_SHARDS, MAIN_SHARDS = 90, 16, 8
 ALWAYS = ["ci_shard_test"]          # so a change that picks nothing (README) still has one run
 # The oldest Python we support (3.12): the transmit-safety and ops tests.
 PY312 = ("civ_safety_test tx_level_test tx_state_test update_test installer_test modules_apply_test modules_test "

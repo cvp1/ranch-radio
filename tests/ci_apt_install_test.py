@@ -86,8 +86,8 @@ check("no package named: usage, and nothing is run", (rc, calls, "usage:" in out
 # The workflow uses it wherever it installs system packages, and nowhere runs
 # a bare update whose failure would end the job.
 wf = open(os.path.join(ROOT, ".github", "workflows", "ci.yml")).read()
-check("ci.yml installs through the script, in both jobs that install",
-      (wf.count("bash tests/ci/apt_install.sh "), "apt-get update" in wf), (2, False))
+check("ci.yml installs through the script, in the one job that installs",
+      (wf.count("bash tests/ci/apt_install.sh "), "apt-get update" in wf), (1, False))
 
 print("\nPASS" if not fails else f"\n{fails} FAILED")
 sys.exit(1 if fails else 0)
