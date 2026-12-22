@@ -107,6 +107,9 @@ check("a script every page loads: every page test", [n for n in page if n not in
 st = affected.select(["static/station.js"])
 check("the station page's script: its page tests, not those of a radio server alone",
       ("station_page_test" in st, "operate_page_test" in st, "tx_level_page_test" in st, "mesh_page_test" in st), (True, True, False, False))
+check("  and none of the server's own (station_audio_test, a Mac test), nor the transmit-safety test for the radio page",
+      ("station_audio_test" in st, "station_audio_test" in affected.select(["station.py"]),
+       "civ_safety_test" in app, "civ_safety_test" in affected.select(["server.py"])), (False, True, False, True))
 css0 = affected.select(["static/app.css"])
 check("a stylesheet: the page tests that measure layout, not those that only read text",
       ("operate_widths_page_test" in css0, "theme_contrast_test" in css0, "propagation_page_test" in css0, "logbook_page_test" in css0),

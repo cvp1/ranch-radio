@@ -262,6 +262,14 @@ def _opens(test, idx, memo):
     return out or None
 
 
+def _page_of_a_module(c):
+    """static/station.css beside station.py: by name alone it is only the page
+    tests' (2026-12-22: it picked station_audio_test, a test of the server's
+    audio, and with it a Mac). An add-on's script keeps its add-on's tests."""
+    p = Path(c)
+    return p.parts[:-1] == ("static",) and (ROOT / f"{p.stem}.py").is_file()
+
+
 def _reads_layout(test):
     try:
         return LAYOUT.search((ROOT / test).read_text()) is not None
@@ -299,7 +307,7 @@ def select(changed):
                 continue
             if c in deps(test, idx, memo):
                 picked[name] = c
-            elif stem and owner[name] == stem:
+            elif stem and owner[name] == stem and (name in page_tests or not _page_of_a_module(c)):
                 picked[name] = c
             elif c.startswith("static/") and name in page_tests:
                 if c.startswith("static/addons/") and not _names_addon(test, Path(c).stem):

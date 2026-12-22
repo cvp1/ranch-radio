@@ -895,7 +895,7 @@ def test_f13_g90_data_mode_applied():
 
 # --- F16: G90 SWR reply is binary 8.8 fixed point (00 00 at a match) ---------
 
-ICOM_SWR = [(0, 1.0), (48, 1.5), (80, 2.0), (120, 3.0), (255, 9.9)]   # static/app.js swrVal
+ICOM_SWR = [(0, 1.0), (48, 1.5), (80, 2.0), (120, 3.0), (255, 9.9)]   # the page's own table (its swrVal)
 
 
 def swr_ratio(meter):
