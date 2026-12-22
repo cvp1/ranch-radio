@@ -84,6 +84,36 @@ jobs:
       - name: macOS tests
         shell: bash
         run: bash tests/ci/run_list.sh mac_station_test station_audio_test installer_test update_test hostfile_safety_test modules_test modules_apply_test inventory_test scaffold_test webguard_test security_headers_test
+  # The Windows client (windows/): a PC that uses a station's radio, never a
+  # host. Its own packages at the repo's pins, sounddevice's bundled PortAudio
+  # loading, the client against a fake station over TLS, Credential Manager
+  # for real, and install.ps1 through both PowerShells' parsers. No sound
+  # devices on a runner: the streams themselves are checked on a real PC.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: The client's packages
+        shell: pwsh
+        run: |
+          python -m pip install -q -r windows/requirements.txt -c constraints.txt
+          if ($LASTEXITCODE) { exit 1 }
+          python -c "import sounddevice; print('PortAudio', sounddevice.get_portaudio_version()[1])"
+          if ($LASTEXITCODE) { exit 1 }
+      - name: The client
+        shell: pwsh
+        run: python tests/windows_client_test.py; if ($LASTEXITCODE) { exit 1 }
+      - name: install.ps1 parses (Windows PowerShell 5.1 and PowerShell 7)
+        shell: pwsh
+        run: |
+          python tests/windows_install_test.py; if ($LASTEXITCODE) { exit 1 }
+          $parse = '$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path windows\install.ps1), [ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { Write-Host $_ }; exit 1 }; Write-Host "parses on $($PSVersionTable.PSVersion)"'
+          powershell -NoProfile -Command $parse; if ($LASTEXITCODE) { exit 1 }
+          pwsh -NoProfile -Command $parse; if ($LASTEXITCODE) { exit 1 }
   # The suite split eight ways by measured duration (tests/ci/shard.py), each
   # shard on its own runner, so the serial-only tests never share ports or
   # CPU. The runs wait on real radio timers (tune, TX and session limits), not

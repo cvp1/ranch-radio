@@ -182,6 +182,11 @@ MODULES = [
      "ships": "linux/omarchy/install.sh, re-run by a git hook after pulls"},
     {"name": "remote-audio", "kind": "integration", "title": "JTDX on another machine (audio over SSH/WebSocket)",
      "code": "linux/remote-audio", "platforms": ["linux"], "ships": "by hand: PipeWire pipe tunnels plus linux/remote-audio/ws_audio_bridge.py"},
+    {"name": "windows-client", "kind": "integration",
+     "title": "A station's radio in WSJT-X, JTDX, VarAC or VARA HF on a Windows PC (audio through a virtual cable, "
+              "receive-only unless a TX cable is named; tuning over Hamlib NET rigctl)",
+     "code": "windows/ (rr_client.py, install.ps1)", "platforms": ["windows"],
+     "ships": "windows/install.ps1, run on the PC; not a host, nothing in the host file"},
 ]
 
 KINDS = ["radio", "service", "addon", "integration"]

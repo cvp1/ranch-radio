@@ -581,6 +581,7 @@ full table is under it.
 | `macos-webapp` | Trusts the certificate and installs the page as an app (`macos/install-webapp.sh`) | a Mac |
 | `omarchy-bar` | Bar toggle, tune button and JTDX launcher on Omarchy Linux | Omarchy |
 | `remote-audio` | JTDX on another machine, with the radio's audio over the network (Linux) | PipeWire |
+| `windows-client` | A station's radio in WSJT-X, JTDX, VarAC or VARA HF on a Windows PC ([windows/](windows/README.md)) | VB-CABLE |
 
 Three more modules are services a host gets from its host file rather than
 switches: `station` (every radio on one page, Linux), `audio` (pinned
@@ -619,6 +620,7 @@ has an on/off switch on the page.
 | `macos-widget` | A menu-bar on/off switch for the radio server | Xcode command-line tools |
 | `omarchy-bar` | Bar toggle, tune button and JTDX launcher on Omarchy Linux | Omarchy |
 | `remote-audio` | JTDX on another machine, with the radio's audio over SSH or WebSocket (Linux, set up by hand) | PipeWire |
+| `windows-client` | A station's radio on a Windows PC: `windows/install.ps1` sets up a client that carries the radio's audio to a virtual cable, the station's certificate pinned; the app tunes and keys over Hamlib NET rigctl. Receive-only unless a second cable is named for transmit; the radio server keeps every transmit gate. `-TrustCert` installs the page as an Edge app. The PC is not a host (nothing in the host file) | VB-CABLE (a second cable to transmit); Python 3.12, installed if missing |
 
 </details>
 
