@@ -342,6 +342,13 @@ try:
            b.js("[...document.querySelectorAll('#st-subnav a')].filter((a) => a.querySelector('.st-dot.ok')).map((a) => a.getAttribute('href'))"),
            b.js("document.querySelector('#st-subnav a.on')?.getAttribute('href')")),
           ("#/operate/cw", "cw", ["#/operate/phone"], "#/operate/cw"))
+    OTHER = f"(() => {{ const e = document.querySelector('#op-other'); return {SHOWN}(e) ? e.textContent : null; }})()"
+    check("  and it says so, with the way there", b.js(OTHER), "Radio is on Phone \u00b7 Switch view")
+    b.js("document.querySelector('#op-other').click()")
+    laid("phone", ["qso", "map"])
+    check("  which goes there, and then has nothing to say", (b.js("location.hash"), b.js(OTHER)), ("#/operate/phone", None))
+    b.js("location.hash = '#/operate/cw'")
+    laid("cw", ["cw", "qso"])
 
     # 5. Images.
     b.js("location.hash = '#/operate/images'")
@@ -349,6 +356,7 @@ try:
     check("5. Images: the radio beside the pictures, two panes sharing the width",
           (L and L["panes"], L and overlap(L["boxes"][0], L["boxes"][1]),
            L and abs(L["boxes"][1][0] + L["boxes"][1][2] - (L["main"][0] + L["main"][2])) <= 13), (["imaging"], 0, True))
+    check("  Images never says the radio disagrees (SSTV looks like Phone)", b.js(OTHER), None)
     check("  no band strip beside Images", b.js(STRIP), [False, False, 8, 0])
     shot("1600-images")
 

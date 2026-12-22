@@ -264,6 +264,24 @@ try:
     resize(1300)
     state("stack", ["radio", "qso", "map"])
 
+    # The shortcuts card (2026-12-22): "?" in the radio pane opens the
+    # station's; while it is open Space keys nothing, wherever it is pressed.
+    frame_js("document.querySelector('#btn-arm').click()")
+    frame_wait("document.querySelector('#btn-arm').getAttribute('aria-checked') === 'true'", 5)
+    n1 = len(frame_js("window.__sent"))
+    frame_js("window.dispatchEvent(new KeyboardEvent('keydown', {key: '?', bubbles: true})); true")
+    check("  ? opens the shortcuts card, over the page", b.js("!!document.querySelector('dialog.keys-card[open]') && rrShortcuts.open()"), True)
+    b.js("document.activeElement.blur(); true")
+    key("Space", "keyDown")
+    time.sleep(0.3)
+    key("Space", "keyUp")
+    b.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {code: 'Space', key: ' ', bubbles: true})); true")
+    time.sleep(0.3)
+    check("    Space keys nothing while it is open", keyings(n1), [])
+    b.js("document.querySelector('dialog.keys-card').close()")
+    frame_js("document.querySelector('#btn-arm').click()")
+    frame_wait("document.querySelector('#btn-arm').getAttribute('aria-checked') === 'false'", 5)
+
     # 2. 1300 -> 1099 -> 390 -> 1300: the same frame, draft and audio.
     x, y = b.js("(() => { const r = document.querySelector('#rig-bar .rb-rig.focus .rb-listen').getBoundingClientRect(); "
                 "return [r.x + r.width / 2, r.y + r.height / 2]; })()")

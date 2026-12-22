@@ -261,6 +261,19 @@ body.tx .tx-meters { opacity: 1; }
 .audio-scope .scope-head .seg:has(#btn-3d) { display: none; }
 .audio-scope #spectrum { height: 170px; }
 .audio-scope #waterfall { height: 200px; }
+/* No spectrum arriving: one line in Operate's pane, not a third of it. */
+.scope-quiet { font-size: 13px; color: var(--muted); }
+html.pane .grid > .scope.quiet { flex: none; min-height: 0; }
+html.pane .scope.quiet > :not(.scope-quiet) { display: none; }
+html:not(.pane) .scope-quiet { display: none; }
+/* The keyboard shortcuts (static/ui/shortcuts.js). */
+.keys-card { max-width: min(420px, calc(100vw - 32px)); padding: 18px 20px; border: 1px solid var(--line-hi); border-radius: 12px; background: var(--bg); color: var(--text); }
+.keys-card::backdrop { background: rgba(0,0,0,.5); }
+.keys-card h2 { margin: 0 0 6px; font: 700 15px var(--sans); }
+.keys-card h3 { margin: 12px 0 4px; font: 600 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.keys-card dl { display: grid; grid-template-columns: 76px 1fr; gap: 6px 10px; margin: 0 0 12px; font-size: 13.5px; }
+.keys-card dt, .keys-card dd { margin: 0; }
+.keys-card kbd { font: 600 12px var(--mono); padding: 2px 7px; border: 1px solid var(--line-hi); border-radius: 5px; white-space: nowrap; }
 .scope-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 13px; pointer-events: none; }
 
 /* ---------- band / mode ---------- */

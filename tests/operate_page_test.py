@@ -297,6 +297,15 @@ try:
     check("  the scope fills what the rest leaves (over 300 px; nothing to scroll; the TX row at the bottom)",
           [fill[0] > 300, fill[1] <= 1, 0 <= fill[2] <= 12] if isinstance(fill, list) else fill, [True, True, True])
     print("     scope height, overflow, gap under the TX row:", fill)
+    # A radio that sends no spectrum (2026-12-22): one line, not an empty box.
+    QUIET = ("(() => { const s = document.querySelector('.scope'), q = document.querySelector('#scope-quiet'); "
+             "return [s.classList.contains('quiet'), q.getClientRects().length > 0, s.getBoundingClientRect().height < 60]; })()")
+    frame_js("ic7300", "window.__pl = scope.pushLine; scope.pushLine = () => {}; scope.lineAt -= 9000; true")
+    frame_wait("ic7300", "scope.quiet", 5)
+    check("  no spectrum for 8 s: the scope is one line that says so", frame_js("ic7300", QUIET), [True, True, True])
+    frame_js("ic7300", "delete scope.pushLine; true")
+    frame_wait("ic7300", "!scope.quiet", 5)
+    check("  the first line brings it back", frame_js("ic7300", QUIET), [False, False, False])
     check("  one mode, so no mode tabs: Panels is in the header, on top, not a row of its own",
           b.js("(() => { const p = document.querySelector('#op-panels'), r = p.getBoundingClientRect(); "
                "return [!!p.closest('header.topbar'), document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === p, "

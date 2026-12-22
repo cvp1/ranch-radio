@@ -416,11 +416,29 @@ const station = (() => {
   // Auto and the dots follow, and so does #/operate itself. A mode's own
   // route stays where the operator put it.
   function opFollow() {
+    opOther();
     const now = radioMode();
     if (now === opNow) return;
     opNow = now;
     renderNav();
     if (route() === "operate") relayout();
+  }
+
+  // The view picked and the radio disagree (2026-12-22: Phone open while the
+  // radio ran FT8, and nothing said so): say what the radio is on, with the
+  // way there. Never in Auto, which follows; not for Images, whose SSTV looks
+  // like Phone; not before the radio's mode is known.
+  function opOther() {
+    const btn = $("#op-other"), p = opPlan;
+    const modes = p && !p.auto && live[focusId()]?.S?.mode ? opModes() : [];
+    const M = modes.find((x) => x.id === radioMode());
+    const show = !!M && M.id !== p.mode && p.mode !== "images";
+    if (!show && btn === document.activeElement) $("#op-panels").focus({ preventScroll: true });
+    btn.hidden = !show;
+    if (!show) return;
+    const text = `Radio is on ${M.label} \u00b7 Switch view`;
+    if (btn.textContent !== text) btn.textContent = text;
+    btn.onclick = () => { location.hash = `#/operate/${M.id}`; };
   }
 
   function applyLayout(plan) {
@@ -509,6 +527,7 @@ const station = (() => {
     }
     opGrid(plan, L);
     renderPanels(plan);
+    opOther();
     operateStrip();               // folded or not depends on the arrangement
     hostFrames();
   }
@@ -2690,7 +2709,7 @@ const station = (() => {
   }
 
   function hotkey(e) {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || window.rrShortcuts?.open()) return;
     if (route() === "wall") return;          // only Exit and STOP TX take input there (PR 5a)
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
@@ -2725,7 +2744,7 @@ const station = (() => {
   function spaceKey(e) {
     if (e.code !== "Space") return;
     if (e.type === "keyup") { if (pttApi) { e.preventDefault(); spaceUp(); } return; }
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || window.rrShortcuts?.open()) return;
     const t = e.target;
     if (t instanceof Element) {
       if (t.closest("input, textarea, select, [contenteditable]")) return;
