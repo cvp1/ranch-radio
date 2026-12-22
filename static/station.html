@@ -42,7 +42,18 @@
 </header>
 <!-- The open section's members, one click each (nav.js; 2026-11-22). Hidden on
      the Shack and wherever the open view is not in a group of several. -->
-<nav class="st-subnav" id="st-subnav" hidden></nav>
+<!-- Beside them on Operate (2026-12-22): which pane a narrow window shows, the
+     band strip folded to one chip, and Panels. They had a row of their own
+     over the panes, which a laptop's short screen needed. -->
+<div class="st-subrow">
+  <nav class="st-subnav" id="st-subnav" hidden></nav>
+  <div class="op-tools" id="op-tools" hidden>
+    <div class="op-switch" id="op-switch" role="group" aria-label="Which panes Operate shows" hidden></div>
+    <button type="button" class="op-tool" id="op-bandchip" aria-controls="op-bands" aria-expanded="false" hidden></button>
+    <button type="button" class="op-tool" id="op-panels" aria-haspopup="true" aria-expanded="false" title="Choose what Operate shows">Panels</button>
+    <div class="op-menu" id="op-menu" role="group" aria-label="Panels Operate shows" hidden></div>
+  </div>
+</div>
 
 <!-- The rig bar (UX plan PR 1a, 2026-11-19; was the radio strip of
      2026-10-18): every configured HF radio on every view, status only:
@@ -107,7 +118,6 @@
        Phone, Images: station.js MODES, 2026-11-29), placed by station.css
        (.st-main.lay); this view holds only the strip. -->
   <section class="st-view" id="view-operate" hidden>
-    <div class="op-switch" id="op-switch" role="group" aria-label="Which panes Operate shows" hidden></div>
     <div class="mc-bands op-bands" id="op-bands" hidden></div>
   </section>
 
@@ -365,6 +375,7 @@
 <script src="static/ui/radio-context.js"></script>
 <script src="static/ui/companion.js"></script>
 <script src="static/ui/operate-layout.js"></script>
+<script src="static/ui/operate-panels.js"></script>
 <script src="static/ui/bottom-nav.js"></script>
 <script src="static/ui/antenna-advice.js"></script>
 <script src="static/companion.js"></script>

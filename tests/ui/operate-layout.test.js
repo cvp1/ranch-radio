@@ -58,6 +58,11 @@ test("one add-on (the Map only): two shows both; one shows the pick", () => {
   assert.deepEqual(L(1600, 1000, { panes }).visible, ["radio", "map"]);
 });
 
+test("the radio pane hidden (Panels): two add-ons side by side, one at a time on a phone", () => {
+  assert.deepEqual(L(1366, 700, { panes: ["roster", "map"] }).visible, ["roster", "map"]);
+  assert.deepEqual(L(390, 844, { panes: ["roster", "map"], selected: "radio" }).visible, ["roster"]);
+});
+
 test("only the radio: the radio, every size", () => {
   for (const [w, h] of [[390, 844], [1024, 768], [1600, 1000]]) assert.deepEqual(L(w, h, { panes: ["radio"] }).visible, ["radio"]);
 });

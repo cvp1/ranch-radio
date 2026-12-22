@@ -433,8 +433,12 @@ try:
     check("  the radio about 43% of the row", round(rb[2] / (rb[2] + on[2]) * 100), 43)
     check("  the switcher over the panes, Radio and the shown pane marked; the pane keeps its name",
           b.js(f"{TABS}('roster')"), [True, True, ["Radio*", "Roster*", "Map"]])
+    # Folded to one chip beside the mode tabs (2026-12-22): a laptop's screen is short.
+    check("  the band strip is folded to its chip", (b.js(STRIP)[0], b.js(f"{SHOWN}(document.querySelector('#op-bandchip'))")), (False, True))
+    b.js("document.querySelector('#op-bandchip').click()")
     S = b.js(STRIP)
-    check("  the band strip is still one row", (S[:2], S[3] <= 34), ([True, True], True))
+    check("  opened, it is one row", (S[:2], S[3] <= 34), ([True, True], True))
+    b.js("document.querySelector('#op-bandchip').click()")
     check("  the layout starts no lower than at 1600 (the header and the rig bar are one row each)",
           b.js("Math.round(document.querySelector('.st-main').getBoundingClientRect().top)"), top16)
     shot("1366x700-ft8")

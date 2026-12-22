@@ -2079,6 +2079,15 @@ if (document.documentElement.classList.contains("embedded")) {
       b.title = "Levels, Listen and Mic, TX level, Filter and AGC";
       b.onclick = () => paneOpen(!root.classList.contains("pane-open"));
       $(".topbar").insertBefore(b, $("#rtt"));
+      const x = document.createElement("button");
+      x.id = "pane-hide";
+      x.type = "button";
+      x.className = "chip chip-mini pane-controls";
+      x.textContent = "✕";
+      x.title = "Hide the radio pane here (Panels brings it back)";
+      x.setAttribute("aria-label", "Hide the radio pane");
+      x.onclick = () => window.rrFrame.onhidepane?.();
+      $(".topbar").insertBefore(x, b);
     }
     paneOpen(false);
     root.classList.toggle("pane", want);
@@ -2094,13 +2103,21 @@ if (document.documentElement.classList.contains("embedded")) {
     // shown:false (a hidden frame): no audio-spectrum socket unless listening,
     // and the scope and meter loops stop. pane: html.pane, the station's
     // Operate pane (PR 2b): app.css's .pane rules and the Controls disclosure.
-    setHost({ shown, pane } = {}) {
+    // hide (2026-12-22): the parts of the pane the operator turned off in
+    // Operate's Panels menu, of `parts`; closable: whether the pane has its ✕.
+    // The dial, STOP TX, the arm switch and PTT are not parts.
+    parts: ["radio.meters", "radio.scope", "radio.bandmode"],
+    onhidepane: null,
+    setHost({ shown, pane, hide, closable } = {}) {
       if (typeof shown === "boolean") {
         audio.hostHidden = !shown;
         audio.syncSocket();
         pauseLoops(!shown);
       }
       if (typeof pane === "boolean") setPane(pane);
+      for (const p of this.parts) document.documentElement.classList.toggle(`no-${p.slice(6)}`, !!hide?.includes(p));
+      const x = $("#pane-hide");
+      if (x) x.hidden = !closable;
     },
     listen,
     listening: running,
