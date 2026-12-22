@@ -32,6 +32,15 @@ their list and snapshots, and keeps what they send). Checks:
      row, PO/SWR/ALC still on screen with their values
   8. at 390 x 844 the first full callsign row ends at y <= 422; the filters
      are one labelled control; "Reply asks JTDX to answer" still said
+  9. Panels (2026-12-22): a tick hides a pane and the rest fill the room, at
+     1920 x 1000, 1366 x 700, 1536 x 800 and 1280 x 660; the X on a pane, Undo,
+     Reset; kept across a reload and per mode; the radio pane's parts go; with
+     the radio pane and all else that can go gone, the bar's STOP TX is on
+     screen, on top, enabled, and sends tx_stop; PTT held when the radio pane
+     is hidden is released
+ 10. (2026-12-22) at the laptop sizes the arm switch and PTT are inside the
+     pane, the band strip is one chip that opens it, and the panes start
+     higher than the 211 px they did
 
     python3 tests/operate_widths_page_test.py
 """
@@ -369,9 +378,9 @@ try:
         "return v.getBoundingClientRect().height <= parseFloat(getComputedStyle(v).fontSize) * 1.5 && p.scrollWidth <= p.clientWidth + 1; })"), [True, True, True])
     check("  and the spectrum above it, on screen", frame_js(
         "(() => { const r = document.querySelector('#spectrum').getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; })()"), True)
-    check("  the pane switch and the band strip share a row (they overlap vertically)",
-          b.js("(() => { const s = document.querySelector('#op-switch').getBoundingClientRect(), "
-               "k = document.querySelector('#op-bands').getBoundingClientRect(); return k.top < s.bottom && s.top < k.bottom && k.left >= s.right; })()"), True)
+    check("  the pane switch and the folded band strip share the mode tabs' row",
+          b.js("(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), n = r('#st-subnav'), s = r('#op-switch'), k = r('#op-bandchip'); "
+               "return [s.top < n.bottom && n.top < s.bottom, k.top < s.bottom && s.top < k.bottom && k.left >= s.right, document.querySelector('#op-bands').hidden]; })()"), [True, True, True])
     check("  PO, SWR and ALC still on screen, with their values",
           frame_js("[...document.querySelectorAll('.tx-meters .tv')].map((e) => { const r = e.getBoundingClientRect(); "
                    "return r.height > 0 && r.bottom <= innerHeight && getComputedStyle(e).visibility !== 'hidden'; })"), [True, True, True])
@@ -395,7 +404,83 @@ try:
           "Filters")
     check("  Reply asks JTDX to answer, still said",
           "Reply asks JTDX to answer" in (b.js("document.querySelector('#view-addon-roster .rs-hint')?.textContent") or ""), True)
-    resize(1300)
+
+    # 9 and 10. Panels, and the laptop's height (2026-12-22).
+    BOX = "((q) => { const e = document.querySelector(q); if (!e || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.top), Math.round(r.bottom)]; })"
+    def tick(k):
+        b.js("document.querySelector('#op-menu').hidden && document.querySelector('#op-panels').click()")
+        b.js(f"document.querySelector('#op-menu [data-k={json.dumps(k)}]').click()")
+    def shown():
+        return [v for v in ("radio", "addon-roster", "addon-map") if b.js(f"{SHOWN}(document.querySelector('#view-{v}'))")]
+    def full(n):          # the panes on screen reach across the window and don't overlap
+        return b.js("(() => { const r = [...document.querySelectorAll('.st-main > .st-view:not([hidden]):not(#view-operate)')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.left - b.left); "
+                    "return r.length === %d && r[0].left <= 13 && r.at(-1).right >= innerWidth - 13 && r.every((x, i) => !i || x.left >= r[i - 1].right); })()" % n)
+    b.js("location.hash = '#/operate/digital'")
+    for w, h in ((1366, 700), (1536, 800), (1280, 660)):
+        resize(w, h)
+        b.wait("document.querySelector('.st-main').dataset.opLayout === '%s'" % ("wide" if w >= 1500 else "two"), 8)
+        time.sleep(0.8)
+        frame_js("document.querySelector('.grid').scrollTop = 0; true")
+        ptt = frame_js("['#btn-arm', '#ptt'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; })")
+        check(f"10. {w} x {h}: the arm switch and PTT are in the pane", ptt, [True, True])
+        if w < 1500:
+            top = b.js(f"{BOX}('#view-radio')")[2]
+            check("  the panes start higher than 211 px", (top < 180, top), (True, top))
+            chip = b.js("[document.querySelector('#op-bandchip').hidden, document.querySelector('#op-bands').hidden, document.querySelector('#op-bandchip').textContent.length > 4]")
+            check("  the band strip is one chip", chip, [False, True, True])
+    b.js("document.querySelector('#op-bandchip').click()")
+    check("  the chip opens the strip, and folds it", (b.js(f"{SHOWN}(document.querySelector('#op-bands'))"),
+          b.js("(document.querySelector('#op-bandchip').click(), document.querySelector('#op-bands').hidden)")), (True, True))
+    for w, h in ((1920, 1000), (1366, 700), (1536, 800), (1280, 660)):
+        resize(w, h)
+        time.sleep(0.4)
+        tick("radio")
+        check(f"9. {w} x {h}: the radio pane hidden, the Roster and the Map fill the width", (shown(), full(2)), (["addon-roster", "addon-map"], True))
+        tick("map")
+        check("  then the Map: the Roster alone, and it can't go", (shown(), full(1), b.js("document.querySelector('#op-menu [data-k=roster]').disabled")), (["addon-roster"], True, True))
+        b.js("document.querySelector('#op-menu [data-k=undo]').click()")
+        check("  Undo brings the Map back", shown(), ["addon-roster", "addon-map"])
+        b.js("document.querySelector('#op-menu [data-k=reset]').click()")
+        check("  Reset: as it came", (b.js("document.querySelector('#op-panels').textContent"), b.js("document.querySelector('.st-main').classList.contains('op-custom')")), ("Panels", False))
+    resize(1920, 1000)
+    b.js("document.querySelector('#view-addon-map .op-hide').click()")
+    check("  the X on the Map hides it, and Panels has the focus and says so", (shown(), b.js("document.activeElement.id"), b.js("document.activeElement.textContent"), full(2)),
+          (["radio", "addon-roster"], "op-panels", "Panels \u00b7 1 hidden", True))
+    for k in ("radio.meters", "radio.scope", "radio.bandmode"):
+        tick(k)
+    check("  the radio pane's parts go; the dial, STOP TX, arm and PTT stay",
+          frame_js("['.meters', '.scope', '.bandmode', '.vfo', '#tx-stop', '#btn-arm', '#ptt'].map((q) => document.querySelector(q).getClientRects().length > 0)"),
+          [False, False, False, True, True, True, True])
+    check("  Phone keeps its own list", b.js("[localStorage.getItem('ic7300.operate.hidden.digital') !== null, localStorage.getItem('ic7300.operate.hidden.phone')]"), [True, None])
+
+    # PTT held, then the radio pane's own X (its click is a script's: the key stays down).
+    frame_js("document.querySelector('#btn-arm').click()")
+    frame_wait("document.querySelector('#btn-arm').getAttribute('aria-checked') === 'true'", 5)
+    b.js(f"{FRAME}.focus()")
+    frame_js("document.activeElement && document.activeElement.blur(); window.focus(); true")
+    key("Space", "keyDown")
+    keyed = frame_wait("document.body.classList.contains('tx')", 5)
+    frame_js("document.querySelector('#pane-hide').click()")
+    released = frame_wait("!document.body.classList.contains('tx')", 5)
+    key("Space", "keyUp")
+    check("  PTT held when the radio pane is hidden: released", (keyed, released, shown()), (True, True, ["addon-roster"]))
+    STOP = ("(() => { const e = document.querySelector('#rig-bar .rb-stop-btn'), r = e.getBoundingClientRect(); "
+            "return [!e.disabled, r.width > 40 && r.right <= innerWidth && r.bottom <= innerHeight, e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))]; })()")
+    for w, h in ((1920, 1000), (1366, 700), (1280, 660), (390, 844)):
+        resize(w, h)
+        time.sleep(0.3)
+        check(f"  everything hidden that can be, {w} x {h}: STOP TX on screen, on top, enabled", b.js(STOP), [True, True, True])
+    resize(1366, 700)
+    frame_js("window.__stops = 0; true")
+    b.js("document.querySelector('#rig-bar .rb-stop-btn').click()")
+    check("  and it stops: the radio latches STOP TX", frame_wait("document.body.classList.contains('tx-stopped')", 8), True)
+
+    b.goto(f"http://127.0.0.1:{WEB}/?r=2#/home")
+    b.wait("typeof addons === 'object' && document.querySelectorAll('#rig-bar .rb-rig').length > 0", 20)
+    b.js("addons.hello(%s, %s)" % (json.dumps(ADDONS + [ROSTER]), json.dumps({"qso": QSO, "map": MAP, "roster": {"roster": FT8}})))
+    b.js("location.hash = '#/operate/digital'")
+    b.wait(f"{SHOWN}(document.querySelector('#view-addon-roster'))", 10)
+    check("  a reload keeps the list", shown(), ["addon-roster"])
 finally:
     b.close()
     stop(front)

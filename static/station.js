@@ -428,6 +428,9 @@ const station = (() => {
     for (const v of main.querySelectorAll(":scope > .st-view[data-pane]")) { delete v.dataset.pane; delete v.dataset.slot; }
     delete main.dataset.opLayout;   // applyOpLayout sets it again for a mode (PR 5)
     $("#op-switch").hidden = true;
+    $("#op-tools").hidden = true;
+    opMenu(false);
+    opGrid(null);
     opPlan = null;
     for (const c of [...main.classList]) if (c === "lay" || c === "has-strip" || /^(lay|no|op|panes)-/.test(c)) main.classList.remove(c);
     laid = plan ? { name: plan.name, sig: plan.sig, radio: plan.radio?.id || null, addons: plan.addons } : null;
@@ -461,25 +464,37 @@ const station = (() => {
   let opPlan = null;              // the Operate plan on screen
   const opSel = {}, opLast = {};  // mode -> the pane picked (may be "radio") / the add-on picked, this visit
   function opLayout(plan) {
-    const main = $(".st-main"), panes = ["radio", ...plan.addons];
+    const main = $(".st-main"), panes = opPanes(plan);
     const kept = store.get(`operate.tab.${plan.mode}`, "") || null;
     const args = { width: innerWidth, height: innerHeight, usableWidth: main.clientWidth - 34, panes,
                    selected: opSel[plan.mode] || kept, lastAddon: opLast[plan.mode] || kept };
     const fn = globalThis.RRUI?.operateLayout;
     return fn ? fn(args) : { kind: "wide", visible: panes, selected: plan.addons[0] || "radio" };
   }
+  // Beside the mode tabs; where there are none (one mode) and the window is
+  // wide, in the header, so the panes don't lose a row to one button.
+  function placeTools(kind) {
+    const tools = $("#op-tools"), bell = $("#st-bell");
+    const top = $("#st-subnav").hidden && (kind === "wide" || kind === "stack");
+    const home = top ? bell.parentElement : $("#st-subnav").parentElement;
+    if (tools.parentElement === home) return;
+    home.insertBefore(tools, top ? bell : null);
+  }
+
   function applyOpLayout(plan) {
     const main = $(".st-main");
     opPlan = plan;
     const L = opLayout(plan), was = main.dataset.opLayout;
     const sw = $("#op-switch"), strip = $("#op-bands"), viewOp = $("#view-operate");
+    placeTools(L.kind);
+    $("#op-tools").hidden = false;                // shown before anything in it takes the focus
     renderSwitch(plan, L, L.kind === "two" || L.kind === "one");
-    viewOp.hidden = strip.hidden && sw.hidden;    // shown before anything in it takes the focus
+    viewOp.hidden = strip.hidden;
     main.classList.toggle("has-strip", !viewOp.hidden);
     const radioV = $("#view-radio");
     const hideRadio = !L.visible.includes("radio");
     if (hideRadio && !radioV.hidden && radioV.contains(document.activeElement)) {
-      sw.querySelector('[data-sw="radio"]')?.focus({ preventScroll: true });
+      ((!sw.hidden && sw.querySelector('[data-sw="radio"]')) || $("#op-panels")).focus({ preventScroll: true });
     }
     main.dataset.opLayout = L.kind;
     radioV.hidden = hideRadio;
@@ -489,15 +504,114 @@ const station = (() => {
       const vis = L.visible.includes(n), before = !v.hidden;
       v.hidden = !vis;
       if (vis && (!before || was !== L.kind)) addons.layout(n, { pane: true, ...(plan.opts || {}) });   // sized again
+      const x = v.querySelector(".op-hide");
+      if (x) x.hidden = !RRUI.operatePanels.canHide(opHidden(plan.mode), n, ["radio", ...plan.addons]);
     }
+    opGrid(plan, L);
+    renderPanels(plan);
+    operateStrip();               // folded or not depends on the arrangement
     hostFrames();
+  }
+
+  // ---------- Panels: what Operate shows (2026-12-22, after Nexus's menu)
+  //
+  // A tick per pane and per part of the radio pane, an ✕ on each pane, Undo
+  // and Reset; kept per mode in this browser ("operate.hidden.<mode>"). What
+  // may be hidden is static/ui/operate-panels.js: never the last pane, and no
+  // control that stops a transmission outside the panes (the rig bar's STOP
+  // TX all HF) can be named there. Hiding the radio pane is the same act as a
+  // narrow window hiding it (above): the frame stays, its blur releases PTT.
+  // Layout only: nothing here sends anything.
+  const opUndo = {};              // mode -> the lists before each change, this visit
+  const opHidden = (mode) => store.get(`operate.hidden.${mode}`, []);
+  const opPanes = (plan) => RRUI.operatePanels.shownPanes(opHidden(plan.mode), ["radio", ...plan.addons]);
+  const paneLabel = (n) => (n === "radio" ? "Radio" : addons.list().find((d) => d.name === n)?.label || n);
+  function opSave(mode, next, undo = true) {
+    const was = opHidden(mode);
+    if (JSON.stringify(was) === JSON.stringify(next)) return;
+    if (undo) opUndo[mode] = [...(opUndo[mode] || []), was].slice(-20);
+    store.set(`operate.hidden.${mode}`, next);
+    if (opPlan) applyOpLayout(opPlan);
+  }
+  function opShow(id, show) {
+    const p = opPlan;
+    if (p) opSave(p.mode, RRUI.operatePanels.set(opHidden(p.mode), id, show, ["radio", ...p.addons]));
+  }
+  // An ✕ took its pane, and the focus with it: Panels is where it comes back from.
+  function opHide(id) { opShow(id, false); $("#op-panels").focus({ preventScroll: true }); }
+
+  function opGrid(plan, L) {
+    const main = $(".st-main"), all = plan ? ["radio", ...plan.addons] : [];
+    const areas = Object.fromEntries(all.map((p, i) => [p, i ? `s${i}` : "radio"]));
+    const cs = getComputedStyle(main), tracks = {};
+    for (const a of ["radio", "s1", "s2"]) tracks[a] = cs.getPropertyValue(`--${a}`).trim();
+    // One pane, or two with the radio among them, on a small window: the sheet's own grid is right.
+    const custom = plan && opPanes(plan).length < all.length && L.kind !== "one" && !(L.kind === "two" && L.visible.includes("radio") && L.visible.length === 2);
+    const g = custom ? RRUI.operatePanels.grid(L.visible, all, areas, tracks, main.classList.contains("has-strip")) : null;
+    main.classList.toggle("op-custom", !!g);
+    main.style.gridTemplateColumns = g?.columns || "";
+    main.style.gridTemplateRows = g?.rows || "";
+    main.style.gridTemplateAreas = g?.areas || "";
+  }
+
+  function opMenu(open, refocus) {
+    const m = $("#op-menu"), btn = $("#op-panels");
+    if (m.hidden === !open) return;
+    m.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    if (open && opPlan) { renderPanels(opPlan); m.querySelector("input")?.focus({ preventScroll: true }); }
+    if (!open && refocus) btn.focus({ preventScroll: true });
+  }
+  function renderPanels(plan) {
+    const P = RRUI.operatePanels, all = ["radio", ...plan.addons], h = opHidden(plan.mode), on = opPanes(plan);
+    const n = P.count(h, all), btn = $("#op-panels"), m = $("#op-menu");
+    const text = n ? `Panels · ${n} hidden` : "Panels";
+    if (btn.textContent !== text) btn.textContent = text;
+    btn.classList.toggle("has", n > 0);
+    if (m.hidden) return;
+    // The radio pane's parts: only when its page can hide them (an older page can't).
+    const parts = on.includes("radio") && api(plan.radio?.id)?.parts ? P.PARTS : [];
+    const had = m.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    const row = (id, label, shown, sub) => {
+      const l = document.createElement("label"), i = document.createElement("input");
+      l.className = sub ? "op-mi op-sub" : "op-mi";
+      i.type = "checkbox";
+      i.checked = shown;
+      i.dataset.k = id;
+      i.disabled = shown && !P.canHide(h, id, all);
+      if (i.disabled) l.title = "The last pane stays";
+      i.onchange = () => opShow(id, i.checked);
+      l.append(i, label);
+      return l;
+    };
+    const act = (k, label, off, fn) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip chip-mini";
+      b.dataset.k = k;
+      b.textContent = label;
+      b.disabled = off;
+      b.onclick = fn;
+      return b;
+    };
+    const head = document.createElement("div"), foot = document.createElement("div");
+    head.className = "op-mh";
+    head.textContent = `${plan.label} shows`;
+    foot.className = "op-mf";
+    const past = opUndo[plan.mode] || [];
+    foot.append(act("undo", "Undo", !past.length, () => { opUndo[plan.mode] = past.slice(0, -1); opSave(plan.mode, past[past.length - 1], false); }),
+      act("reset", "Reset", !h.length, () => opSave(plan.mode, [])));
+    m.replaceChildren(head, ...all.flatMap((id) => [row(id, paneLabel(id), on.includes(id)),
+      ...(id === "radio" ? parts.map(([k, t]) => row(k, t, !h.includes(k), true)) : [])]), foot);
+    if (had) (m.querySelector(`[data-k="${CSS.escape(had)}"]:not(:disabled)`) || m.querySelector("input:not(:disabled)"))?.focus({ preventScroll: true });
   }
   function renderSwitch(plan, L, on) {
     const sw = $("#op-switch");
+    const ids = opPanes(plan), label = paneLabel;
+    on = on && ids.length > 1;
     sw.hidden = !on;
     if (!on) return;
-    const label = (n) => (n === "radio" ? "Radio" : addons.list().find((d) => d.name === n)?.label || n);
-    const ids = ["radio", ...plan.addons], sig = `${plan.mode}|${ids.join(",")}|${plan.radio?.id}`;
+    const sig = `${plan.mode}|${ids.join(",")}|${plan.radio?.id}`;
     if (sw.dataset.sig !== sig) {
       sw.dataset.sig = sig;
       sw.replaceChildren(...ids.map((id) => {
@@ -539,7 +653,14 @@ const station = (() => {
     a.textContent = "Full page";
     a.title = "Open this on its own page, at full width";
     // Its own place in the head (PR 6c): Switch off moved into Settings.
-    (head.querySelector(".addon-links") || head).append(a);
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "chip chip-mini op-hide";
+    x.textContent = "✕";
+    x.title = `Hide ${paneLabel(name)} here (Panels brings it back)`;
+    x.setAttribute("aria-label", `Hide ${paneLabel(name)}`);
+    x.onclick = () => opHide(name);
+    (head.querySelector(".addon-links") || head).append(a, x);
   }
 
   // The wall (UX plan PR 5a, 2026-11-19): the Map, when it is on, beside the
@@ -611,9 +732,26 @@ const station = (() => {
         keepRO.disconnect();
         for (const x of [el, row, el.querySelector(".bs-decoding")]) if (x) keepRO.observe(x);
       }
-    } else el.hidden = true;
-    $("#view-operate").hidden = el.hidden && $("#op-switch").hidden;
-    $(".st-main").classList.toggle("has-strip", !$("#view-operate").hidden);
+      // A laptop's short screen (2026-12-22): one chip in the row above, the
+      // band being decoded and who you need on it; it opens the whole strip,
+      // and stays as left. A strip saying something is unknown says so on the
+      // chip: folded must not read as "nothing to say".
+      const chip = $("#op-bandchip"), two = $(".st-main").dataset.opLayout === "two" && !el.hidden;
+      const open = !two || store.get("operate.bands.open", false) === true;
+      chip.hidden = !two;
+      if (two) {
+        const N = bandStrip.needs(), odd = [...el.querySelectorAll(".bs-notes > span")].map((x) => x.textContent);
+        chip.textContent = `${N ? `${N.band} · ${N.short}` : "Bands"}${odd.length ? " · ?" : ""}`;
+        chip.title = [N?.title, ...odd, open ? "Click to fold the band strip" : "Click for every band"].filter(Boolean).join("\n");
+        chip.dataset.state = N?.state || "none";
+        chip.setAttribute("aria-expanded", String(open));
+      }
+      if (!open) el.hidden = true;
+    } else { el.hidden = true; $("#op-bandchip").hidden = true; }
+    const was = $(".st-main").classList.contains("has-strip");
+    $("#view-operate").hidden = el.hidden;
+    $(".st-main").classList.toggle("has-strip", !el.hidden);
+    if (was === el.hidden && opPlan) opGrid(opPlan, opLayout(opPlan));
   }
 
   // ---------- Listen in the rig bar (UX plan PR 1c, 2026-11-19)
@@ -661,7 +799,12 @@ const station = (() => {
         listening[id] = a.listening();
       }
       // shown: the radio pane actually on screen (PR 5: a one-pane Operate may hide it).
-      a.setHost({ shown: paneId ? id === paneId && shownView : shownView && view === id, pane: id === paneId });
+      // hide, closable: the parts and the ✕ of Panels (2026-12-22); a page that doesn't know them ignores them.
+      const mine = id === paneId && opPlan;
+      a.onhidepane = mine ? () => opHide("radio") : null;
+      a.setHost({ shown: paneId ? id === paneId && shownView : shownView && view === id, pane: id === paneId,
+        hide: mine ? RRUI.operatePanels.hiddenParts(opHidden(opPlan.mode)) : [],
+        closable: !!mine && RRUI.operatePanels.canHide(opHidden(opPlan.mode), "radio", ["radio", ...opPlan.addons]) });
     }
     pushSpots();
   }
@@ -2870,6 +3013,11 @@ const station = (() => {
       if (antPop.open && !e.target.closest?.("#st-ant-pop, .rb-ant, .cp-a-edit")) antOpen(null);
     });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && antPop.open) antOpen(null); });
+    $("#op-panels").onclick = () => opMenu($("#op-menu").hidden, true);
+    $("#op-bandchip").onclick = () => { store.set("operate.bands.open", $("#op-bandchip").getAttribute("aria-expanded") !== "true"); operateStrip(); };
+    document.addEventListener("click", (e) => { if (!e.composedPath().some((x) => x.id === "op-menu" || x.id === "op-panels")) opMenu(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") opMenu(false, true); });
+    window.addEventListener("blur", () => opMenu(false));     // a click in the radio's frame
     // A resize re-places the panel, never closes it: a phone fires one when its address bar hides.
     window.addEventListener("resize", () => { if (antPop.open) antOpen(antPop.radio); });
     clock();

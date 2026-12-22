@@ -32,7 +32,8 @@
     else kind = "one";
     if (kind === "wide" || kind === "stack") return { kind, visible: all, selected: selected === "radio" && hasRadio ? "radio" : add ?? (hasRadio ? "radio" : null) };
     if (kind === "two") {
-      const visible = [...(hasRadio ? ["radio"] : []), ...(add ? [add] : [])];
+      // The radio pane hidden (operate-panels.js, 2026-12-22): its column goes to the second add-on.
+      const visible = hasRadio ? ["radio", ...(add ? [add] : [])] : adds.slice(0, 2);
       return { kind, visible, selected: selected === "radio" && hasRadio ? "radio" : add ?? "radio" };
     }
     const sel = selected === "radio" && hasRadio ? "radio" : add ?? (hasRadio ? "radio" : null);

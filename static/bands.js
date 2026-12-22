@@ -305,6 +305,7 @@ const bandStrip = (() => {
   }, 5000);
 
   // now(): epoch seconds; the tests replace it to cross an hour.
-  const api = { now: () => Date.now() / 1000, render };
+  // needs(): the decoding band and who you need on it, for Operate's folded chip.
+  const api = { now: () => Date.now() / 1000, render, needs };
   return api;
 })();

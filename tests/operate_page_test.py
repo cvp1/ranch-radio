@@ -297,6 +297,15 @@ try:
     check("  the scope fills what the rest leaves (over 300 px; nothing to scroll; the TX row at the bottom)",
           [fill[0] > 300, fill[1] <= 1, 0 <= fill[2] <= 12] if isinstance(fill, list) else fill, [True, True, True])
     print("     scope height, overflow, gap under the TX row:", fill)
+    check("  one mode, so no mode tabs: Panels is in the header, on top, not a row of its own",
+          b.js("(() => { const p = document.querySelector('#op-panels'), r = p.getBoundingClientRect(); "
+               "return [!!p.closest('header.topbar'), document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === p, "
+               "document.querySelector('.st-subrow').getBoundingClientRect().height]; })()"), [True, True, 0])
+    b.js("document.querySelector('#op-panels').click()")
+    check("  and its menu opens over the page",
+          b.js("(() => { const i = document.querySelector('#op-menu input'), r = i.getBoundingClientRect(); "
+               "return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === i; })()"), True)
+    b.js("document.querySelector('#op-panels').click()")
     shot("1600")
 
     # T. PO, SWR and ALC: their own row, large, with the last transmission's

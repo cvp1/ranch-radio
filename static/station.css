@@ -121,8 +121,38 @@ a.sb-item::after { content: " →"; color: var(--dim); }
 /* The open section's members, one click each (nav.js, 2026-11-22): a row under
    the header, shown only when the open view is in a group of several. It
    scrolls sideways on a narrow window rather than wrapping. */
-.st-subnav { flex: none; display: flex; gap: 4px; padding: 4px 16px; overflow-x: auto; scrollbar-width: none;
-  border-bottom: 1px solid var(--line); background: rgba(0,0,0,.15); }
+.st-subnav { flex: 0 1 auto; min-width: 0; display: flex; gap: 4px; padding: 4px 16px; overflow-x: auto; scrollbar-width: none; }
+.st-subrow { flex: none; display: flex; flex-wrap: wrap; align-items: center; background: rgba(0,0,0,.15); }
+.st-subrow:has(> :not([hidden])) { border-bottom: 1px solid var(--line); }
+/* Operate's own controls at that row's end (2026-12-22; station.html). */
+.op-tools { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; padding: 3px 16px; }
+.op-tools[hidden] { display: none; }
+.station .topbar .op-tools { flex: none; margin: 0; padding: 0; }
+.station .topbar .op-menu { right: 0; }
+.op-tool { min-height: 26px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 7px; background: none; cursor: pointer;
+  font: 600 12px var(--sans); color: var(--muted); white-space: nowrap; }
+.op-tool:hover, .op-tool[aria-expanded="true"], .op-tool.has { color: var(--text); border-color: var(--line-hi); }
+#op-bandchip[data-state="ok"] { color: var(--accent); }
+#op-bandchip::before { content: "\25B8  "; }
+#op-bandchip[aria-expanded="true"]::before { content: "\25BE  "; }
+.op-tools > .op-switch { margin: 0; }
+.op-tools .op-sw { min-height: 26px; padding: 2px 10px; }
+.op-menu { position: absolute; right: 16px; top: calc(100% + 4px); z-index: 60; min-width: 230px; display: flex; flex-direction: column; gap: 2px;
+  padding: 8px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line-hi); box-shadow: 0 8px 28px rgba(0,0,0,.45); }
+.op-menu[hidden] { display: none; }
+.op-mh { padding: 2px 6px 6px; font: 600 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.op-mi { display: flex; align-items: center; gap: 9px; padding: 6px; border-radius: 7px; cursor: pointer; font: 500 13px var(--sans); color: var(--text); }
+.op-mi:hover { background: var(--panel-hi); }
+.op-mi input { margin: 0; accent-color: var(--accent); }
+.op-mi:has(input:disabled) { color: var(--muted); cursor: default; }
+.op-sub { padding-left: 28px; color: var(--muted); }
+.op-mf { display: flex; gap: 6px; margin-top: 4px; padding: 8px 6px 2px; border-top: 1px solid var(--line); }
+.op-hide { display: none; }
+.st-main.lay-operate .op-hide:not([hidden]) { display: inline-flex; align-items: center; }
+.st-main.lay.lay-operate.op-custom > [data-slot="1"] { grid-area: s1; }
+.st-main.lay.lay-operate.op-custom > [data-slot="2"] { grid-area: s2; }
+@media (pointer: coarse) { .op-tool, .op-mi, .op-hide { min-height: 44px; } }
+@media (max-width: 700px) { .op-tools { flex: 1 1 100%; margin: 0; padding: 4px 8px; } .op-menu { right: 8px; } }
 .st-subnav[hidden] { display: none; }
 .st-subnav .st-tab { padding: 4px 11px; font-size: 12.5px; }
 .st-mi:hover { color: var(--text); background: rgba(255,255,255,.05); }
@@ -204,14 +234,10 @@ a.sb-item::after { content: " →"; color: var(--dim); }
 .st-main.lay-operate[data-op-layout="one"].has-strip { --strip: "strip"; }
 .st-main.lay-operate[data-op-layout="one"] > :is([data-slot], [data-pane="radio"]) { grid-area: pane; }
 .st-main.lay > .st-view[hidden] { display: none; }
-/* The switcher: in the strip's row, so it shares the band strip's place. */
+/* The switcher: at the end of the mode tabs' row (2026-12-22; it was over the panes). */
 .op-switch { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .op-switch[hidden] { display: none; }
-/* The switch and the band strip on one row when both fit whole (2026-12-19,
-   slice 05: two rows took the waterfall's room at 1366 x 700); otherwise the
-   strip wraps below as before. max-content: it moves down rather than fold. */
 .st-main.lay-operate > #view-operate:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-.st-main.lay-operate > #view-operate > .op-switch { margin-bottom: 0; flex: none; }
 .st-main.lay-operate > #view-operate > .op-bands { flex: 1 1 max-content; min-width: 0; }
 /* One pane (a phone): the band chips are one row that scrolls sideways
    rather than two rows; station.js keeps the band being decoded in view. */
