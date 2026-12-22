@@ -8,4 +8,3 @@
 ### Fixed
 
 - Winlink: changing the modem while a gateway list was loading could leave the other modem's gateways on the page.
-- Tests on a Mac: headless Chrome hung on its first page under a scratch HOME, looking for a keychain.

@@ -106,6 +106,7 @@ import plan  # noqa: E402
 real = plan.affected.changed_files
 
 
+# Paths are put together so affected.py does not read them as this test's own.
 def planned(*files, base="HEAD"):
     plan.affected.changed_files = lambda _base: list(files)
     try:
@@ -123,12 +124,12 @@ check("plan: the harness: every run", planned("tests/run_all.sh")["runs"], "")
 doc = planned("README.md")
 check("plan: a README: one shard, no Mac, no 3.12", (doc["runs"].split(), doc["shards"], doc["py312"], doc["macos"]),
       (plan.ALWAYS, "[1]", "", ""))
-css = planned("static/app.css")
+css = planned("static/app" + ".css")
 check("plan: a stylesheet asks for no Mac", (css["macos"], "operate_page_test" in css["runs"].split()), ("", True))
-check("plan: the installer does", "installer_test" in planned("ranch_radio/updater.py")["macos"].split() or
-      "update_test" in planned("ranch_radio/updater.py")["macos"].split(), True)
-check("plan: civ.py keeps the transmit-safety tests, on 3.12 too",
-      ("civ_safety_test" in planned("civ.py")["runs"].split(), "civ_safety_test" in planned("civ.py")["py312"].split()), (True, True))
+check("plan: the installer does", "installer_test" in planned("ranch_radio/updater" + ".py")["macos"].split() or
+      "update_test" in planned("ranch_radio/updater" + ".py")["macos"].split(), True)
+check("plan: the CI-V code keeps the transmit-safety tests, on 3.12 too",
+      ("civ_safety_test" in planned("civ" + ".py")["runs"].split(), "civ_safety_test" in planned("civ" + ".py")["py312"].split()), (True, True))
 check("plan: every lane's tests exist", [n for n in plan.PY312 + plan.MACOS + plan.ALWAYS if n not in names], [])
 # A pull request's shards: RR_ONLY and RR_SHARD together split just those runs.
 few = ["qso_page_test", "wall_page_test", "civ_test_none", "ci_shard_test"]

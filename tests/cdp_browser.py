@@ -23,8 +23,8 @@ import aiohttp
 # ceiling on a positive wait: a healthy start returns in about a second, a
 # Chrome that exits still fails at once, and one that never opens the port
 # fails here, later, with the same report (cdp_browser_test).
-CEILING_S = 30       # Browser.wait with no timeout of its own
 START_S = 90
+CEILING_S = 30       # Browser.wait with no timeout of its own
 TAIL_LINES, TAIL_BYTES = 20, 4000  # how much of Chrome's stderr a failure shows
 
 
@@ -94,9 +94,7 @@ class Browser:
             # --mute-audio: the page tests play simulator audio (Listen, the
             # audio scope); headless Chrome still sends it to the host's
             # speakers without this (2026-11-19). Web Audio keeps running.
-            # --use-mock-keychain: under a scratch HOME a Mac has no login keychain,
-            # and the first navigation hung on it (2026-12-22).
-            [chrome, "--headless=new", "--mute-audio", "--use-mock-keychain", f"--remote-debugging-port={cdp_port}", f"--user-data-dir={self.dir}",
+            [chrome, "--headless=new", "--mute-audio", f"--remote-debugging-port={cdp_port}", f"--user-data-dir={self.dir}",
              "--no-first-run", "--no-default-browser-check", f"--window-size={size}", *extra, "about:blank"],
             # its own process group: Chrome's helpers (the network service)
             # outlive the browser process and kept writing into the profile
