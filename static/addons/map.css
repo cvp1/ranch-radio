@@ -5,7 +5,18 @@
 .rm-sum b { font-size: 1.25em; font-variant-numeric: tabular-nums; }
 .rm-sum small, .rm-dim { color: var(--muted, #8a95a1); }
 .rm-n-rx { color: var(--rm-in); } .rm-n-tx { color: var(--rm-out); } .rm-n-both { color: var(--rm-both); }
-.rm-layers { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+/* One line; Layers and Key open under it. A wide map has room for the layers. */
+.rm-bar > * { white-space: nowrap; }
+.rm-folds { display: inline-flex; gap: 4px; margin-left: auto; }
+.rm-fold::before { content: "\25B8  "; } .rm-fold[aria-expanded="true"]::before { content: "\25BE  "; }
+.rm-layers, .rm-key { display: none; flex-basis: 100%; gap: 4px; flex-wrap: wrap; white-space: normal; }
+.rm-layers.open { display: flex; } .rm-key.open { display: block; }
+.addon-map { container-type: inline-size; }
+@container (max-width: 620px) { .rm-hud { top: 40px; } }      /* under the zoom buttons, not behind them */
+@container (min-width: 1100px) {
+  .rm-layers { display: inline-flex; flex-basis: auto; order: 1; } .rm-folds { order: 2; } .rm-key { order: 3; }
+  .rm-fold[data-fold="layers"] { display: none; }
+}
 .rm-wrap { position: relative; height: calc(100vh - 210px); min-height: 440px; overflow: hidden; border-radius: 6px; background: #1b2430; touch-action: none; cursor: grab; }
 .rm-tiles, .rm-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* The background's tiles are basemaps.js's (app.css: .bm-tile, the dimming per background). */

@@ -16,7 +16,7 @@ own CSS and script, a stub add-on registry, and send() recorded.
   inspect   a click on a callsign, or on the row's empty space, opens its
             call card and sends no Reply (2026-12-12, UX build PR 2); the
             card carries the row's distance and bearing (slice 05)
-  filters   CQ only, needs only and alert sit in one "Filters" disclosure
+  filters   CQ only and alert sit in one "Filters" disclosure
             whose label says how many are on; open, it survives an update
   reply     each row's own Reply button ("Reply to <CALL> in JTDX") sends
             exactly one Reply with that row's key and call; a pushed update
@@ -172,7 +172,7 @@ try:
                   "const c = getComputedStyle(e).color; e.remove(); return c; })()")
     check("  the Roster's checkboxes take the theme's accent",
           b.js("[...document.querySelectorAll('#rs input[type=checkbox]')].map((e) => getComputedStyle(e).accentColor)"),
-          [accent, accent])
+          [accent])
 
     COLS = ("[...document.querySelectorAll('#rs .rs-t th')].filter((h) => getComputedStyle(h).display !== 'none')"
             ".map((h) => h.textContent)")
@@ -191,6 +191,16 @@ try:
     check("a pane on a laptop (800 px): every column but the raw message and its age",
           b.js(COLS), [c for c in ALL if c not in ("Message", "Age")])
     check("  the table ends inside it, the bearing still there", (b.js(FITS), b.js(BRG)), (True, ["inline", True]))
+    # Beside the radio and the Map at 1920 (2026-12-22): 460 px. The entity is
+    # back; the long need names ("Grid on band") still end inside.
+    b.call("Emulation.setDeviceMetricsOverride", width=480, height=700, deviceScaleFactor=1, mobile=False)
+    if not b.wait("matchMedia('(width: 480px)').matches", 5):
+        raise SystemExit("setup failed: the page did not take the 480 px viewport")
+    check("beside the Map on a wide screen (480 px): the entity stays, the bearing goes",
+          (b.js(COLS), b.js(BRG)[0]), (["Call", "To", "Entity", "Distance", "dB", "Need"], "none"))
+    check("  every row's Need ends inside, and the entity has some room",
+          b.js("(() => { const p = document.querySelector('#rs .rs-t').parentElement.getBoundingClientRect(); return [...document.querySelectorAll('#rs .rs-row')].map((r) => "
+               "{ const n = document.createRange(); n.selectNodeContents(r.querySelector('td.rs-need')); return n.getBoundingClientRect().right <= p.right && r.querySelector('td.rs-c-entity').clientWidth >= 50; }).every(Boolean); })()"), True)
     b.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=2, mobile=True)
     # The layout viewport (what CSS lays out in), not innerWidth: a phone zooms out
     # to fit a too-wide page, which is the very thing the checks below look for.
@@ -255,10 +265,23 @@ try:
     SUM = "document.querySelector('#rs .rs-filters > summary').textContent"
     check("filters: one disclosure, closed, labelled", (b.js(SUM), b.js("document.querySelector('#rs .rs-filters').open")), ("Filters", False))
     b.js("document.querySelector('#rs .rs-filters > summary').click()")
-    b.js("document.querySelector('#rs .rs-o[data-o=\"needs\"]').click()")
+    b.js("document.querySelector('#rs .rs-o[data-o=\"cq\"]').click()")
     check("  one on: said in its label", b.js(SUM), "Filters · 1 on")
-    b.js("document.querySelector('#rs .rs-o[data-o=\"needs\"]').click()")
+    b.js("document.querySelector('#rs .rs-o[data-o=\"cq\"]').click()")
     check("  none on again", b.js(SUM), "Filters")
+    # Needed only (2026-12-22): out of the filters, one press; the band
+    # strip's needs (DXCC and grids) and whoever calls you, not every "New call".
+    ND = "document.querySelector('#rs .rs-needed')"
+    SHOW = "[...document.querySelectorAll('#rs .rs-row')].map((r) => r.dataset.call)"
+    STRONG = {"dxcc", "dxcc_band", "dxcc_mode", "grid", "grid_band", "grid_mode"}
+    every = b.js(SHOW)
+    b.js(ND + ".click()")
+    check("needed only: outside the filters, pressed, and only strong needs or calls to you",
+          (b.js(f"[!!{ND}.closest('.rs-filters'), {ND}.getAttribute('aria-pressed')]"), sorted(b.js(SHOW))),
+          ([False, "true"], sorted(r["call"] for r in view["rows"] if r["need"] in STRONG or r.get("to_me"))))
+    check("  kept in this browser", b.js("JSON.parse(localStorage.getItem('roster.opts')).needs"), True)
+    b.js(ND + ".click()")
+    check("  off: every row again", (b.js(ND + ".getAttribute('aria-pressed')"), b.js(SHOW)), ("false", every))
     b.js("document.querySelector('#rs .rs-o[data-o=\"cq\"]').focus()")
     box = b.js("window.__box = document.querySelector('#rs .rs-o[data-o=\"cq\"]'); true")
     b.js("__impl.roster.event({roster: " + json.dumps(view) + "})")

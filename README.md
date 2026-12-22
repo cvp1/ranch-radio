@@ -1310,9 +1310,10 @@ tab.
   mode), not yet confirmed, new call — with the
   entity, a LoTW marker, distance and bearing; stations calling you sit at
   the top. The table fits the room it has: as it narrows, the message as
-  sent and its age are left out first, then the entity, grid and DF, and
-  in a narrow pane or on a phone it is Call, To, Distance, dB and Need, with
-  the bearing giving way last. Filters: CQ only, needs only; an optional alert (sound and a
+  sent and its age are left out first, then the grid and DF, then the
+  bearing; in a very narrow pane or on a phone the entity goes too, which
+  leaves Call, To, Distance, dB and Need. Needed only keeps the stations you need for
+  DXCC or grids and anyone calling you. Filters: CQ only; an optional alert (sound and a
   browser notification) at a chosen need level. **A callsign (or a row)
   opens its call card; the row's Reply button answers that station**: JTDX
   gets a Reply, exactly as if you had double-clicked the line in JTDX. Ranch

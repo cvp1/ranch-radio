@@ -1,5 +1,6 @@
 /* The Roster tab (static/addons/roster.js). */
-.rs-bar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 8px; font-size: 0.9em; }
+.rs-bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-bottom: 8px; font-size: 0.9em; }
+.rs-needed { margin-block: -3px; }                      /* no taller than the line it is on */
 .rs-t { border-collapse: collapse; width: 100%; font-size: 0.88em; }
 .rs-t th, .rs-t td { padding: 3px 8px; text-align: left; white-space: nowrap; }
 .rs-t .rs-num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -26,8 +27,9 @@
 .rs-grid, .rs-gridband, .rs-gridmode { border-left-color: var(--nd-grid, #3e63dd); } .rs-grid .rs-need, .rs-gridband .rs-need, .rs-gridmode .rs-need { color: var(--nd-grid, #5b7fff); }
 .rs-unconf { border-left-color: var(--nd-unconf, #8e4ec6); } .rs-unconf .rs-need { color: var(--nd-unconf, #a970e0); }
 /* "New call" is the lowest tier and most rows have it: its word stays quiet so the
-   higher needs stand out (2026-11-19, UX plan PR 0.3). The edge keeps its colour. */
-.rs-newcall { border-left-color: var(--nd-call, #00d8ff); } .rs-newcall .rs-need { color: var(--dim); font-weight: 400; }
+   higher needs stand out (2026-11-19, UX plan PR 0.3). The edge keeps its colour,
+   faint (2026-12-22: a solid bar down the whole table hid the few that matter). */
+.rs-newcall { border-left-color: color-mix(in srgb, var(--nd-call, #00d8ff) 30%, transparent); } .rs-newcall .rs-need { color: var(--dim); font-weight: 400; }
 .rs-none { opacity: 0.6; }
 .rs-me { background: rgba(229,72,77,0.12); }
 .rs-nocq .rs-callbtn { opacity: 0.55; }
@@ -42,7 +44,15 @@
   .rs-c-msg, .rs-c-age { display: none; }
 }
 @container (max-width: 720px) {
-  .rs-c-entity, .rs-c-grid, .rs-c-df, .rs-c-msg, .rs-c-age { display: none; }
+  .rs-c-grid, .rs-c-df, .rs-c-msg, .rs-c-age { display: none; }
+  /* Who it is stays (2026-12-22), in whatever room the others leave: cut
+     short with an ellipsis, so it can never push Need off the edge. */
+  .rs-t td.rs-c-entity { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+@container (max-width: 600px) {
+  .rs-t th, .rs-t td { padding: 3px 4px; }
+  .rs-reply { margin-left: 5px; }
+  .rs-c-brg { display: none; }
 }
 /* Narrower still (2026-11-30): beside the radio and the Map in a 1536 px
    window the Roster's pane is 388 px, and Need, the column the Roster is
@@ -50,7 +60,7 @@
    Map beside it shows the direction; Full page has the number). */
 @container (max-width: 430px) {
   .rs-t th, .rs-t td { padding: 3px 4px; }
-  .rs-c-brg { display: none; }
+  .rs-c-entity { display: none; }
 }
 
 /* Room for operating (2026-12-19, slice 05). The filters: one labelled
