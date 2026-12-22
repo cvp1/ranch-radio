@@ -131,8 +131,8 @@ try:
         "(r => r && r.dataset.state === 'cancelled' && r.lastElementChild.previousElementSibling.textContent)"
         "([...document.querySelectorAll('#msg-thread tr.msg-row')].find((r) => r.children[2].textContent === 'are you on'))", 10),
         "cancelled")
-    time.sleep(32)                       # past the second retry slot (t0 + 30 s)
-    check("  never sent again (one frame, past slot 2)", sent(radio, "are you on"), 1)
+    # That no retry follows is aprs_msg_test's (t_cancel, 25 min of its own clock).
+    check("  one frame so far", sent(radio, "are you on"), 1)
     check("  cancelling again is refused by the hub", hub.post("/api/aprs/message/cancel", {"id": mid})[0], 409)
     click_in_row(b, "are you on", "m-resend")
     check("Resend: back in compose, not sent", (b.js("document.querySelector('#msg-to').value"),

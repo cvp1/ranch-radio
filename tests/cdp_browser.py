@@ -23,6 +23,7 @@ import aiohttp
 # ceiling on a positive wait: a healthy start returns in about a second, a
 # Chrome that exits still fails at once, and one that never opens the port
 # fails here, later, with the same report (cdp_browser_test).
+CEILING_S = 30       # Browser.wait with no timeout of its own
 START_S = 90
 TAIL_LINES, TAIL_BYTES = 20, 4000  # how much of Chrome's stderr a failure shows
 
@@ -93,7 +94,9 @@ class Browser:
             # --mute-audio: the page tests play simulator audio (Listen, the
             # audio scope); headless Chrome still sends it to the host's
             # speakers without this (2026-11-19). Web Audio keeps running.
-            [chrome, "--headless=new", "--mute-audio", f"--remote-debugging-port={cdp_port}", f"--user-data-dir={self.dir}",
+            # --use-mock-keychain: under a scratch HOME a Mac has no login keychain,
+            # and the first navigation hung on it (2026-12-22).
+            [chrome, "--headless=new", "--mute-audio", "--use-mock-keychain", f"--remote-debugging-port={cdp_port}", f"--user-data-dir={self.dir}",
              "--no-first-run", "--no-default-browser-check", f"--window-size={size}", *extra, "about:blank"],
             # its own process group: Chrome's helpers (the network service)
             # outlive the browser process and kept writing into the profile
@@ -212,16 +215,25 @@ class Browser:
         self.call("Page.navigate", url=url)
         self.wait("!window.__rr_old && document.readyState === 'complete'")
 
-    def wait(self, expr, timeout=30):
-        # A ceiling, not a guess: returns as soon as expr holds.
-        end = time.time() + timeout
-        while time.time() < end:
+    def wait(self, expr, timeout=None):
+        """The value of expr as soon as it is true. With a timeout: None once
+        it has passed. Without one: something the page must reach, so CEILING_S
+        without it raises and names expr. (2026-12-22: such waits returned
+        None that nobody looked at; seven tests sat out 30 s each on a
+        condition that could never hold, and passed.)"""
+        end = time.time() + (CEILING_S if timeout is None else timeout)
+        while True:
             v = self.js(expr)
-            if v and not (isinstance(v, str) and v.startswith("JS error")):
-                return v
-            time.sleep(0.15)
-        v = self.js(expr)
-        return None if isinstance(v, str) and v.startswith("JS error") else v
+            if isinstance(v, str) and v.startswith("JS error"):
+                v = None
+            if v or v == {}:         # an element comes back by value as {}: it is there
+                return v or True
+            if time.time() >= end:
+                break
+            time.sleep(0.05)
+        if timeout is None:
+            raise AssertionError(f"the page never reached this in {CEILING_S} s: {expr}")
+        return v
 
     def screenshot(self, path):
         import base64

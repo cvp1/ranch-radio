@@ -960,7 +960,9 @@ const winlink = (() => {
   }
 
   let gwKind = null;             // the via kind the gateway list was last asked for
+  let gwLoad = 0;                // the newest load: an older one's late answer is another modem's list
   async function loadGateways() {
+    const load = ++gwLoad;
     const el = $("#wl-gateways");
     const band = $("#wl-band").value;
     const kind = viaKind();
@@ -971,6 +973,7 @@ const winlink = (() => {
       const q = new URLSearchParams({ mode: kind === "packet" ? "packet" : isHF(kind) ? kind : "ardop" });
       if (band) q.set("band", band);
       const gws = await (await api(`${BASE}winlink/api/rmslist?${q}`)).json();
+      if (load !== gwLoad) return;
       el.innerHTML = gws.length ? "" : `<div class="wl-empty">No gateways for that band</div>`;
       // Pat's /api/rmslist rows carry no service code (Pat v1.0.0
       // app/rmslist.go: the CMS's ServiceCode is dropped), so a Mercury list
@@ -1001,6 +1004,7 @@ const winlink = (() => {
         el.append(row);
       }
     } catch (e) {
+      if (load !== gwLoad) return;
       el.innerHTML = `<div class="wl-empty">Gateway list unavailable: ${esc(e.message)}</div>`;
     }
   }

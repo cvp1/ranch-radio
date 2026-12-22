@@ -30,8 +30,8 @@ def shard(*args, stdin=""):
 
 names = subprocess.run(["bash", str(ROOT / "tests" / "run_all.sh")], env={**os.environ, "RR_LIST": "1"},
                        capture_output=True, text=True, check=True).stdout.split()
-check("the run list holds every *_test.py plus the four extra runs",
-      len(names), len(list((ROOT / "tests").glob("*_test.py"))) + 4)
+check("the run list holds every *_test.py plus the three extra runs",
+      len(names), len(list((ROOT / "tests").glob("*_test.py"))) + 3)
 check("this test is in the run list", "ci_shard_test" in names, True)
 
 text = "\n".join(names + ["brand_new_test"])   # one with no recorded duration
@@ -98,6 +98,48 @@ lopsided = {n: (base[n] * 2 if n in plan[0] else base[n]) for n in names}
 rc, out = run_check(lopsided, "spread")
 check("check: shards that drifted apart warn with the refresh command",
       (rc, any("refresh" in l for l in out)), (0, True))
+
+# plan.py: what a pull request runs. The selection itself is affected_test's.
+sys.path.insert(0, str(ROOT / "tests" / "ci"))
+import plan  # noqa: E402
+
+real = plan.affected.changed_files
+
+
+def planned(*files, base="HEAD"):
+    plan.affected.changed_files = lambda _base: list(files)
+    try:
+        return plan.plan(base)[0]
+    finally:
+        plan.affected.changed_files = real
+
+
+everything = plan.plan()[0]
+check("plan: no base (main): every run, on every lane",
+      (everything["runs"], everything["py312"].split(), everything["macos"].split(), len(json.loads(everything["shards"]))),
+      ("", plan.PY312, plan.MACOS, plan.MAIN_SHARDS))
+check("plan: a base git doesn't know: every run, never none", planned("README.md", base="no-such-ref")["runs"], "")
+check("plan: the harness: every run", planned("tests/run_all.sh")["runs"], "")
+doc = planned("README.md")
+check("plan: a README: one shard, no Mac, no 3.12", (doc["runs"].split(), doc["shards"], doc["py312"], doc["macos"]),
+      (plan.ALWAYS, "[1]", "", ""))
+css = planned("static/app.css")
+check("plan: a stylesheet asks for no Mac", (css["macos"], "operate_page_test" in css["runs"].split()), ("", True))
+check("plan: the installer does", "installer_test" in planned("ranch_radio/updater.py")["macos"].split() or
+      "update_test" in planned("ranch_radio/updater.py")["macos"].split(), True)
+check("plan: civ.py keeps the transmit-safety tests, on 3.12 too",
+      ("civ_safety_test" in planned("civ.py")["runs"].split(), "civ_safety_test" in planned("civ.py")["py312"].split()), (True, True))
+check("plan: every lane's tests exist", [n for n in plan.PY312 + plan.MACOS + plan.ALWAYS if n not in names], [])
+# A pull request's shards: RR_ONLY and RR_SHARD together split just those runs.
+few = ["qso_page_test", "wall_page_test", "civ_test_none", "ci_shard_test"]
+got = []
+for i in (1, 2):
+    r = subprocess.run(["bash", str(ROOT / "tests" / "run_all.sh")], capture_output=True, text=True,
+                       env={**os.environ, "RR_ONLY": " ".join(few), "RR_SHARD": f"{i}/2", "RR_SKIP": " ".join(few),
+                            "RR_SENTINEL": "", "LOGDIR": str(tmp / "few")})
+    got += [l.split()[1] for l in r.stdout.splitlines() if l.startswith("SKIP ")]
+check("RR_ONLY with RR_SHARD: each of those runs on one shard, and no other run", sorted(got),
+      ["ci_shard_test", "qso_page_test", "wall_page_test"])
 
 print("PASS" if fails == 0 else f"FAILED: {fails}")
 sys.exit(1 if fails else 0)

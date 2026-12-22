@@ -26,7 +26,12 @@ A run is picked when a changed file is
     js8call_page_test ever loads it). A static/ui/ helper that no page's
     HTML loads, only add-ons' scripts, is those add-ons' asset the same way
     (2026-12-16: the Rose tab's rose-view.js, loaded by rose.js alone, had
-    picked all 64 page tests).
+    picked all 64 page tests). An asset the HTML does name picks only the
+    tests that open a page naming it: station.js is station.html's, and a test
+    that only runs the radio server never loads it. A stylesheet picks only
+    the page tests that look at layout (LAYOUT): the rest read text and
+    clicks, which no stylesheet changes (2026-12-22: every app.css edit ran
+    all 71 page tests, 21 min of them). CI on main still runs everything.
 A change to the harness itself (tests/run_all.sh, tests/ci/, requirements.txt,
 constraints.txt, install.sh, .github/) picks every run, except the CI split's own files
 (tests/ci/shard.py, tests/ci/durations.json): they decide which shard a run
@@ -230,6 +235,40 @@ def _ui_helper_owners(c):
         return None
 
 
+SERVES = {"server.py": {"index.html"}, "tnc_hub.py": {"packet.html"},
+          "station.py": {"station.html", "compass.html", "index.html"}}   # the station frames the radio's page
+LAYOUT = re.compile(r"getBoundingClientRect|getClientRects|getComputedStyle|elementFromPoint|offset(?:Width|Height|Top|Left|Parent)"
+                    r"|client(?:Width|Height)|scroll(?:Width|Height|Top|IntoView)|dispatchMouse")
+
+
+def _pages_naming(c):
+    """The static/*.html that name this asset; None when none does (a script
+    loads it, or nothing: the caller keeps every page test)."""
+    if not c.startswith("static/") or c.startswith("static/addons/"):
+        return None
+    if c.endswith(".html"):
+        return {Path(c).name}
+    out = {p.name for p in (ROOT / "static").glob("*.html") if re.search(rf"static/{re.escape(c[7:])}(?![\w.-])", p.read_text())}
+    return out or None
+
+
+def _opens(test, idx, memo):
+    """The pages a test opens: those it (or its helpers) names, and those of
+    the servers it runs. None when it says neither (keep the edge)."""
+    reach = deps(test, idx, memo)
+    out = {page for srv, pages in SERVES.items() if srv in reach for page in pages}
+    for f in [f for f in reach if f.startswith("tests/") and f.endswith(".py")]:
+        out |= {f"{n}.html" for n in re.findall(r"\b(index|station|packet|compass)\.html", (ROOT / f).read_text())}
+    return out or None
+
+
+def _reads_layout(test):
+    try:
+        return LAYOUT.search((ROOT / test).read_text()) is not None
+    except (OSError, UnicodeDecodeError):
+        return True
+
+
 def select(changed):
     """{run name: the changed file that picked it} ("*" when the harness changed)."""
     changed = [rel(c) for c in changed]
@@ -254,6 +293,7 @@ def select(changed):
     for c in changed:
         stem = _stem(c)
         owners = _ui_helper_owners(c)
+        naming = _pages_naming(c)
         for name, test in all_runs:
             if name in picked:
                 continue
@@ -265,6 +305,10 @@ def select(changed):
                 if c.startswith("static/addons/") and not _names_addon(test, Path(c).stem):
                     continue
                 if owners is not None and not any(_names_addon(test, a) for a in owners):
+                    continue
+                if naming is not None and not naming & (_opens(test, idx, memo) or naming):
+                    continue
+                if c.endswith(".css") and not _reads_layout(test):
                     continue
                 picked[name] = c
     return {name: picked[name] for name, _ in all_runs if name in picked}

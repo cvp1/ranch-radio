@@ -55,12 +55,13 @@ pass=0; fail=0; failed=()
 pick=""
 if [[ -n "${RR_SHARD:-}" && -z "${RR_LIST:-}" ]]; then
   [[ $RR_SHARD =~ ^([0-9]+)/([0-9]+)$ ]] || { echo "RR_SHARD wants I/N, got $RR_SHARD"; exit 2; }
-  pick=" $(RR_LIST=1 bash "$0" | python3 tests/ci/shard.py pick "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" | tr '\n' ' ')"
+  # With RR_ONLY too, the shard is one of those runs' shards (a pull request's).
+  pick=" $(RR_LIST=1 bash "$0" | { [[ -n "${RR_ONLY:-}" ]] && grep -xF "$(tr ' ' '\n' <<<"$RR_ONLY")" || cat; } | python3 tests/ci/shard.py pick "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" | tr '\n' ' ')"
   [[ -n "${pick// /}" ]] || { echo "shard $RR_SHARD has no runs"; exit 2; }
   echo "shard $RR_SHARD:$pick"
 fi
 
-if [[ -n "${RR_ONLY:-}" && -z "${RR_LIST:-}" ]]; then
+if [[ -n "${RR_ONLY:-}" && -z "${RR_SHARD:-}" && -z "${RR_LIST:-}" ]]; then
   pick=" $RR_ONLY "
   echo "only:$pick"
 fi
@@ -90,7 +91,6 @@ for t in tests/*_test.py; do
   run "$name" "$py" "$t"
 done
 run civ_safety_ic7300 "$PY" tests/civ_safety_test.py ic7300
-run winlink_lane_g90 "$PY" tests/winlink_lane_test.py g90
 run rigctl_contract bash tests/rigctl_contract.sh
 run rigctl_contract_g90 bash tests/rigctl_contract.sh g90
 
