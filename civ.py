@@ -164,6 +164,8 @@ ORDERED_KEYS = {"tx", "tuner", "cw"}
 # while an ATU tune of ours may still run (the IC-7300 goes quiet ~1 s to tune).
 REOPEN_AFTER_S = 10.0
 REOPEN_MAX_S = 60.0
+SCOPE_QUIET_S = 30       # receiving with no spectrum this long: ask for it again
+SCOPE_QUIET_MAX_S = 600  # the asks space out to this
 
 # --- CI-V collisions ----------------------------------------------------------
 # CI-V is one half-duplex bus: a frame we write while the radio is sending
@@ -312,6 +314,8 @@ class CivRadio(Radio):
         self._tick = 0
         self._scope_buf = bytearray()
         self._scope_edges = None
+        self._scope_from = 0.0          # monotonic time the scope's silence is counted from
+        self._scope_wait = SCOPE_QUIET_S   # how long a silence before asking again; doubles
 
     # -- framing --
 
@@ -628,6 +632,9 @@ class CivRadio(Radio):
                 log.warning("radio stopped answering")
                 self._was_silent = True
                 self._update(connected=False)
+            now = time.monotonic()
+            if self._scope_due(now):
+                self._ask_scope(now)
             if self._reopen_due(time.monotonic()):
                 silent = time.monotonic() - max(self._last_rx, self._opened_at)
                 # Edge-triggered: the first reopen of a silence says so.
@@ -638,6 +645,28 @@ class CivRadio(Radio):
                     (self._reopen_backoff or self.reopen_after_s) * 2, self.reopen_max_s)
                 self._reopen = True
                 self._wake.set()
+
+    def _scope_due(self, now):
+        """The radio answers but has sent no spectrum for a while, on receive:
+        time to ask for it again. It was asked only on opening the port and
+        after a silence, so an IC-7300 whose scope output went off by itself
+        had none for the rest of the day (2026-12-22)."""
+        if not self.caps["scope"] or self.fd is None or not self.state["connected"]:
+            self._scope_from = now
+            return False
+        if self.state.get("tx") or self._ours_on_air() or self._ordered:
+            self._scope_from = now      # it may pause while transmitting: count from here
+            return False
+        return now - max(self._scope_from, self._opened_at) >= self._scope_wait
+
+    def _ask_scope(self, now):
+        # Edge-triggered: the first ask of a silence says so.
+        (log.warning if self._scope_wait == SCOPE_QUIET_S else log.debug)(
+            "no spectrum from the radio for %.0f s: scope output on again", self._scope_wait)
+        self._scope_from = now
+        self._scope_wait = min(self._scope_wait * 2, SCOPE_QUIET_MAX_S)
+        self._queue("scope_on", 0x27, b"\x10\x01")
+        self._queue("scope_out", 0x27, b"\x11\x01")
 
     def _reopen_due(self, now):
         """Silent this long with the port open, and nothing of ours on the air."""
@@ -800,6 +829,7 @@ class CivRadio(Radio):
         # body: 00 main seq max ...; seq 1 carries edges, 2..max carry data.
         if len(body) < 4:
             return
+        self._scope_from, self._scope_wait = time.monotonic(), SCOPE_QUIET_S
         seq, seq_max = from_bcd_le(body[2:3]), from_bcd_le(body[3:4])
         if seq == 1:
             if len(body) < 16:
