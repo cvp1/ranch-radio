@@ -153,7 +153,8 @@ Test style: a standalone script with a docstring that lists what it covers, a
 
 - **A pull request runs only what its files can affect** (`tests/ci/plan.py`, from
   `tests/affected.py`), and asks for a Mac only when the installer, the updater,
-  launchd or audio is touched; every push to main runs everything. So a test
+  launchd or audio is touched (no merge waits for it: run those on a Mac first, see
+  CONTRIBUTING.md); every push to main runs everything. So a test
   affected.py doesn't pick can go red on main after the merge: look at main's run,
   and add the missing edge to affected.py.
 
