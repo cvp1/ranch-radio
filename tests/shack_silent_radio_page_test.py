@@ -18,7 +18,9 @@ transmits: tx here is the simulator's state flag. Checks:
   3. its server then says it is keyed (an app asked): the Shack does not say
      ON AIR for it, and its card is not the on-air one; the other radio,
      answering and keyed, is still ON AIR with Release TX
-  4. answering again: the card is as it was
+  4. switched off (it refuses everything; radio_off): the card's line
+     and the rig bar say so, no meter; its own page "Radio off"
+  5. answering again: the card is as it was
 
     python3 tests/shack_silent_radio_page_test.py [screenshot-dir]
 """
@@ -171,10 +173,27 @@ try:
     panel(IC["web"], {"tx": False})
     panel(G90["web"], {"tx": False})
 
-    # 4. Answering again.
-    panel(G90["web"], {"connected": True})
+    # 4. Switched off (2026-12-23): said as that, not as a fault.
+    panel(G90["web"], {"radio_off": True, "smeter": 0})
+    c = card("G90", "/switched off/.test(c.lines[0] || '')")
+    check("4. switched off: a quiet card (no tag), no frequency, meter or scope", (c["tag"], c["cls"], c["f"], c["meter"], c["scope"]),
+          ("", ["off"], "", False, False))
+    check("  with the last dial", c["lines"][:1], [f"The radio is switched off · last dial {last}"])
+    b.wait(f"{AIR}[0] === 'No HF radios transmitting'", 5)
+    check("  the on-air row: it isn't transmitting", b.js(AIR), ["No HF radios transmitting"])
+    check("  the rig bar says off", b.js("document.querySelector('#rig-bar .rb-rig[data-id=\"g90\"] .rb-f').textContent"), "off")
+    shot("off")
+    b.goto(f"http://127.0.0.1:{G90['web']}/")
+    b.wait("document.querySelector('#conn b')?.textContent === 'Radio off'", 10)
+    check("  its own page: Radio off, PTT dead, the scope says why",
+          b.js("[document.querySelector('#conn b').textContent, document.querySelector('#ptt').disabled, document.querySelector('#scope-empty').textContent]"),
+          ["Radio off", True, "The radio is off"])
+    b.goto(f"http://127.0.0.1:{WEB}/#/home")
+
+    # 5. Answering again.
+    panel(G90["web"], {"connected": True, "radio_off": False})
     c = card("G90", "c.tag === '' && !!c.f")
-    check("4. answering again: the card is as it was", (bool(c["f"]), c["meter"], c["tag"], c["cls"]), (True, True, "", ["ok"]))
+    check("5. answering again: the card is as it was", (bool(c["f"]), c["meter"], c["tag"], c["cls"]), (True, True, "", ["ok"]))
     b.wait(f"{AIR}.length === 1 && {AIR}[0] === 'No HF radios transmitting'", 5)
     check("  and the on-air row", b.js(AIR), ["No HF radios transmitting"])
 finally:

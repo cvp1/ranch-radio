@@ -164,6 +164,11 @@ ORDERED_KEYS = {"tx", "tuner", "cw"}
 # while an ATU tune of ours may still run (the IC-7300 goes quiet ~1 s to tune).
 REOPEN_AFTER_S = 10.0
 REOPEN_MAX_S = 60.0
+# A switched-off IC-7300 keeps its USB port and, it seems, refuses (NG) every
+# command: it read as connected, its last frequency and S-meter shown as live
+# (2026-12-23). A radio that is on answers its polls with data.
+REFUSED_S = 3.0          # nothing but refusals this long...
+REFUSED_N = 5            # ...and at least this many: it is off
 SCOPE_QUIET_S = 30       # receiving with no spectrum this long: ask for it again
 SCOPE_QUIET_MAX_S = 600  # the asks space out to this
 
@@ -287,6 +292,8 @@ class CivRadio(Radio):
         self._tasks = []
         self._last_rx = 0.0
         self._was_silent = False   # the watchdog saw the radio go quiet
+        self._refused = 0          # refusals (NG) since its last answer with data
+        self._refused_from = 0.0   # monotonic time of the first of them
         self._opened_at = 0.0      # monotonic time the port was last opened
         self.reopen_after_s = REOPEN_AFTER_S   # silence before the first reopen
         self.reopen_max_s = REOPEN_MAX_S
@@ -633,6 +640,14 @@ class CivRadio(Radio):
                 self._was_silent = True
                 self._update(connected=False)
             now = time.monotonic()
+            if self.state["radio_off"]:
+                if now - self._last_rx > 3:      # not even refusals now: silent, not known to be off
+                    self._update(radio_off=False)
+            elif (self._refused >= REFUSED_N and now - self._refused_from >= REFUSED_S
+                  and now - self._last_rx <= 3):
+                log.info("radio refuses everything: switched off")
+                self._was_silent = True          # its scope output is off when it comes back
+                self._update(connected=False, radio_off=True, smeter=0, po=0, swr=0, alc=0)
             if self._scope_due(now):
                 self._ask_scope(now)
             if self._reopen_due(time.monotonic()):
@@ -723,8 +738,14 @@ class CivRadio(Radio):
             return  # our own echo, or traffic for someone else
         self._last_rx = time.monotonic()
         self._reopen_backoff = 0.0
-        if not self.state["connected"]:
-            self._update(connected=True)
+        if cmd == NG:
+            self._refused_from = self._refused_from if self._refused else self._last_rx
+            self._refused += 1
+        elif cmd != OK:
+            self._refused = 0
+        # A bare OK or NG doesn't make it connected: a radio that is off gives those.
+        if not self.state["connected"] and cmd not in (OK, NG):
+            self._update(connected=True, radio_off=False)
             if self.caps["scope"] and self._was_silent:
                 # Back after a silence (radio power-cycled while the USB port
                 # stayed open): it powers up with scope output off, so turn it

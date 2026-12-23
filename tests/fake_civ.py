@@ -77,6 +77,7 @@ class FakeCiv:
         self._capture = None            # the worker's replies, held back to apply the ack delay
         self.tune_s = tune_s            # None = the tune never finishes
         self.mute = False               # True = reads frames, answers none (radio switched off)
+        self.off = False                # True = refuses everything (an IC-7300 switched off, its USB port alive; assumed)
         self.jam_ptt = 0                # the next N PTT frames collide: jammer sent, frame dropped
         self.ignore = set()             # cmd bytes or (cmd, sub) whose sets are acked but not applied
         # As a real G90 does: a 1A 06 set is acked but not applied, and a
@@ -298,6 +299,8 @@ class FakeCiv:
 
     def _answer(self, f):
         c, d = f.cmd, f.data
+        if self.off:
+            return self._send(NG)
         with self.lock:
             s = self._state
             if c == 0x03:

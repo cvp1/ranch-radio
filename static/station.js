@@ -1212,7 +1212,7 @@ const station = (() => {
     if (!r || !l) return "No radio has focus: nothing sent.";
     if (!l.ws || l.ws.readyState !== 1 || l.helloWs !== l.ws) return `${r.name}: not connected yet: nothing sent.`;
     const S = l.S;
-    if (S.connected === false) return `${r.name}: the radio isn't answering: nothing sent.`;
+    if (S.connected === false) return `${r.name}: the radio ${S.radio_off ? "is switched off" : "isn't answering"}: nothing sent.`;
     if (S.tx) return `${r.name} is transmitting: not retuned.`;
     if (S.tuner === 2) return `${r.name} is tuning its ATU: not retuned.`;
     if (l.armed) return `${r.name}: a Winlink session is armed and owns the dial: not retuned.`;
@@ -1515,11 +1515,11 @@ const station = (() => {
     d.classList.toggle("tx", tx);
     d.classList.toggle("off", off || dead);
     d.querySelector(".st-dot").className = `st-dot ${tx ? "tx" : off || dead ? "off" : "ok"}`;
-    put(".rb-f", off ? "offline" : dead ? "no answer" : S.freq ? fmtFreq(S.freq) : "…");
+    put(".rb-f", off ? "offline" : dead ? (S.radio_off ? "off" : "no answer") : S.freq ? fmtFreq(S.freq) : "…");
     const f = d.querySelector(".rb-f");
     const lk = d.querySelector(".rb-lock");
     const note = bandChangeNote(!!l?.cfg?.auto_tune);
-    f.title = off ? `${r.name}: not connected` : dead ? `${r.name}: its server is up, the radio isn't answering`
+    f.title = off ? `${r.name}: not connected` : dead ? `${r.name}: ${S.radio_off ? "the radio is switched off" : "its server is up, the radio isn't answering"}`
       : f.tagName !== "BUTTON" ? ""
       : tuneLocked() ? `Tuning is locked: unlock (the padlock) to type a frequency for the ${r.name}. ${note}`
       : `Type a frequency for the ${r.name}. ${note}`;
@@ -1756,7 +1756,8 @@ const station = (() => {
   }
   function instrumentState(l) {
     const s = l?.ws?.readyState === 1 && l.helloWs === l.ws ? l.instrument : null;
-    if (!s || s.connected === false) return { phase: "TX unknown", data: null, why: s ? "The radio isn't answering its server" : "" };
+    if (!s || s.connected === false) return { phase: "TX unknown", data: null, off: !!s?.radio_off,
+      why: s?.radio_off ? "The radio is switched off" : s ? "The radio isn't answering its server" : "" };
     return { phase: s.tx === true ? "ON AIR" : s.tx === false ? "RX" : "TX unknown", data: s, why: "" };
   }
   // The focus radio's readings for the view, each with its unit; absent: none.
@@ -1907,7 +1908,7 @@ const station = (() => {
       const st = r.present ? instrumentState(live[r.id]) : { phase: "", data: null };
       const S = st.data || {};
       return { id: r.id, name: r.name, present: !!r.present, tx: st.phase === "ON AIR",
-        reading: !r.present ? "offline" : st.phase === "ON AIR" ? `ON AIR · ${fmtFreq(S.freq)}` : st.why ? "no answer"
+        reading: !r.present ? "offline" : st.phase === "ON AIR" ? `ON AIR · ${fmtFreq(S.freq)}` : st.why ? (st.off ? "off" : "no answer")
           : S.freq ? fmtFreq(S.freq) : "" };
     });
     // The focus radio's STOP TX state, from the bar's own reading of it.
@@ -2236,8 +2237,8 @@ const station = (() => {
     // No frequency in the big digits, no meter, no scope: said, with the
     // last dial as what it is.
     if (S.connected === false) {
-      return { title: r.name, icon: "radio", wide: true, state: "warn", tag: "no answer",
-        lines: [`The radio isn't answering its server <span class="mc-dim">· last dial ${esc(fmtFreq(S.freq))}</span>`, line], href: `#/${r.id}` };
+      return { title: r.name, icon: "radio", wide: true, state: S.radio_off ? "off" : "warn", tag: S.radio_off ? "off" : "no answer",
+        lines: [`${S.radio_off ? "The radio is switched off" : "The radio isn't answering its server"} <span class="mc-dim">· last dial ${esc(fmtFreq(S.freq))}</span>`, line], href: `#/${r.id}` };
     }
     const band = bandOf(S.freq);
     const tx = !!S.tx;
@@ -2288,6 +2289,7 @@ const station = (() => {
       if (!l?.helloWs) { unknown.push(r.name); continue; }
       // Nor from a radio that isn't answering its server (2026-11-29): the
       // server's tx is what an app last asked for, not what the radio did.
+      if (S?.radio_off) continue;         // it refuses everything: switched off, so not on the air (2026-12-23)
       if (S?.connected === false) { silent.push(r.name); continue; }
       if (S?.tx) on.push({ r, text: `${r.name} · ${fmtFreq(S.freq)} ${S.mode || ""}${S.data ? "-D" : ""}`, href: `#/${r.id}` });
     }
@@ -2361,7 +2363,7 @@ const station = (() => {
       else if (st.k === "stopped") add("warn", `${r.name}: TX stopped (resume it on its page)`, tab, `stopped:${r.id}`);
       else if (st.k === "restarted") add("warn", `${r.name}: no longer stopped (its server restarted)`, tab, `unstopped:${r.id}`);
       if (!r.present && dropped.has(r.id)) add("warn", `${r.name} went offline`, "", `gone:${r.id}`);
-      else if (r.present && S.connected === false) add("warn", `${r.name}: its server is up, the radio isn't answering`, tab, `dead:${r.id}`);
+      else if (r.present && S.connected === false && !S.radio_off) add("warn", `${r.name}: its server is up, the radio isn't answering`, tab, `dead:${r.id}`);
     }
     if (wlOn) {
       const w = winlink.summary();
