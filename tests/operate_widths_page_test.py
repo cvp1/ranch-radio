@@ -440,7 +440,8 @@ try:
         return b.js("(() => { const r = [...document.querySelectorAll('.st-main > .st-view:not([hidden]):not(#view-operate)')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.left - b.left); "
                     "return r.length === %d && r[0].left <= 13 && r.at(-1).right >= innerWidth - 13 && r.every((x, i) => !i || x.left >= r[i - 1].right); })()" % n)
     b.js("location.hash = '#/operate/digital'")
-    for w, h in ((1366, 700), (1536, 800), (1280, 660)):
+    # 1120 and 900 are widths where ON AIR used to take a line of its own.
+    for w, h in ((1366, 700), (1536, 800), (1120, 700), (900, 700), (1280, 660)):
         resize(w, h)
         b.wait("document.querySelector('.st-main').dataset.opLayout === '%s'" % ("wide" if w >= 1500 else "two"), 8)
         time.sleep(0.8)
@@ -455,7 +456,7 @@ try:
                        "const f = [...q('#freq').querySelectorAll('*')].map(R).filter((r) => r.width), c = [...document.querySelectorAll('.vfo-head .badge, #btn-lock')].map(R).filter((r) => r.width); "
                        "const over = c.filter((x) => f.some((y) => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom)).length; "
                        "const inside = c.every((r) => r.left >= p.left && r.right <= p.right); q('#b-tx').hidden = true; const h = R(q('.vfo')).height; "
-                       "ids.forEach((i, k) => { q(i).hidden = was[k]; }); return [f.length > 6, c.length >= 7, over, inside, Math.abs(h - p.height) < 1]; })()")
+                       "ids.forEach((i, k) => { q(i).hidden = was[k]; }); return [f.length > 6, c.length >= 6, over, inside, Math.abs(h - p.height) < 1]; })()")
         check("  every badge shown: none over the frequency, all in the pane, ON AIR moves nothing", fit, [True, True, 0, True, True])
         if w < 1500:
             top = b.js(f"{BOX}('#view-radio')")[2]

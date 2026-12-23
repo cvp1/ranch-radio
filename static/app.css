@@ -880,6 +880,12 @@ html.pane .grid { flex: 1; min-height: 0; display: flex; flex-direction: column;
 html.pane .grid > .panel { flex: none; padding: 8px 10px; box-shadow: none; }
 html.pane .vfo { gap: 2px; }
 html.pane .vfo-head .label { display: none; }
+/* ON AIR takes the filter badge's place, at the same width (2026-12-23): as
+   one more badge it wrapped onto a line of its own at some widths and pushed
+   the pane down at each transmission. The receive filter says nothing then. */
+html.pane .badges:has(> #b-tx:not([hidden])) > #b-filter { display: none; }
+html.pane .badges > :is(#b-filter, #b-tx) { min-width: calc(6ch + 6 * .1em + 20px); text-align: center; }
+html.pane .badges > :is(#b-data, #b-split, #b-hold, #b-usbsrc) { order: 1; }
 html.pane .freq, html.pane .freq.long { font-size: 40px; padding: 2px 0; }
 html.pane .freq .unit { font-size: 11px; margin-left: 8px; padding-bottom: .5em; }
 html.pane .freq-entry { padding: 4px 0; }
@@ -957,6 +963,7 @@ html.pane #waterfall { flex: 3 1 0; height: auto; min-height: 0; }
   html.pane .vfo > .vfo-head #b-hold { order: 1; }
   html.pane .vfo > .vfo-head .spacer { order: 2; flex: 0 0 100%; height: 0; }
   html.pane .vfo > .vfo-head .badge:not(#b-hold) { order: 3; }
+  html.pane .vfo > .vfo-head .badge:is(#b-data, #b-split, #b-usbsrc):not(#b-hold) { order: 4; }   /* after ON AIR, below */
   html.pane .vfo > :is(.freq-entry, .vfo-foot) { grid-column: 1 / -1; }
   html.pane .scope-head > .label { display: none; }
   html.pane .scope-head { flex-wrap: nowrap; }
@@ -967,11 +974,10 @@ html.pane .bandmode > .label { display: none; }
 html.pane .bandmode .chips { display: flex; flex-wrap: nowrap; gap: 4px; margin: 0 0 6px; overflow-x: auto; scrollbar-width: none; }
 html.pane .bandmode #modes { margin-bottom: 0; }
 html.pane .bandmode .chips .chip { flex: none; min-width: 0; height: 28px; padding: 0 8px; }
-/* Never tucked away while this page could be transmitting: keyed, armed or
-   tuning, Levels (ATU) and Filter/AGC stay shown, Controls closed or not, so
-   what ends it is where it was started. */
-html.pane:not(.pane-open) body:not(.tx):not(:has(#btn-arm[aria-checked="true"], #t-tune.on))
-  :is(.bandmode .row-2, .levels) { display: none; }
+/* Arming or keying doesn't open them (2026-12-23): that moved the whole pane
+   at every transmission. The arm switch, TUNE, PTT and STOP TX are always in
+   sight, so what ends a transmission needs nothing from here. */
+html.pane:not(.pane-open) :is(.bandmode .row-2, .levels) { display: none; }
 /* Arm and PTT are always in the pane (2026-12-01): mid-QSO on Operate's Phone
    view, transmitting meant leaving for the radio page. With Controls closed
    the TX panel is one slim row, the arm switch beside a short PTT; Listen,

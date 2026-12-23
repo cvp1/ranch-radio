@@ -352,13 +352,28 @@ try:
     shot("1600-controls")
     click_at(*frame_point("ic7300", "#pane-controls"))
     check("  and a second closes them", frame_wait("ic7300", f"!document.documentElement.classList.contains('pane-open') && {hid}.every(Boolean)", 5), True)
-    # Armed (the page's own switch state, set here in the DOM only: nothing is
-    # sent), the TX panel and Levels stay shown with Controls closed.
-    frame_js("ic7300", "document.querySelector('#btn-arm').setAttribute('aria-checked', 'true')")
-    check("  armed: Levels and Filter/AGC shown though Controls is closed; Listen/Mic stay put",
-          frame_js("ic7300", hid), [False, True, False])
-    frame_js("ic7300", "document.querySelector('#btn-arm').setAttribute('aria-checked', 'false')")
-    check("  disarmed: out of the way again", frame_js("ic7300", hid), [True, True, True])
+    # Armed, keyed or tuning (2026-12-23): Controls stays closed and nothing in
+    # the pane moves. The page's own states, set here in the DOM only: nothing
+    # is sent. STOP TX, the arm switch, TUNE and PTT stay in the frame.
+    TOPS = "[...document.querySelectorAll('.grid > .panel')].filter((e) => e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; })"
+    rest = frame_js("ic7300", TOPS)
+    moved = frame_js("ic7300", f"""(() => {{
+        const q = (s) => document.querySelector(s), out = [];
+        for (const [on, off] of [
+            [() => q('#btn-arm').setAttribute('aria-checked', 'true'), () => q('#btn-arm').setAttribute('aria-checked', 'false')],
+            [() => {{ document.body.classList.add('tx'); q('#b-tx').hidden = false; }}, () => {{ document.body.classList.remove('tx'); q('#b-tx').hidden = true; }}],
+            [() => q('#t-tune').classList.add('on'), () => q('#t-tune').classList.remove('on')]]) {{
+          on(); out.push([{hid}, {TOPS}, ['#tx-stop', '#btn-arm', '#t-tune', '#ptt'].every((s) => {{ const r = q(s).getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight; }})]); off();
+        }}
+        return out; }})()""")
+    check("  armed, keyed, tuning: Controls stays closed, no panel moves, what ends it is in sight",
+          [[m[0], m[1] == rest and len(rest) >= 4, m[2]] for m in moved] if isinstance(moved, list) else moved,
+          [[[True, True, True], True, True]] * 3)
+    # Opened while the radio transmits, the empty scope says so (2026-12-23).
+    check("  the empty scope: waiting on receive, transmitting on transmit",
+          frame_js("ic7300", "(() => { const t = () => document.querySelector('#scope-empty').textContent, was = S.tx, out = []; "
+                             "for (const v of [false, true, false]) { S.tx = v; scopeEmptyText(); out.push(t()); } S.tx = was; scopeEmptyText(); return out; })()"),
+          ["Waiting for scope data…", "Transmitting: the scope starts on receive", "Waiting for scope data…"])
 
     # 3. The Roster in the pane: a row click inspects; its Reply button replies (2026-12-12, UX build PR 2).
     click("#view-addon-roster .rs-row[data-call='VK2ABC'] .rs-need")
