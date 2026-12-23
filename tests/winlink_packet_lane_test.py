@@ -87,8 +87,14 @@ def session(page, flog, url, via):
     n0 = len(L.fake_log(flog))
     page.events.clear()
     page.send({"t": "winlink_connect", "url": url, "via": via})
-    armed = page.wait(lambda e: e.get("t") == "winlink" and e.get("armed") is True, 10)
-    page.wait(L.ended, 20)
+    # A refusal is a warning and nothing else: no session to wait the end of.
+    first = page.wait(lambda e: (e.get("t") == "winlink" and e.get("armed") is True)
+                      or (e.get("t") == "notice" and e.get("level") in ("warn", "error")), 10)
+    armed = first if first and first.get("t") == "winlink" else None
+    if armed:
+        page.wait(L.ended, 20)
+    else:
+        time.sleep(1)                    # long enough for a Pat asked anyway to show in its log
     notices = [e.get("msg", "") for e in page.events if e.get("t") == "notice"]
     return armed, notices, connect_urls(flog, n0), ptt_replies(flog, n0)
 

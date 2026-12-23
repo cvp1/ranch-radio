@@ -32,8 +32,8 @@ def check(name, got, want):
 
 names = [n for n, _ in affected.runs()]
 check("the run list has every tests/*_test.py and the reruns",
-      ("civ_safety_test" in names, "civ_safety_ic7300" in names, "rigctl_contract_g90" in names, "winlink_lane_g90" in names),
-      (True, True, True, True))
+      ("civ_safety_test" in names, "civ_safety_ic7300" in names, "rigctl_contract_g90" in names),
+      (True, True, True))
 
 civ = affected.select(["civ.py"])
 check("civ.py: its safety test and the ic7300 rerun", ("civ_safety_test" in civ, "civ_safety_ic7300" in civ), (True, True))
@@ -98,7 +98,22 @@ check("  not every testkit user (fake_pat only names it in prose)",
 
 app = affected.select(["static/app.js"])
 page = [n for n, _ in affected.runs() if n.endswith("_page_test")]
-check("a page asset: every page test", [n for n in page if n not in app], [])
+# The compass and the packet pages load neither app.js nor index.html.
+OTHER = ["packet_messages_manage_page_test", "packet_messages_page_test", "packet_page_test",
+         "packet_probe_page_test", "xss_render_page_test"]
+check("the radio page's script: every page test that opens that page", [n for n in page if n not in app and n not in OTHER], [])
+theme = affected.select(["static/theme.js"])
+check("a script every page loads: every page test", [n for n in page if n not in theme], [])
+st = affected.select(["static/station.js"])
+check("the station page's script: its page tests, not those of a radio server alone",
+      ("station_page_test" in st, "operate_page_test" in st, "tx_level_page_test" in st, "mesh_page_test" in st), (True, True, False, False))
+check("  and none of the server's own (station_audio_test, a Mac test), nor the transmit-safety test for the radio page",
+      ("station_audio_test" in st, "station_audio_test" in affected.select(["station.py"]),
+       "civ_safety_test" in app, "civ_safety_test" in affected.select(["server.py"])), (False, True, False, True))
+css0 = affected.select(["static/app.css"])
+check("a stylesheet: the page tests that measure layout, not those that only read text",
+      ("operate_widths_page_test" in css0, "theme_contrast_test" in css0, "propagation_page_test" in css0, "logbook_page_test" in css0),
+      (True, True, False, False))
 check("  and not a test that opens no page", [n for n in app if n in ("aprs_test", "ax25_link_test", "qmx_test", "igate_test")], [])
 uv = affected.select(["static/addons/uvpro.js"])
 check("an add-on's script: its own tests too", ("uvpro_test" in uv, "uvpro_page_test" in uv), (True, True))
@@ -108,7 +123,8 @@ js8 = affected.select(["static/addons/js8call.css"])
 check("an add-on's own asset: only the page tests that load it",
       ([n for n in js8 if n.endswith("_page_test")], "js8call_addon_test" in js8), (["js8call_page_test"], True))
 check("  not the page tests of other tabs", [n for n in ("mesh_page_test", "station_page_test", "winlink_page_test") if n in js8], [])
-check("  the add-on registry is still every page's", [n for n in page if n not in affected.select(["static/addons.js"])], [])
+check("  the add-on registry is still every page's that loads it",
+      [n for n in page if n not in affected.select(["static/addons.js"]) and n not in OTHER], [])
 # 2026-12-12 (UX build, PR 280): demo_test clicks the Roster on a real page
 # but isn't named *_page_test, so a change to roster.js didn't pick it and CI
 # caught what the affected set missed. A test that drives Chromium

@@ -182,9 +182,9 @@ try:
     b.wait("document.querySelector('#conn b')?.textContent === 'Connected'")
     b.wait("!!document.querySelector('#rig-bar .rb-rig.focus')")
     # Everything the fixture shows: both radios live, Winlink's mailbox, the
-    # mesh, every add-on's card (five Tools ones).
+    # mesh, every add-on's card (four Tools ones: HaLow is off here).
     b.wait("document.querySelectorAll('#st-cards .mc-f').length === 2 && "
-           "document.querySelectorAll('.mc-lane-tools .mc-card').length === 5 && "
+           "document.querySelectorAll('.mc-lane-tools .mc-card').length === 4 && "
            "/Inbox \\d+/.test(document.querySelector('.mc-lane-messaging')?.textContent || '')", timeout=60)
     # The band strip left the Shack 2026-11-30 (it is FT8's: Operate's FT8 view).
     check("no band strip on the Shack", b.js("document.querySelectorAll('#view-home .bs-cells, #mc-bands').length"), 0)

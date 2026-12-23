@@ -123,7 +123,7 @@ python3 tests/affected.py --run            # run just those
 python3 tests/<name>_test.py               # one test, directly
 python3 tests/public_hygiene_test.py       # required, seconds
 uvx ruff check .                           # the linter CI runs (pyproject.toml)
-bash tests/run_all.sh --full               # everything, serial, ~30 min (CI runs it)
+bash tests/run_all.sh --full               # everything, serial, ~1 h (CI runs it on every push to main)
 RR_SHARD=2/4 bash tests/run_all.sh         # one CI shard
 bash tests/flake_hunt.sh                   # the suite at CI's CPU budget (Docker)
 ```
@@ -141,8 +141,8 @@ Test style: a standalone script with a docstring that lists what it covers, a
   page carries, and wait for it to be gone:
   `b.js("window.__beforeReload = true; location.reload()")`, then
   `b.wait("!window.__beforeReload && document.readyState === 'complete' && ...")`
-  (`mesh_kept_page_test`, 2026-11-24). Note that `b.wait` returns a falsy value
-  on timeout instead of failing.
+  (`mesh_kept_page_test`, 2026-11-24). `b.wait` with a timeout of its own returns None once
+  that passes; without one it raises after 30 s.
 - **A flaky test: compare against main before blaming the branch or
   rerunning.** `ONLY="<test>" bash tests/flake_hunt.sh` on the branch, then the
   same on a worktree of `origin/main`, at CI's CPU budget. The same rate on
@@ -150,6 +150,12 @@ Test style: a standalone script with a docstring that lists what it covers, a
 - **A failed shard's test output is in its "Logs of failed tests" step.**
   `gh run view --log-failed` leaves that step out, because the step itself
   passes; read the job's full log (`gh run view <run> --job <id> --log`).
+
+- **A pull request runs only what its files can affect** (`tests/ci/plan.py`, from
+  `tests/affected.py`), and asks for a Mac only when the installer, the updater,
+  launchd or audio is touched; every push to main runs everything. So a test
+  affected.py doesn't pick can go red on main after the merge: look at main's run,
+  and add the missing edge to affected.py.
 
 ## Conventions
 

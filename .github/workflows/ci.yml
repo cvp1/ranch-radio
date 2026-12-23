@@ -1,5 +1,6 @@
-# The test suite on every pull request (and every push to main).
-# Required to pass before a pull request can land. It runs with no secrets:
+# A pull request runs the tests its files can affect (tests/ci/plan.py);
+# every push to main runs them all. The `tests` job is the one check a pull
+# request needs to land. It runs with no secrets:
 # pull-request code never sees anything private.
 name: ci
 on:
@@ -31,37 +32,49 @@ jobs:
         run: python tests/public_hygiene_test.py
       - name: Pages under the CSP
         run: python tests/xss_hygiene_test.py
+  # Which tests this run needs, on how many runners.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runs: ${{ steps.plan.outputs.runs }}
+      shards: ${{ steps.plan.outputs.shards }}
+      py312: ${{ steps.plan.outputs.py312 }}
+      macos: ${{ steps.plan.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0     # affected.py compares with the base branch
+      - id: plan
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: python3 tests/ci/plan.py "$BASE"
   # The documented minimum (README, install.sh: Python 3.12+): the TX safety
   # tests and the ops units on 3.12, so nothing newer slips in unnoticed.
-  # Two halves by measured time (~4 min each), so this lane is never the one
-  # every pull request waits on.
   py312:
+    needs: plan
+    if: needs.plan.outputs.py312 != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        tests:
-          - civ_safety_test update_test tx_level_test installer_test tx_state_test affected_test modules_apply_test inventory_test modules_test hostfile_safety_test scaffold_test security_headers_test webguard_test
-          - winlink_lane_test tx_stop_test codec_level_test
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: System packages
-        run: bash tests/ci/apt_install.sh libhamlib-utils   # an unrelated repository failing its update is not fatal
       - name: Python packages
         run: python -m venv .venv && .venv/bin/pip install -q -r requirements.txt -c constraints.txt
       - name: Safety and ops tests
         shell: bash
-        run: bash tests/ci/run_list.sh ${{ matrix.tests }}
+        run: bash tests/ci/run_list.sh ${{ needs.plan.outputs.py312 }}
   # macOS is half the hosts (launchd, CoreAudio): Darwin rendering, the
   # installer and update paths, and the audio import. No real launchctl
   # bootstrap: it needs a GUI session a runner does not have (service.py).
   # The runner's resolver never answers reverse lookups (35 s each), so
   # nothing may call getfqdn() at import (webguard, 2026-11-26).
+  # Only when the change reaches what differs on a Mac (plan.py, MACOS).
   macos:
+    needs: plan
+    if: needs.plan.outputs.macos != ''
     runs-on: macos-latest
     timeout-minutes: 10   # ~2 min of tests
     steps:
@@ -83,20 +96,21 @@ jobs:
         run: python -m venv .venv && .venv/bin/pip install -q -r requirements.txt -c constraints.txt
       - name: macOS tests
         shell: bash
-        run: bash tests/ci/run_list.sh mac_station_test station_audio_test installer_test update_test hostfile_safety_test modules_test modules_apply_test inventory_test scaffold_test webguard_test security_headers_test
-  # The suite split eight ways by measured duration (tests/ci/shard.py), each
+        run: bash tests/ci/run_list.sh ${{ needs.plan.outputs.macos }}
+  # The planned runs split by measured duration (tests/ci/shard.py), each
   # shard on its own runner, so the serial-only tests never share ports or
   # CPU. The runs wait on real radio timers (tune, TX and session limits), not
   # on the CPU, so time comes down by adding runners, never by shortening
   # those waits or running two on one runner (2026-11-26: three at once on
   # one host stretched winlink_listen_test 114 s -> 192 s).
   shard:
+    needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 12   # the slowest shard takes ~6 min; a hang fails fast
+    timeout-minutes: 12   # a shard takes ~2 to 5 min; a hang fails fast
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -111,13 +125,11 @@ jobs:
           .venv/bin/pip install -q -c constraints.txt numpy   # the Imaging add-on's need (not core)
           python -m venv ~/.local/share/venvs/benlink
           ~/.local/share/venvs/benlink/bin/pip install -q "benlink @ git+https://github.com/khusmann/benlink@c4b9d22112402ea193d376f412bc028d1778fdb4"
-      - name: Public hygiene
-        if: matrix.shard == 1
-        run: python tests/public_hygiene_test.py
       - name: Test suite
         env:
           CHROME: /usr/bin/google-chrome
           LOGDIR: ${{ runner.temp }}/rr-suite
+          RR_ONLY: ${{ needs.plan.outputs.runs }}
           RR_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           RR_SENTINEL: 1   # decoy station state in the runner's HOME must survive the suite
         shell: bash      # -o pipefail: the suite's exit status, not tee's
@@ -138,24 +150,31 @@ jobs:
       - name: Logs of failed tests
         if: failure()
         run: bash tests/ci/failed_logs.sh "$RUNNER_TEMP/suite.txt" "$RUNNER_TEMP/rr-suite"
-  # The one required check: green only when lint, py312, macos and every
-  # shard passed, and every run reported a time. Warns (never fails) on a run that got much slower,
-  # a new run over 90 s, or shards that drifted apart (tests/ci/shard.py).
+  # The one required check: green only when lint, the plan and every shard
+  # passed, py312 and macos passed or were not planned, and every planned run
+  # reported a time. Warns (never fails) on a run that got much slower, a new
+  # run over 90 s, or shards that drifted apart (tests/ci/shard.py).
   tests:
-    needs: [lint, py312, macos, shard]
+    needs: [lint, plan, py312, macos, shard]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: |
+      - name: Every lane passed, or was not needed
+        run: |
           test "${{ needs.lint.result }}" = success
-          test "${{ needs.py312.result }}" = success
-          test "${{ needs.macos.result }}" = success
+          test "${{ needs.plan.result }}" = success
           test "${{ needs.shard.result }}" = success
+          test "${{ needs.py312.result }}" = "${{ needs.plan.outputs.py312 != '' && 'success' || 'skipped' }}"
+          test "${{ needs.macos.result }}" = "${{ needs.plan.outputs.macos != '' && 'success' || 'skipped' }}"
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
         with:
           pattern: durations-*
           path: ${{ runner.temp }}/durations
       - name: CI time budget
-        run: RR_LIST=1 bash tests/run_all.sh | python3 tests/ci/shard.py check "$RUNNER_TEMP"/durations/*/durations.tsv
+        env:
+          RUNS: ${{ needs.plan.outputs.runs }}
+        run: |
+          if [ -n "$RUNS" ]; then echo "$RUNS"; else RR_LIST=1 bash tests/run_all.sh; fi |
+            python3 tests/ci/shard.py check "$RUNNER_TEMP"/durations/*/durations.tsv

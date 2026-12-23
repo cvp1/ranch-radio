@@ -148,7 +148,7 @@ try:
         b.js("document.querySelector('#txl-use .chip[data-use=winlink]').click()")
         check("Winlink untouched by voice steps", b.js(f"({TEXT})('#txl-val')"), "20 m -33 dB")
         b.js("document.querySelector('#txl-use .chip[data-use=voice]').click()")
-        b.wait(f"({TEXT})('#txl-note').includes('not saved')")
+        b.wait(f"({TEXT})('#txl-note').includes('lost on restart')")
         check("the note says it in words", b.js(f"({TEXT})('#txl-note')"),
               "lost on restart (saving is off)")
         for _ in range(7):

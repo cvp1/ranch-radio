@@ -24,6 +24,7 @@ import aiohttp
 # Chrome that exits still fails at once, and one that never opens the port
 # fails here, later, with the same report (cdp_browser_test).
 START_S = 90
+CEILING_S = 30       # Browser.wait with no timeout of its own
 TAIL_LINES, TAIL_BYTES = 20, 4000  # how much of Chrome's stderr a failure shows
 
 
@@ -215,16 +216,25 @@ class Browser:
         self.call("Page.navigate", url=url)
         self.wait("!window.__rr_old && document.readyState === 'complete'")
 
-    def wait(self, expr, timeout=30):
-        # A ceiling, not a guess: returns as soon as expr holds.
-        end = time.time() + timeout
-        while time.time() < end:
+    def wait(self, expr, timeout=None):
+        """The value of expr as soon as it is true. With a timeout: None once
+        it has passed. Without one: something the page must reach, so CEILING_S
+        without it raises and names expr. (2026-12-22: such waits returned
+        None that nobody looked at; seven tests sat out 30 s each on a
+        condition that could never hold, and passed.)"""
+        end = time.time() + (CEILING_S if timeout is None else timeout)
+        while True:
             v = self.js(expr)
-            if v and not (isinstance(v, str) and v.startswith("JS error")):
-                return v
-            time.sleep(0.15)
-        v = self.js(expr)
-        return None if isinstance(v, str) and v.startswith("JS error") else v
+            if isinstance(v, str) and v.startswith("JS error"):
+                v = None
+            if v or v == {}:         # an element comes back by value as {}: it is there
+                return v or True
+            if time.time() >= end:
+                break
+            time.sleep(0.05)
+        if timeout is None:
+            raise AssertionError(f"the page never reached this in {CEILING_S} s: {expr}")
+        return v
 
     def screenshot(self, path):
         import base64

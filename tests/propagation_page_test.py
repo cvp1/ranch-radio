@@ -52,7 +52,7 @@ def run(unanswered=False):
             b.js("""(() => { const s = {...addons.data('propagation'), heard_checked: null, psk_checked: null,
                      heard_error: null, psk_error: null, bands: {}, psk: {}};
                      addons.event({t: 'addon', addon: 'propagation', state: s}); })()""")
-            b.wait("/Waiting for skywatch/.test(document.querySelector('.pg-board')?.textContent || '') || null")
+            b.wait("[...document.querySelectorAll('.pg-section')].some((s) => /Waiting for skywatch/.test(s.textContent))")
             return b.js("""(() => {
               const bands = [...document.querySelectorAll('.pg-section')].find((s) => s.querySelector('.pg-h')?.textContent.includes('Bands'));
               const t = (bands?.textContent || '').replace(/\\s+/g, ' ');

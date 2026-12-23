@@ -294,12 +294,19 @@ def mouse_click(x, y):
 
 
 def click(sel):
-    """A real click at the middle of the first match of `sel`, scrolled into view."""
-    xy = b.js(f"(() => {{ const e = document.querySelector({json.dumps(sel)}); if (!e) return null; "
-              "e.scrollIntoView({block: 'center'}); const r = e.getBoundingClientRect(); "
-              "return [r.x + r.width / 2, r.y + r.height / 2]; })()")
-    if not xy:
-        return False
+    """A real click at the middle of the first match of `sel`, scrolled into view
+    and at rest: a page still laying out moved it from under the click (CI, 2026-12-22)."""
+    xy, end = None, time.monotonic() + 5
+    while time.monotonic() < end:
+        was = xy
+        xy = b.js(f"(() => {{ const e = document.querySelector({json.dumps(sel)}); if (!e) return null; "
+                  "e.scrollIntoView({block: 'center'}); const r = e.getBoundingClientRect(); "
+                  "return [r.x + r.width / 2, r.y + r.height / 2]; })()")
+        if not xy:
+            return False
+        if xy == was:
+            break
+        time.sleep(0.1)
     mouse_click(*xy)
     return True
 
