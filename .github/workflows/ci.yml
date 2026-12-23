@@ -71,7 +71,10 @@ jobs:
   # bootstrap: it needs a GUI session a runner does not have (service.py).
   # The runner's resolver never answers reverse lookups (35 s each), so
   # nothing may call getfqdn() at import (webguard, 2026-11-26).
-  # Only when the change reaches what differs on a Mac (plan.py, MACOS).
+  # Only when the change reaches what differs on a Mac (plan.py, MACOS). Not in
+  # `tests`' needs: GitHub is often short of Macs, and a pull request waited
+  # over two hours for one (2026-12-22). Run these on a Mac before merging such
+  # a change (CONTRIBUTING.md); its result still shows here, and on main.
   macos:
     needs: plan
     if: needs.plan.outputs.macos != ''
@@ -151,11 +154,11 @@ jobs:
         if: failure()
         run: bash tests/ci/failed_logs.sh "$RUNNER_TEMP/suite.txt" "$RUNNER_TEMP/rr-suite"
   # The one required check: green only when lint, the plan and every shard
-  # passed, py312 and macos passed or were not planned, and every planned run
-  # reported a time. Warns (never fails) on a run that got much slower, a new
+  # passed, py312 passed or was not planned, and every planned run reported a
+  # time. Warns (never fails) on a run that got much slower, a new
   # run over 90 s, or shards that drifted apart (tests/ci/shard.py).
   tests:
-    needs: [lint, plan, py312, macos, shard]
+    needs: [lint, plan, py312, shard]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -166,7 +169,6 @@ jobs:
           test "${{ needs.plan.result }}" = success
           test "${{ needs.shard.result }}" = success
           test "${{ needs.py312.result }}" = "${{ needs.plan.outputs.py312 != '' && 'success' || 'skipped' }}"
-          test "${{ needs.macos.result }}" = "${{ needs.plan.outputs.macos != '' && 'success' || 'skipped' }}"
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
         with:

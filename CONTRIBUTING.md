@@ -56,6 +56,15 @@ much slower or faster, refresh the durations from a green CI run:
 gh run view <run-id> --log | python3 tests/ci/shard.py refresh
 ```
 
+The `macos` check runs when a change touches the installer, the updater,
+launchd or audio, but a merge doesn't wait for it: GitHub is often short of
+Macs. Before merging such a change, run those tests on a Mac (about 2 minutes,
+nothing real is touched):
+
+```sh
+bash tests/ci/run_list.sh $(python3 tests/ci/plan.py origin/main | sed -n 's/^  macos=//p')
+```
+
 CI also keeps a time budget. The `tests` check fails if any run reported no
 time. It warns, without failing, when a run takes 1.5 times its recorded time
 and at least 30 s more, when a new run takes over 90 s, or when the shards
