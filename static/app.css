@@ -988,6 +988,9 @@ html.pane:not(.pane-open) .txpanel { flex-direction: row; align-items: stretch; 
 html.pane:not(.pane-open) .txpanel > :is(.audio-row, .vol, #micl),
 html.pane:not(.pane-open) .txpanel > #txl:not(:has(#txl-tone.on)) { display: none; }
 html.pane:not(.pane-open) .txpanel .arm-row { flex: none; flex-direction: column; justify-content: center; align-items: flex-start; gap: 4px; }
+/* The transmit timer in PTT's corner (2026-12-23): under TUNE it made the row
+   a line taller at each transmission. (.txpanel, sticky, is its frame.) */
+html.pane:not(.pane-open) .tx-timer { position: absolute; top: 14px; right: 22px; z-index: 1; pointer-events: none; }
 html.pane:not(.pane-open) .txpanel .ptt { min-height: 48px; border-radius: 12px; flex-direction: row; gap: 10px; }
 html.pane:not(.pane-open) .txpanel .ptt-main { font-size: 18px; }
 /* That row stays in sight (2026-12-22): on a laptop's short screen the arm

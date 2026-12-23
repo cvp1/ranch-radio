@@ -361,7 +361,7 @@ try:
         const q = (s) => document.querySelector(s), out = [];
         for (const [on, off] of [
             [() => q('#btn-arm').setAttribute('aria-checked', 'true'), () => q('#btn-arm').setAttribute('aria-checked', 'false')],
-            [() => {{ document.body.classList.add('tx'); q('#b-tx').hidden = false; }}, () => {{ document.body.classList.remove('tx'); q('#b-tx').hidden = true; }}],
+            [() => {{ document.body.classList.add('tx'); q('#b-tx').hidden = false; txSince = performance.now() - 65000; tickTx(); }}, () => {{ document.body.classList.remove('tx'); q('#b-tx').hidden = true; txSince = 0; tickTx(); }}],
             [() => q('#t-tune').classList.add('on'), () => q('#t-tune').classList.remove('on')]]) {{
           on(); out.push([{hid}, {TOPS}, ['#tx-stop', '#btn-arm', '#t-tune', '#ptt'].every((s) => {{ const r = q(s).getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight; }})]); off();
         }}
