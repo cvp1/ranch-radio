@@ -299,8 +299,17 @@ function renderConn() {
   on($("#power-btn"), S.connected && ws);
 }
 
+// Before the first line: what the scope waits for. Opened while the radio
+// transmits (2026-12-23), it waits for the over to end, not for a fault.
+function scopeEmptyText() {
+  const text = S.tx ? "Transmitting: the scope starts on receive"
+    : $(".scope").classList.contains("audio-scope") ? "Listening for receive audio…" : "Waiting for scope data…";
+  if ($("#scope-empty").textContent !== text) $("#scope-empty").textContent = text;
+}
+
 function render() {
   document.body.classList.toggle("tx", !!S.tx);
+  scopeEmptyText();
   renderConn();
   renderFreq();
   $("#freq-b").textContent = fmtFreq(S.freq_b || 0);
@@ -1795,7 +1804,7 @@ function applyCaps() {
   $(".scope").classList.toggle("fixed-scope", !!CAPS.scope && !!CAPS.scope_fixed);
   wf3d.show();
   $(".scope-head .label").textContent = audioScope ? "Audio spectrum · passband" : "Spectrum";
-  $("#scope-empty").textContent = audioScope ? "Listening for receive audio…" : "Waiting for scope data…";
+  scopeEmptyText();
   audio.wantSpectrum = audioScope;
   audio.syncSocket();
   $(".sub-vfo").hidden = $("#btn-ab").hidden = $("#btn-swap").hidden = !has("vfo_b");
