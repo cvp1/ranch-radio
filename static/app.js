@@ -293,7 +293,7 @@ function renderConn() {
   const pill = $("#conn");
   let cls = "pill-ok", text = "Connected";
   if (!ws || ws.readyState !== 1) { cls = "pill-bad"; text = "Offline"; }
-  else if (!S.connected) { cls = "pill-wait"; text = "Radio not responding"; }
+  else if (!S.connected) { cls = "pill-wait"; text = S.radio_off ? "Radio off" : "Radio not responding"; }
   pill.className = `pill ${cls}`;
   pill.querySelector("b").textContent = text;
   on($("#power-btn"), S.connected && ws);
@@ -302,7 +302,7 @@ function renderConn() {
 // Before the first line: what the scope waits for. Opened while the radio
 // transmits (2026-12-23), it waits for the over to end, not for a fault.
 function scopeEmptyText() {
-  const text = S.tx ? "Transmitting: the scope starts on receive"
+  const text = S.radio_off ? "The radio is off" : S.tx ? "Transmitting: the scope starts on receive"
     : $(".scope").classList.contains("audio-scope") ? "Listening for receive audio…" : "Waiting for scope data…";
   if ($("#scope-empty").textContent !== text) $("#scope-empty").textContent = text;
 }

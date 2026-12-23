@@ -15,6 +15,7 @@ MODE_CODES = {v: k for k, v in MODES.items()}
 
 DEFAULT_STATE = {
     "connected": False,
+    "radio_off": False,   # it answers its port but refuses everything: switched off (civ.py)
     "freq": 14_074_000,
     "freq_b": 7_074_000,
     "mode": "USB",
