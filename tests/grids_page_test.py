@@ -13,6 +13,10 @@ and the browser's sound, speech and toasts counted instead of played.
             new missing square chimes once with a toast, the same one again
             does not, a worked square does not, another mode's does not
   voice     speaks the square spelled out, with band and mode
+  world     Show: World draws the 324 fields with their counts, north up; a
+            missing square on the air anywhere is listed and rings its field;
+            it never sounds (alerts stay Lower 48); a field opens to its 100
+            squares and back; Lower 48 comes back whole
 
     python3 tests/grids_page_test.py [screenshot-dir]
 """
@@ -145,6 +149,40 @@ try:
     check("voice: speaks the square spelled out", b.js("window.__said"), ["Wanted grid D M 5 3, 20 metres FT8"])
     if SHOTS:
         b.screenshot(os.path.join(SHOTS, "grids.png"))
+
+    b.js("document.querySelector('#g [data-mode=\"All\"]').click()")
+    setup("__impl.grids.hello(" + json.dumps({**SNAP, "cells": {**SNAP["cells"], "IB59": [["20m", "FT8", 0], ["40m", "FT8", 1]],
+                                                             "IO91": [["20m", "FT8", 1]], "IO83": [["20m", "SSB", 0]], "bad": [["20m", "FT8", 1]]}}) + ")")
+    b.js("window.__before = " + COUNTS + ".join('|')")
+    b.js("document.querySelector('#g [data-view=\"World\"]').click()")
+    N = "(f) => document.querySelector(`#g .gf[data-f=\"${f}\"] .n`)?.textContent ?? ''"
+    check("world: 324 fields, no Lower-48 lattice", b.js("[document.querySelectorAll('#g .gf').length, document.querySelectorAll('#g .gq').length]"), [324, 0])
+    check("  counts per field (worked); none in JO", b.js(f"['IO', 'IB', 'FN', 'JO'].map({N})"), ["2", "1", "1", ""])
+    Y = "(f) => Number(document.querySelector(`#g .gf[data-f=\"${f}\"] .bg`).getAttribute('y'))"
+    check("  north is up", b.js(f"(({Y})('IO')) < (({Y})('IB'))"), True)
+    setup(f"__impl.grids.event({heard(('IO92', 'G9ABC', '20m', 'FT8', -14), ('IO91', 'G9ABD', '20m', 'FT8', -3))})")
+    check("  a missing square on the air rings its field; a worked one isn't listed",
+          b.js("[[...document.querySelectorAll('#g .gf.air')].map((e) => e.dataset.f), [...document.querySelectorAll('#g .grids-missing li b')].map((e) => e.textContent)]"),
+          [["IO"], ["IO92"]])
+    check("  the count's shading has no outline of its own to hide that ring",
+          b.js("getComputedStyle(document.querySelector('#g .gf.air .fill')).stroke"), "none")
+    check("  and makes no sound: alerts are the Lower 48's", b.js(COUNTS + ".join('|') === window.__before"), True)
+    b.js("document.querySelector('#g [data-basis=\"confirmed\"]').click()")
+    check("  counting confirmed", b.js(f"['IO', 'IB'].map({N})"), ["1", "1"])
+    b.js("document.querySelector('#g [data-basis=\"worked\"]').click()")
+    if SHOTS:
+        b.screenshot(os.path.join(SHOTS, "grids-world.png"))
+    b.js("document.querySelector('#g .gf[data-f=\"IO\"]').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}))")
+    check("field: its 100 squares, by status", b.js(f"[document.querySelectorAll('#g .gq').length, ...['IO91', 'IO83', 'IO92'].map({CLS})]"), [100, "c", "w", "m"])
+    check("  98 missing, the one on the air first",
+          b.js("[document.querySelector('#g .grids-big b').textContent, document.querySelectorAll('#g .grids-missing li').length, document.querySelector('#g .grids-missing li b').textContent]"),
+          ["98", 98, "IO92"])
+    if SHOTS:
+        b.screenshot(os.path.join(SHOTS, "grids-field.png"))
+    b.js("document.querySelector('#g [data-back]').click()")
+    check("  back to the world", b.js("document.querySelectorAll('#g .gf').length"), 324)
+    b.js("document.querySelector('#g [data-view=\"Lower 48\"]').click()")
+    check("Lower 48 again: 488 squares, no fields", b.js("[document.querySelectorAll('#g .gq').length, document.querySelectorAll('#g .gf').length]"), [488, 0])
 finally:
     b.close()
     web.shutdown()

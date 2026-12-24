@@ -610,7 +610,7 @@ has an on/off switch on the page.
 | `logbook` | Your web logbook (Wavelog, Cloudlog) in a Logbook tab beside Propagation | a logbook with a web page |
 | `qso` | Log a phone or CW contact by hand: frequency and mode from the radio, the call looked up on QRZ, the POTA park filled from the spots; QSOs wait in the logbook sync until Wavelog and QRZ can be reached | the logbook sync (`logsync`); a QRZ XML subscription for name and QTH (login set from the tab) |
 | `logsync` | Every QSO JTDX logs, to Wavelog, QRZ and LoTW, with receipts and confirmations back; status on the Logbook tab | Wavelog's API key; QRZ's logbook key; TQSL with a password-free certificate |
-| `grids` | The grid squares you still need, by mode and band: the 488 Lower-48 squares (ARRL's FFMA set) worked, confirmed and missing, the missing ones on the air now, grids worked worldwide | the logbook sync (`logsync`) |
+| `grids` | The grid squares you still need, by mode and band: the 488 Lower-48 squares (ARRL's FFMA set) worked, confirmed and missing, the missing ones on the air now, and a World view by grid field | the logbook sync (`logsync`) |
 | `rose` | Where you're worked, by compass bearing: every QSO in the logbook on a 16-point rose from the grid you were in, lobe length the count, colour the mean SNR you were given (data modes); by band, mode and the last 1, 3 or 12 months; QSOs per band and the farthest station each way; a Range view splits each direction into distance rings (regional, one F2 hop, two hops, long haul, beyond); a Heard source draws where PSKReporter says your signal was heard, counted by the station as reports come in | the logbook sync (`logsync`); Heard also needs the `propagation` add-on's PSKReporter callsign |
 | `wavelog_cat` | Each radio's frequency and mode to Wavelog's live QSO form; Wavelog's spot clicks tune the radio (replaces WaveLogGate) | Wavelog's API key (the logsync one by default) |
 | `halow` | An OpenWrt Wi-Fi HaLow (802.11ah) bridge, such as one carrying cameras: its radios and networks, every station's signal, rates and retries, a map of the bridge and its stations (which way each link is proven, and the dBm the bridge hears each at; places from the host file) and of an OpenMANET mesh (`mesh`: its gate and nodes, read through the gate; each link with the dBm each end hears the other at), the box's health, a DHCP guard (a bridge on the main LAN must not hand out addresses), services and log; reboot, disconnect, channel, power, network name, on/off and service restarts, each shown as its exact command and run only when you confirm | SSH to the bridge with a key in its `/etc/dropbear/authorized_keys`; nothing installed on it |
@@ -1377,6 +1377,10 @@ tab.
     browser notification if allowed. It follows the mode and band you
     picked, sounds once per square, band and mode in half an hour, and never
     for what was already on the air when the page opened.
+  - Show: World draws the 324 grid fields (IO, IN, JA...) with how many
+    squares you have in each; click one for its 100 squares, named and marked
+    like the Lower 48, with the missing ones listed. Missing squares on the
+    air anywhere are ringed and listed. Alerts stay with the Lower 48.
 
   Read-only. Needs the logbook sync.
 
