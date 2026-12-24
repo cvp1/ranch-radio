@@ -14,6 +14,12 @@
 //             missing square someone is calling from right now; your own
 //             square outlined. Hover a square for what you have there.
 //   missing   the missing squares, on the air now first, then nearest first
+//   world     Show: World swaps the lattice for the 324 fields (IO, IN, JA...),
+//             each with how many of its 100 squares are done; click one for its
+//             squares, the same way as the Lower 48. Many squares are open sea,
+//             so the world has no "missing" total, only a field does. Alerts,
+//             the tab's dot and the card stay with the Lower 48: on HF nearly
+//             every decode is a new square somewhere.
 //   alert     off (the default), chime or voice: a missing square coming on
 //             the air (as the chips filter it) sounds once per square, band
 //             and mode per ALERT_AGAIN_MS, with a toast and, if the browser
@@ -38,7 +44,8 @@
   const CW = 22, CH = 14;                         // a square drawn 2:1 wide-ish: 2° of longitude, 1° of latitude, at ~35°N
   let body = null, api = null, snap = {};
   const pick = { mode: store.get("grids.mode", "All"), band: store.get("grids.band", "All"), basis: store.get("grids.basis", "worked"),
-                 alert: store.get("grids.alert", "off") };
+                 alert: store.get("grids.alert", "off"), view: store.get("grids.view", "Lower 48"), field: store.get("grids.field", "") };
+  const LETTERS = "ABCDEFGHIJKLMNOPQR", SQUARE = /^[A-R]{2}[0-9]{2}$/;
   const ALERT_AGAIN_MS = 30 * 60 * 1000;
   const alerted = new Map();                      // "grid|band|mode" -> when it last sounded (or was seen at page open)
 
@@ -105,12 +112,37 @@
     });
   }
 
+  const fieldSquares = (f) => new Set(Array.from({ length: 100 }, (_, i) => f + String(i).padStart(2, "0")));
+
+  // per field: squares worked, confirmed, and missing ones on the air now
+  function fields(st, air) {
+    const out = {}, at = (g) => (out[g.slice(0, 2)] = out[g.slice(0, 2)] || { w: 0, c: 0, air: [] });
+    for (const [g, s] of Object.entries(st)) if (SQUARE.test(g)) { at(g).w++; if (s === "c") at(g).c++; }
+    for (const g of Object.keys(air)) at(g).air.push(g);
+    return out;
+  }
+
+  // The world as its 324 fields, north up, 20° x 10° each (so 2:1)
+  function overview(fs, me) {
+    const W = 56, H = 28;
+    const cells = [...LETTERS].flatMap((lo, x) => [...LETTERS].map((la, y) => {
+      const f = lo + la, d = fs[f] || { w: 0, c: 0, air: [] }, n = pick.basis === "confirmed" ? d.c : d.w;
+      const tip = `${f}: ${d.w} of 100 squares worked, ${d.c} confirmed${d.air.length ? ` — missing, on the air: ${d.air.join(", ")}` : ""}`;
+      const X = x * W, Y = (17 - y) * H;
+      return `<g class="gf${n ? " some" : ""}${d.air.length ? " air" : ""}${me.startsWith(f) ? " me" : ""}" data-f="${f}" role="button" tabindex="0" aria-label="${esc(tip)}"><title>${esc(tip)}</title>` +
+        `<rect class="bg" x="${X + 1}" y="${Y + 1}" width="${W - 2}" height="${H - 2}" rx="3"/>` +
+        (n ? `<rect class="fill" x="${X + 1}" y="${Y + 1}" width="${W - 2}" height="${H - 2}" rx="3" fill-opacity="${(0.15 + 0.6 * Math.sqrt(n / 100)).toFixed(2)}"/>` : "") +
+        `<text x="${X + W / 2}" y="${Y + (n ? 12.5 : 17.5)}">${f}</text>${n ? `<text class="n" x="${X + W / 2}" y="${Y + 23}">${n}</text>` : ""}</g>`;
+    })).join("");
+    return `<svg class="grids-world" viewBox="0 0 ${18 * W} ${18 * H}" role="group" aria-label="The world's 324 grid fields: squares ${esc(pick.basis)} in each">${cells}</svg>`;
+  }
+
   function chips(list, cur, key, label) {
     return `<div class="grids-chips" role="group" aria-label="${esc(label)}"><span class="grids-k">${esc(label)}</span>` +
       list.map((v) => `<button class="chip chip-mini${v === cur ? " on" : ""}" data-${key}="${esc(v)}" aria-pressed="${v === cur}">${esc(v)}</button>`).join("") + "</div>";
   }
 
-  function lattice(l48, st, air, me) {
+  function lattice(l48, st, air, me, label = "The 488 Lower-48 grid squares, by status") {
     const pts = [...l48].map(gridXY);
     const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
     const y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
@@ -126,7 +158,7 @@
         `<rect x="${x + 0.5}" y="${y + 0.5}" width="${CW - 1}" height="${CH - 1}" rx="2"/>` +
         `<text x="${x + CW / 2}" y="${y + CH / 2 + 2}">${g}</text></g>`;
     }).join("");
-    return `<svg class="grids-lattice" viewBox="0 0 ${W} ${H}" role="img" aria-label="The 488 Lower-48 grid squares, by status">${cells}</svg>`;
+    return `<svg class="grids-lattice" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${cells}</svg>`;
   }
 
   window.addEventListener("rr-units", () => render());   // the page's distance unit changed
@@ -139,33 +171,48 @@
     if (!ms.includes(pick.mode)) pick.mode = "All";
     if (!bs.includes(pick.band)) pick.band = "All";
     const l48 = target(), st = status(pick.mode, pick.band);
-    const missing = new Set([...l48].filter((g) => !done(st[g])));
+    const world = pick.view === "World", field = world && /^[A-R]{2}$/.test(pick.field) ? pick.field : "";
+    const all = world && !field;                  // the overview: no list of what is missing, only what is on the air
+    const squares = field ? fieldSquares(field) : l48;
+    const missing = all ? { has: (g) => SQUARE.test(g) && !done(st[g]) } : new Set([...squares].filter((g) => !done(st[g])));
     const air = onAir(missing), me = (snap.me || "").slice(0, 4).toUpperCase(), here = centre(me);
-    const list = [...missing].map((g) => ({ g, km: here ? km(here, centre(g)) : null, air: air[g] }))
+    const list = (all ? Object.keys(air) : [...missing]).map((g) => ({ g, km: here ? km(here, centre(g)) : null, air: air[g] }))
       .sort((a, b) => (!!b.air - !!a.air) || ((a.km ?? 0) - (b.km ?? 0)) || a.g.localeCompare(b.g));
     const rows = tally(l48);
     const sel = rows.find((r) => r.mode === pick.mode) || rows[0];
     const scope = `${pick.mode === "All" ? "any mode" : pick.mode}, ${pick.band === "All" ? "any band" : pick.band}`;
 
+    const big = (n, t) => `<div class="grids-big"><b>${n}</b><span>${t}</span></div>`;
+    const mine = [...squares].map((g) => st[g]).filter(Boolean), fs = all ? fields(st, air) : {};
+    const head = all
+      ? big(sel.world_w, "squares worked") + big(sel.world_c, "confirmed") +
+        big(`${Object.values(fs).filter((f) => (pick.basis === "confirmed" ? f.c : f.w)).length}`, `of 324 fields ${esc(pick.basis)}<br>${esc(scope)}`)
+      : big(missing.size, `${field ? `of ${field}'s 100` : "Lower-48"} squares missing<br>${esc(scope)}, counting ${esc(pick.basis)}`) +
+        big(mine.filter((s) => s === "c").length, "confirmed") + big(mine.length, "worked");
+    const figure = all ? overview(fs, me) : lattice(squares, st, air, me, field ? `The 100 squares of field ${field}, by status` : undefined);
+    const legend = all
+      ? `<span><i class="f"></i>squares ${esc(pick.basis)} (the number; brighter is more)</span><span><i class="m"></i>none yet</span><span><i class="air"></i>a missing square on the air now</span><span><i class="me"></i>you (${esc(me || "?")})</span><span>Click a field for its squares.</span>`
+      : `<span><i class="c"></i>confirmed</span><span><i class="w"></i>worked, not confirmed</span>
+            <span><i class="m"></i>missing</span><span><i class="air"></i>missing, on the air now</span><span><i class="me"></i>you (${esc(me || "?")})</span>`;
+
     body.innerHTML = `<div class="grids">
       <div class="grids-bar">
+        ${chips(["Lower 48", "World"], world ? "World" : "Lower 48", "view", "Show")}
         ${chips(ms, pick.mode, "mode", "Mode")}
         ${chips(bs, pick.band, "band", "Band")}
         ${chips(["worked", "confirmed"], pick.basis, "basis", "Count")}
         ${chips(["off", "chime", "voice"], pick.alert, "alert", "Alert")}
       </div>
       <div class="grids-head">
-        <div class="grids-big"><b>${sel.miss}</b><span>Lower-48 squares missing<br>${esc(scope)}, counting ${esc(pick.basis)}</span></div>
-        <div class="grids-big"><b>${sel.c}</b><span>confirmed</span></div>
-        <div class="grids-big"><b>${sel.w}</b><span>worked</span></div>
+        ${head}
         <div class="grids-big"><b>${Object.keys(air).length}</b><span>missing, on the air now</span></div>
       </div>
       <div class="grids-main">
         <figure class="grids-map">
-          ${lattice(l48, st, air, me)}
+          ${field ? `<div class="grids-crumb"><button class="chip chip-mini" data-back>← World</button><b>${field}</b></div>` : ""}
+          ${figure}
           <figcaption class="grids-legend">
-            <span><i class="c"></i>confirmed</span><span><i class="w"></i>worked, not confirmed</span>
-            <span><i class="m"></i>missing</span><span><i class="air"></i>missing, on the air now</span><span><i class="me"></i>you (${esc(me || "?")})</span>
+            ${legend}
           </figcaption>
         </figure>
         <div class="grids-side">
@@ -176,13 +223,13 @@
               <td>${esc(r.mode)}</td><td>${r.c}</td><td>${r.w}</td><td><b>${r.miss}</b></td><td>${r.world_w} / ${r.world_c}</td></tr>`).join("")}</tbody>
           </table>
           <div class="grids-missing">
-            <div class="grids-k">Missing, ${esc(scope)}: ${list.length}${here ? " (nearest first)" : ""}</div>
+            <div class="grids-k">Missing${all ? " and on the air now" : field ? ` in ${field}` : ""}, ${esc(scope)}: ${list.length}${here ? " (nearest first)" : ""}</div>
             <ol>${list.map((x) => `<li class="${x.air ? "air" : ""}"><b>${x.g}</b>${x.km != null ? `<span>${esc(distU(x.km))}</span>` : ""}` +
               (x.air ? `<em>${esc(x.air.map((h) => `${h.call} ${h.band} ${h.mode} ${h.snr ?? ""}`).join(" · "))}</em>` : "") + "</li>").join("")}</ol>
           </div>
         </div>
       </div>
-      <p class="grids-note">${snap.qsos} QSOs in the logbook. Worked and confirmed come from the logbook sync (confirmed: LoTW or QRZ); the Lower 48 is ARRL's FFMA set of 488 squares.</p>
+      <p class="grids-note">${snap.qsos} QSOs in the logbook. Worked and confirmed come from the logbook sync (confirmed: LoTW or QRZ); the Lower 48 is ARRL's FFMA set of 488 squares.${world ? " Many squares are open sea with nobody in them. Alerts follow the Lower 48 only." : ""}</p>
     </div>`;
 
     const set = (k, v) => { pick[k] = v; store.set(`grids.${k}`, v); render(); };
@@ -192,6 +239,17 @@
     });
     body.querySelectorAll("[data-band]").forEach((el) => { el.onclick = () => set("band", el.dataset.band); });
     body.querySelectorAll("[data-basis]").forEach((el) => { el.onclick = () => set("basis", el.dataset.basis); });
+    const open = (f) => {
+      set("field", f);
+      body.querySelector(f ? "[data-back]" : `[data-f="${field}"]`)?.focus({ preventScroll: true });   // redrawn under the keyboard
+    };
+    body.querySelectorAll("[data-view]").forEach((el) => { el.onclick = () => { pick.field = ""; store.set("grids.field", ""); set("view", el.dataset.view); }; });
+    body.querySelectorAll("[data-f]").forEach((el) => {
+      el.onclick = () => open(el.dataset.f);
+      el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(el.dataset.f); } };
+    });
+    const back = body.querySelector("[data-back]");
+    if (back) back.onclick = () => open("");
     body.querySelectorAll("[data-alert]").forEach((el) => {
       el.onclick = () => {
         set("alert", el.dataset.alert);

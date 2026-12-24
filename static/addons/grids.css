@@ -20,6 +20,19 @@
 .grids-lattice .gq.air rect { stroke: var(--warm); stroke-width: 2; }
 .grids-lattice .gq.me rect { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 2 1.5; }
 .grids-lattice .gq:hover rect { stroke: var(--text); stroke-width: 1; }
+/* World: the 324 fields, then one field's 100 squares (.grids-lattice again) */
+.grids-world { width: 100%; height: auto; display: block; }
+.grids-world .gf { cursor: pointer; outline: none; }
+.grids-world .bg { fill: var(--ghost); stroke: var(--line); stroke-width: 0.75; }
+.grids-world .fill { fill: var(--accent); stroke: none; pointer-events: none; }
+.grids-world text { fill: var(--muted); stroke: none; font-size: 10px; font-weight: 500; text-anchor: middle; pointer-events: none; }
+.grids-world .some text { fill: var(--text); }
+.grids-world text.n { font-size: 9px; font-variant-numeric: tabular-nums; }
+.grids-world .gf.me .bg { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.grids-world .gf.air .bg { stroke: var(--warm); stroke-width: 2.5; }
+.grids-world .gf:hover .bg, .grids-world .gf:focus-visible .bg { stroke: var(--text); stroke-width: 2; }
+.grids-crumb { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.4rem; }
+.grids-legend i.f { background: var(--accent); opacity: 0.6; }
 .grids-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; margin-top: 0.4rem; color: var(--muted); font-size: 11.5px; }
 .grids-legend i { display: inline-block; width: 12px; height: 8px; margin-right: 0.3rem; border-radius: 2px; vertical-align: middle; background: var(--ghost); border: 1px solid var(--line); }
 .grids-legend i.c { background: rgba(var(--ok-rgb), 0.7); }
