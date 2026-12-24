@@ -8,13 +8,15 @@
 // and its band ("40m"; null when the radio isn't on an HF band).
 //
 // -> null when this radio has no switch configured (nothing is drawn), else
-//   {radio, current, label, unknown, since, note, options: [{id, label, on, works}],
+//   {radio, current, label, unknown, since, auto, follows, note, options: [{id, label, on, works}],
 //    bandOk, band,
 //    advice: {state, why, confidence, note, generated, kinds: [{kind, desc,
 //             sectors: [{from, to, pick, pickLabel, margin, differs, only}]}], differs,
 //             notModeled: [label]}}
 //   notModeled  this switch's antennas with no gain in the band (the fan on 30 m)
 //   only      the sector's pick is the one antenna modeled there: no comparison
+//   auto      the station assumed it from the band (by_band), nobody said so
+//   follows   this radio has a by_band rule: a set by hand lasts until the next band change
 //   unknown   no antenna known for this radio: the chip says so loudly
 //   bandOk    the current antenna lists this band (false: the QSO won't be stamped)
 //   advice.state  "ok" | "none" (no file, unreadable: why says) | "no-band"
@@ -35,6 +37,7 @@
       id, label: byId[id].label, on: id === current, works: !!band && byId[id].bands.includes(band) }));
     const out = {
       radio, current, label: cur ? cur.label : "unknown", unknown: !current, since: sw.since || null,
+      auto: !!(current && sw.auto), follows: !!sw.follows,
       note: antennas.note || null, options, band: band || null,
       bandOk: !!(cur && band && cur.bands.includes(band)),
       advice: { state: "none", why: "", confidence: "", note: "", generated: "", kinds: [], differs: 0, notModeled: [] },

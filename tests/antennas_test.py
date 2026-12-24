@@ -17,6 +17,11 @@ no JTDX, no destination is real, and nothing keys.
   stamp       the label when known, the band is the antenna's and the QSO
               started after the flip; nothing (with why) when unknown, off
               band, switched mid-QSO, or no logsync_radio with several radios
+  by_band     refusals name the field; a settled band change assumes the
+              band's antenna, timed at the change and marked auto; a band only
+              passed through, a restart, a repeat and a band with no rule move
+              nothing; a set by hand stands until the next band change
+  rigs        a QSO whose MY_RIG is another radio's never gets this one's antenna
   (logsync's record() stamping, and what each destination is handed, is
   logsync_test's: importing logsync here would tie this test to every
   logsync file, tests/affected_test.py)
@@ -107,6 +112,12 @@ for name, b, want in [
     ("no radios", block(radios={}), "antennas.radios"),
     ("a radio naming an antenna not listed", block(radios={"r1": ["efhw", "yagi"]}), "antennas.radios.r1: ['yagi']"),
     ("logsync_radio not a switch radio", block(logsync_radio="r9"), "antennas.logsync_radio"),
+    ("by_band for a radio with no switch", block(by_band={"r9": {"*": "efhw"}}), "antennas.by_band.r9"),
+    ("by_band on a band that isn't one", block(by_band={"r1": {"20M": "fan"}}), "antennas.by_band.r1.20M"),
+    ("by_band naming an antenna the switch lacks", block(by_band={"r1": {"20m": "yagi"}}), "antennas.by_band.r1.20m"),
+    ("by_band naming an antenna off its bands", block(by_band={"r1": {"30m": "fan"}}), "antennas.by_band.r1.30m"),
+    ("rigs that isn't text", block(rigs={"r1": 7}), "antennas.rigs"),
+    ("two rigs with one name", block(rigs={"r1": "X", "r2": "x"}), "antennas.rigs: two"),
     ("a relative advice_file", block(advice_file="out/a.json"), "antennas.advice_file"),
 ]:
     why = refuses(b)
@@ -211,6 +222,58 @@ st2 = A.State(two, HOME / "state5")
 check("stamp: several radios and no logsync_radio -> nothing", A.stamp(two, st2, qso(T_AFTER), "40m")[0], None)
 check("stamp: a QSO's own radio wins over logsync_radio", A.stamp(two, st2, qso(T_AFTER), "40m", radio="r2"),
       (None, "the r2's antenna is unknown"))
+
+# ================================================================ by_band and rigs
+
+bb = A.Config(block(by_band={"r1": {"20m": "fan", "*": "efhw"}}, rigs={"x6": "OpenX6X00"}), {"r1", "x6"})
+check("usual: the band's own, else *", [bb.usual("r1", b) for b in ("20m", "17m", "40m")], ["fan", "efhw", "efhw"])
+check("  * never names an antenna off its bands", bb.usual("r1", "160m"), None)
+check("  no rule, nothing", c.usual("r1", "20m"), None)
+check("refused: rigs naming a radio this host lacks", (refuses(block(rigs={"x6": "Z"}), {"r1"}) or "").startswith("antennas.rigs.x6"), True)
+sd = HOME / "state6"
+now = [1_800_000_000.0]
+st = A.State(bb, sd, clock=lambda: now[0])
+st.set("r1", "efhw")
+fo = A.Follow(bb, st, clock=lambda: now[0], settle=5)
+
+
+def settle(band, wait=6):
+    began = fo.see("r1", band)
+    now[0] += wait
+    return began, fo.due("r1")
+
+
+check("follow: the first band seen is no change", settle("20m"), (False, None))
+check("  the operator's antenna stands", st.current("r1")[0], "efhw")
+check("follow: 17 m, already on its antenna: no flip", settle("17m"), (True, None))
+t0 = now[0]
+check("follow: back to 20 m assumes the fan", settle("20m"), (True, ("efhw", "fan", "20m")))
+check("  timed at the band change, marked auto", (st.current("r1"), st.view()["r1"]["auto"]), (("fan", t0), True))
+check("  a fresh State keeps the mark", A.State(bb, sd).view()["r1"]["auto"], True)
+check("  the flip log says auto, a hand flip doesn't", [len(x.split("\t")) for x in (sd / A.FLIP_LOG).read_text().splitlines()], [4, 5])
+label, _ = A.stamp(bb, st, {**qso(dt.datetime.fromtimestamp(t0 + 1, dt.timezone.utc), "20m")}, "20m")
+check("  a QSO begun a second later is stamped", label, "40/20 m fan dipole")
+fo.see("r1", "17m")
+now[0] += 2
+check("follow: a band only passed through moves nothing", (fo.due("r1"), fo.see("r1", "20m"), fo.due("r1")), (None, False, None))
+now[0] += 10
+check("  not later either", (fo.due("r1"), st.current("r1")[0]), (None, "fan"))
+st.set("r1", "efhw")
+fo.by_hand("r1")
+check("by hand on 20 m: the EFHW stands while on the band", (settle("20m"), st.current("r1")[0], st.view()["r1"]["auto"]), ((False, None), "efhw", False))
+settle("40m")
+check("  the next change back to 20 m follows the band again", settle("20m")[1], ("efhw", "fan", "20m"))
+fo.see("r1", "17m")
+now[0] += 1
+fo.by_hand("r1")
+now[0] += 10
+check("by hand during a band change: theirs wins", (fo.due("r1"), st.current("r1")[0]), (None, "fan"))
+check("follow: off the HF bands, or a radio with no rule: nothing", (fo.see("r1", ""), fo.see("r9", "20m")), (False, False))
+check("rigs: a QSO made on a radio with no switch gets no antenna",
+      A.stamp(bb, st, {**qso(dt.datetime.fromtimestamp(now[0] + 9, dt.timezone.utc), "20m"), "MY_RIG": "openx6x00"}, "20m"),
+      (None, "it was on the x6, which has no antenna switch here"))
+check("  one with any other MY_RIG is still the logsync radio's",
+      A.stamp(bb, st, {**qso(dt.datetime.fromtimestamp(now[0] + 9, dt.timezone.utc), "20m"), "MY_RIG": "NET rigctl"}, "20m")[0], "40/20 m fan dipole")
 
 # ================================================================ advice
 
@@ -394,6 +457,21 @@ async def station_case():
     out["bad antenna"] = (stn.antennas.state.current("r1")[0], [m["level"] for m in op.sent if m["t"] == "notice"])
     st2, _ = stn.antenna_stamp(qso(dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=5)), "40m")
     out["stamp callback"] = st2
+    # by_band through the station's own watch: a radio's word in, every page told.
+    fs = S.Station({"radios": [RADIO], "antennas": block(by_band={"r1": {"20m": "fan", "*": "efhw"}})}, ARGS)
+    page = WS()
+    fs.clients |= {page}
+    fs.antennas.follow.settle = 0.05
+    fs.antennas.state.set("r1", "efhw")
+    w = fs.watches["r1"]
+    w._take_rig({"connected": True, "freq": 7074000})
+    w._take_rig({"freq": 14074000})
+    await asyncio.sleep(0.3)
+    out["follow: 40 to 20 m"] = (fs.antennas.state.current("r1")[0], [m["antennas"]["radios"]["r1"]["auto"] for m in page.sent if m["t"] == "antennas"])
+    w._take_rig({"connected": False})
+    w._take_rig({"freq": 7074000})
+    await asyncio.sleep(0.3)
+    out["follow: a disconnected radio moves nothing"] = fs.antennas.state.current("r1")[0]
     # Wired into logsync only with a block.
     seen = {}
 
@@ -432,6 +510,8 @@ check("station: the operator's set lands", r["operator set"], "fan")
 check("station: every page hears it", r["every page heard"], [["fan"], ["fan"]])
 check("station: an antenna the switch doesn't reach is a warning, nothing changes", r["bad antenna"], ("fan", ["warn"]))
 check("station: the stamp callback answers", r["stamp callback"], "40/20 m fan dipole")
+check("station: 40 to 20 m assumes the fan, and every page hears auto", r["follow: 40 to 20 m"], ("fan", [True]))
+check("station: a disconnected radio moves nothing", r["follow: a disconnected radio moves nothing"], "fan")
 check("station: logsync gets the stamp with a block", r["logsync gets the stamp"], True)
 check("station: no block, no stamp kwarg", r["no block: no stamp kwarg"], False)
 check("station: no block, hello has None", r["no block: hello has None"], None)
