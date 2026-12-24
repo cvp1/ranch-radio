@@ -13,6 +13,8 @@ The host file's block (station-level, optional; absent: nothing here runs):
                {"id": "fan", "label": "40/20 m fan dipole", "bands": ["40m", "20m"]}],
       "radios": {"ic7300": ["efhw", "fan"]},     # what each radio's switch reaches
       "logsync_radio": "ic7300",                 # the radio JTDX logs from (optional with one radio)
+      "by_band": {"ic7300": {"20m": "fan", "*": "efhw"}},  # assumed on a band change (optional)
+      "rigs": {"x6200": "OpenX6X00"},            # a QSO whose MY_RIG is this was on that radio (optional)
       "advice_file": "~/path/antenna-advice.json",  # the model's table (optional)
       "heard_file": "~/path/antenna-heard.json"     # where each antenna was heard (optional)
     }
@@ -20,12 +22,19 @@ The host file's block (station-level, optional; absent: nothing here runs):
 State, under the legacy state directory (~/.local/state/radio-remote/):
 antenna-state.json, {radio: {"antenna", "since"}}, written whole and
 renamed; antenna-flips.log, one tab-separated line per flip (UTC time,
-radio, from, to), rotated to .1 past FLIP_CAP lines. A missing, unreadable
+radio, from, to; a fifth field, "auto", on one by_band assumed), rotated to
+.1 past FLIP_CAP lines. A missing, unreadable
 or corrupt state file, or one naming an antenna this radio's switch no
 longer reaches, is "unknown": never a guessed antenna.
 
+by_band (2026-12-24) is the operator's own rule, not a reading of the switch:
+when the radio settles on another band the station assumes that band's
+antenna, says "auto" wherever it shows it, and a set by hand stands until
+the next band change (Follow).
+
     Config(block, radio_ids=None)   raises ValueError naming the field
     State(cfg, state_dir)           current(radio), set(radio, antenna), view()
+    Follow(cfg, state)              see(radio, band), by_hand(radio), due(radio)
     stamp(cfg, state, fields, band) -> (label | None, why | None)
     load_advice(path)               -> (advice | None, why | None)
     view(cfg, state, advice)        the pages' view (advice without its patterns)
@@ -48,6 +57,7 @@ ADVICE_MAX_BYTES = 1 << 20        # the model's table and the compass's patterns
 HEARD_MAX_BYTES = 2 << 20         # the measured layer: ~370 kB with three antennas (2026-12-21)
 HF_BANDS = ("160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m")
 PATH_KINDS = ("dx", "regional")
+FOLLOW_SETTLE_S = 5.0             # a band must hold this long to count: turning past one moves nothing
 SECTORS = 12                      # 0-360 degrees in 30 degree sectors
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 # MY_ANTENNA is an ADIF String: ASCII 32-126. A label is what lands in the log.
@@ -64,7 +74,7 @@ class Config:
     def __init__(self, b, radio_ids=None):
         if not isinstance(b, dict):
             raise ValueError("antennas must be an object")
-        unknown = set(b) - {"list", "radios", "logsync_radio", "advice_file", "heard_file"}
+        unknown = set(b) - {"list", "radios", "logsync_radio", "by_band", "rigs", "advice_file", "heard_file"}
         if unknown:
             raise ValueError(f"antennas: unknown key(s) {', '.join(sorted(unknown))}")
         lst = b.get("list")
@@ -118,8 +128,61 @@ class Config:
         if lr is not None and lr not in self.radios:
             raise ValueError(f"antennas.logsync_radio = {lr!r}: not one of antennas.radios")
         self.logsync_radio = lr                     # None: several radios and none named: no QSO is stamped
+        self.by_band = self._by_band(b.get("by_band"))
+        self.rigs = self._rigs(b.get("rigs"), radio_ids)
         self.advice_file = _path(b, "advice_file")
         self.heard_file = _path(b, "heard_file")
+
+
+    def _by_band(self, v):
+        """{radio: {band or "*": antenna}}: the antenna assumed on a band."""
+        if v is None:
+            return {}
+        if not isinstance(v, dict):
+            raise ValueError("antennas.by_band: {\"<radio>\": {\"<band>\" or \"*\": \"<antenna id>\"}}")
+        for rid, rule in v.items():
+            where = f"antennas.by_band.{rid}"
+            if rid not in self.radios:
+                raise ValueError(f"{where}: not one of antennas.radios")
+            if not isinstance(rule, dict) or not rule:
+                raise ValueError(f"{where}: {{\"<band>\" or \"*\": \"<antenna id>\"}}, at least one")
+            for band, aid in rule.items():
+                if band != "*" and band not in HF_BANDS:
+                    raise ValueError(f"{where}.{band}: not \"*\" or a band from {', '.join(HF_BANDS)}")
+                if aid not in self.radios[rid]:
+                    raise ValueError(f"{where}.{band} = {aid!r}: not an antenna the {rid}'s switch reaches")
+                if band != "*" and band not in self.by_id[aid]["bands"]:
+                    raise ValueError(f"{where}.{band} = {aid!r}: that antenna isn't listed for {band}")
+        return {rid: dict(rule) for rid, rule in v.items()}
+
+    @staticmethod
+    def _rigs(v, radio_ids):
+        """{radio: the MY_RIG its QSOs carry}."""
+        if v is None:
+            return {}
+        if not isinstance(v, dict) or not all(isinstance(x, str) and x.strip() for x in v.values()):
+            raise ValueError("antennas.rigs: {\"<radio>\": \"<the MY_RIG its QSOs carry>\"}")
+        for rid in v:
+            if radio_ids is not None and rid not in radio_ids:
+                raise ValueError(f"antennas.rigs.{rid}: no radio {rid!r} in this host file")
+        names = [x.strip().lower() for x in v.values()]
+        if len(set(names)) != len(names):
+            raise ValueError("antennas.rigs: two radios with one MY_RIG")
+        return {rid: x.strip() for rid, x in v.items()}
+
+    def usual(self, radio, band):
+        """The antenna by_band assumes for radio on band, or None: no rule,
+        or "*" names an antenna not listed for the band."""
+        rule = self.by_band.get(radio) or {}
+        if band in rule:
+            return rule[band]
+        aid = rule.get("*")
+        return aid if aid and band in self.by_id[aid]["bands"] else None
+
+    def radio_of(self, fields):
+        """The radio a QSO's MY_RIG names (rigs), or None: it names none."""
+        rig = str(fields.get("MY_RIG") or "").strip().lower()
+        return next((r for r, name in self.rigs.items() if rig and name.lower() == rig), None)
 
 
 def _path(b, key):
@@ -147,7 +210,8 @@ def _iso(t):
 
 
 class State:
-    """The antenna each radio is on, as the operator last said. Read once at
+    """The antenna each radio is on, as the operator last said (or by_band
+    assumed: "auto"). Read once at
     start; written whole (temp file + rename) on every change."""
 
     def __init__(self, cfg, state_dir=STATE_DIR, clock=time.time, cap=FLIP_CAP):
@@ -178,7 +242,7 @@ class State:
                 continue
             a, since = e.get("antenna"), e.get("since")
             if a in opts and isinstance(since, (int, float)) and not isinstance(since, bool) and since > 0:
-                self.cur[rid] = {"antenna": a, "since": float(since)}
+                self.cur[rid] = {"antenna": a, "since": float(since), **({"auto": True} if e.get("auto") is True else {})}
             elif a is not None:
                 self.note = (f"antenna state for {rid} names {a!r}, which its switch doesn't reach now: "
                              f"unknown until set")
@@ -188,8 +252,9 @@ class State:
         e = self.cur.get(radio)
         return (e["antenna"], e["since"]) if e else (None, None)
 
-    def set(self, radio, antenna):
-        """The operator flipped radio's switch to antenna. Raises ValueError
+    def set(self, radio, antenna, auto=False, at=None):
+        """The operator flipped radio's switch to antenna (auto: by_band
+        assumed it, from the band change at `at`). Raises ValueError
         for a radio or antenna the block doesn't allow. Returns (from, to);
         a set to the antenna already on is no flip and writes nothing."""
         if radio not in self.cfg.radios:
@@ -199,9 +264,9 @@ class State:
         old, _ = self.current(radio)
         if old == antenna:
             return old, antenna
-        now = self.clock()
+        now = self.clock() if at is None else at
         new = {r: dict(e) for r, e in self.cur.items()}
-        new[radio] = {"antenna": antenna, "since": now}
+        new[radio] = {"antenna": antenna, "since": now, **({"auto": True} if auto else {})}
         os.makedirs(self.dir, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".antenna-state.")
         try:
@@ -218,10 +283,10 @@ class State:
             raise
         self.cur = new
         self.note = None
-        self._flip(now, radio, old, antenna)
+        self._flip(now, radio, old, antenna, auto)
         return old, antenna
 
-    def _flip(self, now, radio, old, new):
+    def _flip(self, now, radio, old, new, auto=False):
         """One line in the flip log; past cap lines it moves to .1 first."""
         if self._lines is None:
             try:
@@ -233,16 +298,65 @@ class State:
             os.replace(self.flips, self.flips + ".1")
             self._lines = 0
         with open(self.flips, "a") as f:
-            f.write(f"{_iso(now)}\t{radio}\t{old or 'unknown'}\t{new}\n")
+            f.write(f"{_iso(now)}\t{radio}\t{old or 'unknown'}\t{new}{chr(9) + 'auto' if auto else ''}\n")
         self._lines += 1
 
     def view(self):
-        """{radio: {"options", "current", "since"}} for the pages."""
+        """{radio: {"options", "current", "since", "auto", "follows"}} for the
+        pages. auto: by_band assumed it; follows: the radio has a by_band rule."""
         out = {}
         for rid, opts in self.cfg.radios.items():
             a, since = self.current(rid)
-            out[rid] = {"options": list(opts), "current": a, "since": _iso(since)}
+            out[rid] = {"options": list(opts), "current": a, "since": _iso(since),
+                        "auto": bool(a and self.cur[rid].get("auto")), "follows": rid in self.cfg.by_band}
         return out
+
+
+class Follow:
+    """by_band's rule applied: when a radio settles on another band, the
+    antenna is assumed to be that band's. The switch itself is not read. The
+    first band seen after a start is only where the radio is, not a change;
+    a set by hand stands until the band next changes."""
+
+    def __init__(self, cfg, state, clock=time.time, settle=FOLLOW_SETTLE_S):
+        self.cfg, self.state, self.clock, self.settle = cfg, state, clock, settle
+        self.band = {}                    # radio -> the band it settled on
+        self.new = {}                     # radio -> (band, when first seen): not settled yet
+
+    def see(self, radio, band):
+        """The radio is on band (None: off the HF bands, or not known, which
+        changes nothing). True when a new band began: ask due() after settle."""
+        if radio not in self.cfg.by_band or band not in HF_BANDS:
+            return False
+        if self.band.setdefault(radio, band) == band:
+            self.new.pop(radio, None)     # still there, or back before it settled
+            return False
+        if self.new.get(radio, (None,))[0] == band:
+            return False
+        self.new[radio] = (band, self.clock())
+        return True
+
+    def by_hand(self, radio):
+        """The operator just set the antenna: a band change under way is
+        theirs, and the rule leaves it alone."""
+        band, _ = self.new.pop(radio, (None, None))
+        if band:
+            self.band[radio] = band
+
+    def due(self, radio):
+        """(from, to, band) when a settled band change moved the antenna, else
+        None. The flip is timed at the band change, so a QSO begun right after
+        it is stamped."""
+        band, at = self.new.get(radio, (None, 0))
+        if band is None or self.clock() - at < self.settle:
+            return None
+        del self.new[radio]
+        self.band[radio] = band
+        to = self.cfg.usual(radio, band)
+        if to is None or to == self.state.current(radio)[0]:
+            return None
+        old, _ = self.state.set(radio, to, auto=True, at=at)
+        return old, to, band
 
 
 # ---------------------------------------------------------------- stamping
@@ -260,13 +374,17 @@ def qso_time(fields):
 
 def stamp(cfg, state, fields, band, radio=None):
     """The MY_ANTENNA for a QSO, or (None, why). radio: the QSO's own radio
-    when the caller knows it, else the block's logsync_radio. Nothing is
-    stamped (a wrong label is worse than none) when: no radio; that radio's
+    when the caller knows it, else the one its MY_RIG names (rigs), else the
+    block's logsync_radio. Nothing is
+    stamped (a wrong label is worse than none) when: no radio; that radio
+    has no switch here; its
     antenna is unknown; the antenna was switched after the QSO started; or
     the QSO's band is not one that antenna is listed for."""
-    radio = radio or cfg.logsync_radio
+    radio = radio or cfg.radio_of(fields) or cfg.logsync_radio
     if not radio:
         return None, "antennas.logsync_radio is not set (several radios)"
+    if radio not in cfg.radios:
+        return None, f"it was on the {radio}, which has no antenna switch here"
     a, since = state.current(radio)
     if a is None:
         return None, f"the {radio}'s antenna is unknown"

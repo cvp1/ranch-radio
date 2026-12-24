@@ -384,6 +384,8 @@ class RadioWatch:
         if new:
             self.rig.update(new)
             self.station.rig_changed()
+            if "freq" in new or "connected" in new:
+                self.station.antenna_follow(self.radio, self.rig)
             if "tx" in new or "connected" in new:
                 self.station.radio_tx_changed(self.radio)
 
@@ -1088,8 +1090,9 @@ class Station:
         try:
             A = _antennas_module()
             c = A.Config(block, {r.id for r in self.radios})
-            self.antennas = SimpleNamespace(A=A, cfg=c, state=A.State(c), advice=A.Advice(c.advice_file),
-                                            heard=A.Heard(c.heard_file))
+            st = A.State(c)
+            self.antennas = SimpleNamespace(A=A, cfg=c, state=st, follow=A.Follow(c, st),
+                                            advice=A.Advice(c.advice_file), heard=A.Heard(c.heard_file))
             if self.antennas.state.note:
                 log.warning("antennas: %s", self.antennas.state.note)
         except Exception as e:
@@ -1139,7 +1142,31 @@ class Station:
             return
         if old != new:
             log.info("antennas: %s switched %s -> %s", radio, old or "unknown", new)
+        self.antennas.follow.by_hand(radio)
         self._broadcast(json.dumps({"t": "antennas", "antennas": self.antennas_view()}))
+
+    def antenna_follow(self, radio, rig):
+        """A radio's frequency moved: on another band, by_band's antenna is
+        assumed once the band has held (antennas.Follow). Never raises into
+        the watch, and nothing goes to the radio."""
+        a = self.antennas
+        if a is None or not rig.get("connected") or not rig.get("freq"):
+            return
+        if a.follow.see(radio.id, (band_of(rig["freq"]) or "").replace(" ", "")):
+            asyncio.get_running_loop().call_later(a.follow.settle + 0.05, self._antenna_due, a, radio.id)
+
+    def _antenna_due(self, a, rid):
+        if a is not self.antennas:
+            return                            # the block was reloaded meanwhile
+        try:
+            moved = a.follow.due(rid)
+        except OSError as e:
+            log.error("antennas: state write: %s", type(e).__name__)
+            self.notice(f"Antenna not changed for the new band: the state file couldn't be written ({type(e).__name__}).", "warn")
+            return
+        if moved:
+            log.info("antennas: %s on %s: assumed %s -> %s (by_band)", rid, moved[2], moved[0] or "unknown", moved[1])
+            self._broadcast(json.dumps({"t": "antennas", "antennas": self.antennas_view()}))
 
     def antenna_stamp(self, fields, band):
         """logsync's MY_ANTENNA for a JTDX QSO (antennas.stamp)."""

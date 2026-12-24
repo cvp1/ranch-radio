@@ -1584,7 +1584,8 @@ const station = (() => {
   // The HF antennas are switched by a mechanical coax switch the computer
   // can't read: the operator says which one is connected, per radio, here.
   // The chip in the focus radio's entry says what the station believes
-  // (UNKNOWN loudly when it doesn't know: nothing is guessed); its panel
+  // (UNKNOWN loudly when it doesn't know; "auto" when it assumed the band's
+  // usual antenna, the host file's by_band); its panel
   // sets it (antenna_set, operator-only: a read-only page is refused by the
   // station) and shows the model's pick by compass sector for the radio's
   // band, marking the sectors where the other antenna is modeled better.
@@ -1608,7 +1609,7 @@ const station = (() => {
     btn.hidden = !v;
     if (!v) { if (antPop.open && antPop.radio === r.id) antOpen(null); return; }
     const cached = stationOffline();
-    const text = cached ? "ANT · cached" : v.unknown ? "ANT ?" : `Ant ${v.label}`;
+    const text = cached ? "ANT · cached" : v.unknown ? "ANT ?" : `Ant ${v.label}${v.auto ? " · auto" : ""}`;
     if (btn.textContent !== text) btn.textContent = text;
     btn.classList.toggle("unknown", v.unknown);
     btn.classList.toggle("offband", !v.unknown && !!v.band && !v.bandOk);
@@ -1616,6 +1617,7 @@ const station = (() => {
     const t = cached ? "Last recorded switch and model cached · station offline"
       : v.unknown ? `The ${r.name}'s antenna is unknown: say which one the switch is on (QSOs get no MY_ANTENNA until then)`
       : !v.bandOk && v.band ? `The ${r.name} is on the ${v.label}, which isn't listed for ${v.band}: QSOs here get no MY_ANTENNA`
+      : v.auto ? `Assumed from the band${v.since ? ` at ${v.since.slice(11, 16)} UTC` : ""}: the ${r.name}'s usual antenna here is the ${v.label}. Click if the switch is on another`
       : `The ${r.name} is on the ${v.label}${v.since ? ` (since ${v.since.slice(11, 16)} UTC)` : ""}: click to change it or see the model's advice`;
     if (btn.title !== t) btn.title = t;
     btn.setAttribute("aria-expanded", String(antPop.open && antPop.radio === r.id));
@@ -1663,7 +1665,10 @@ const station = (() => {
     if (cached) pop.append(el("div", "ap-warn", "Switch and model cached · station offline"));
     pop.append(el("div", `ap-now${v.unknown ? " unknown" : ""}`, v.unknown
       ? "UNKNOWN: say which antenna the switch is on. Until then no QSO is stamped."
-      : `On the ${v.label}${v.since ? ` since ${v.since.slice(0, 16).replace("T", " ")} UTC` : ""}`));
+      : `${v.auto ? "Assumed: the" : "On the"} ${v.label}${v.since ? ` since ${v.since.slice(0, 16).replace("T", " ")} UTC` : ""}`));
+    if (v.follows) pop.append(el("div", "hint", v.auto
+      ? "Picked from the band; the switch can't be read. Is it on another? Say so here: that lasts until the next band change."
+      : "A band change picks that band's usual antenna again."));
     if (v.note) pop.append(el("div", "ap-warn", v.note));
     const opts = el("div", "ap-opts");
     opts.setAttribute("role", "group");
@@ -1673,7 +1678,7 @@ const station = (() => {
       b.type = "button";
       b.setAttribute("aria-pressed", String(o.on));
       b.disabled = cached;
-      b.title = cached ? "Station offline" : o.on ? "The switch is here now"
+      b.title = cached ? "Station offline" : o.on ? (v.auto ? "Assumed from the band" : "The switch is here now")
         : `I switched the ${r.name} to the ${o.label}${v.band && !o.works ? ` (not listed for ${v.band})` : ""}`;
       b.onclick = () => {
         if (o.on) return;

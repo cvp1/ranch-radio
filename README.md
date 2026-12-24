@@ -1473,9 +1473,19 @@ it a distance chart: each antenna's projected first hop, and where it has actual
   printable ASCII, up to 64 characters) and the ADIF `bands` it works.
 - `radios`: which antennas each radio's switch reaches. `logsync_radio`: the
   radio JTDX logs from (not needed with one radio).
+- `by_band` (optional): your usual antenna per band, e.g.
+  `{"ic7300": {"20m": "fan", "*": "efhw"}}` (`*`: every other band that antenna
+  lists). When that radio settles on another band (5 s), the station assumes the
+  band's antenna, times the flip at the band change, and marks it **auto** on the
+  chip and in the flip log (a fifth field). It is your rule, not a reading: the
+  switch still can't be seen. An antenna you set by hand stands until the next
+  band change; a restart changes nothing.
+- `rigs` (optional): `{"x6200": "OpenX6X00"}`, the `MY_RIG` another radio's QSOs
+  carry. Such a QSO gets that radio's antenna, or none when it has no switch
+  here, never the `logsync_radio`'s.
 - Until you set it, a radio's antenna is **unknown** and the chip says so;
   so does a state file that is missing, unreadable or names an antenna the
-  switch no longer reaches. Nothing is guessed.
+  switch no longer reaches. Nothing is guessed without a `by_band` rule.
 - A QSO is stamped only when the antenna is known, was switched before the
   QSO started, and lists the QSO's band; otherwise it logs without
   `MY_ANTENNA` and the station's log says why. QSOs typed on the QSO tab are

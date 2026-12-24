@@ -40,6 +40,18 @@ test("unknown is said as unknown; nothing differs and the band is not ok", () =>
   assert.ok(v.advice.kinds.every((k) => k.sectors.every((s) => !s.differs)));
 });
 
+test("an antenna assumed from the band says auto; one set by hand, or none, doesn't", () => {
+  const a = view("fan");
+  Object.assign(a.radios.r1, { auto: true, follows: true });
+  const v = RRUI.antennaAdvice({ antennas: a, radio: "r1", band: "20m" });
+  assert.deepEqual([v.auto, v.follows], [true, true]);
+  const h = RRUI.antennaAdvice({ antennas: view("fan"), radio: "r1", band: "20m" });
+  assert.deepEqual([h.auto, h.follows], [false, false]);
+  const n = view(null);
+  n.radios.r1.auto = true;
+  assert.equal(RRUI.antennaAdvice({ antennas: n, radio: "r1", band: "20m" }).auto, false);
+});
+
 test("a current antenna the list no longer has is unknown, never guessed", () => {
   const v = antennaAdvice({ antennas: view("gone"), radio: "r1", band: "40m" });
   assert.equal(v.unknown, true);
