@@ -316,7 +316,9 @@
     if (m.state === "sending") return "sending";
     if (m.state === "queued") return "queued (one at a time per station)";
     if (m.state === "cancelled") return "cancelled";
-    return m.state + (m.state === "failed" || m.state === "rejected" ? why : "");
+    // "failed" alone read as "not sent" for messages that had gone out six times (2026-12-25).
+    if (m.state === "failed") return m.tries ? `sent, ${m.why || "no ack"}` : m.why || "never sent";
+    return m.state + (m.state === "rejected" ? why : "");
   }
   function why() {
     if (!mst) return "hub not answering";
@@ -540,7 +542,7 @@
 
   // ---------- start
 
-  window.aprsPage = { poll, openDetail, stations, objects, showTab, openThread, closeThread, msgStatus, loadThreads };   // for the page tests
+  window.aprsPage = { poll, openDetail, stations, objects, showTab, openThread, closeThread, msgStatus, loadThreads, stateText };   // for the page tests
   loadMe().then(() => { showTab(location.hash.slice(1)); poll(); msgStatus(); loadThreads(); });
   setInterval(poll, POLL_MS);
   setInterval(() => { if (!$("aprs-messages").hidden) loadMessages(); else loadThreads(); }, 15000);

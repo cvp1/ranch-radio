@@ -282,7 +282,7 @@ class Engine:
             if row["state"] in ("pending", "sending") and row["first_sent"] is not None and now >= row["deadline"]:
                 await self._finish(row, "failed", why=f"no ack after {row['tries']} tr{'y' if row['tries'] == 1 else 'ies'}")
             elif row["first_sent"] is None and row["state"] == "pending" and now >= row["t"] + DEADLINE_S:
-                await self._finish(row, "failed", why=f"never sent: {self.last_pause or 'paused'}")
+                await self._finish(row, "failed", why=f"never sent: {self.last_pause or row['why'] or 'paused'}")
         why = self.pause_why()
         self.last_pause = why
         due = self._due(now)
@@ -300,8 +300,14 @@ class Engine:
         if self.acks_due and self.effective == "full":
             await self._send_ack(*self.acks_due.popleft()[1:])
             return
+        full = self.hub.gate.msg_full() if due else None
         for row, n in due:
             await self._skip_passed(row, n, now)
+            if full:                          # keep its place: asking the gate would back it off
+                waiting = f"slot {n + 1} not sent: {full}"
+                if row["why"] != waiting:
+                    await self._save(row, why=waiting)
+                continue
             await self._send_msg(row, n)
             return
 
@@ -312,7 +318,7 @@ class Engine:
 
     def _due(self, now):
         """[(row, slot)] that may transmit now: the first active message per
-        addressee, unsent, or in a slot not yet used."""
+        addressee, unsent, or in a slot not yet used; unsent ones first."""
         out, seen = [], set()
         for row in sorted(self.out.values(), key=lambda r: r["id"]):
             if row["dst"] in seen:
@@ -328,6 +334,11 @@ class Engine:
             if now >= row["deadline"] or row["next_try"] > now:
                 continue
             out.append((row, self._slot(row, now)))
+        # First tries before retries, oldest first within each. By id alone, older
+        # messages' retries took both sends of every minute, and the last of five
+        # messages composed together waited 6 minutes, then never went at all
+        # (2026-12-23).
+        out.sort(key=lambda d: (d[0]["first_sent"] is not None, d[0]["id"]))
         return out
 
     async def _skip_passed(self, row, n, now):
