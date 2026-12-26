@@ -14,7 +14,8 @@ The host file's block (station-level, optional; absent: nothing here runs):
       "radios": {"ic7300": ["efhw", "fan"]},     # what each radio's switch reaches
       "logsync_radio": "ic7300",                 # the radio JTDX logs from (optional with one radio)
       "by_band": {"ic7300": {"20m": "fan", "*": "efhw"}},  # assumed on a band change (optional)
-      "rigs": {"x6200": "OpenX6X00"},            # a QSO whose MY_RIG is this was on that radio (optional)
+      "rigs": {"x6200": "OpenX6X00"},            # a QSO whose MY_RIG is this was on that radio (optional);
+                                                 # with several radios not named here, the one that keyed during it
       "advice_file": "~/path/antenna-advice.json",  # the model's table (optional)
       "heard_file": "~/path/antenna-heard.json"     # where each antenna was heard (optional)
     }
