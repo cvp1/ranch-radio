@@ -472,6 +472,26 @@ async def station_case():
     w._take_rig({"freq": 7074000})
     await asyncio.sleep(0.3)
     out["follow: a disconnected radio moves nothing"] = fs.antennas.state.current("r1")[0]
+    # Two radios a log can't tell apart: the one that keyed during the QSO.
+    R2 = {**RADIO, "id": "r2", "name": "R2", "web": RADIO["web"] + 1}
+    two = S.Station({"radios": [RADIO, R2], "antennas": block(radios={"r1": ["efhw", "fan"], "r2": ["efhw", "fan"]}, logsync_radio="r1")}, ARGS)
+    two.antennas.state.set("r1", "efhw")
+    two.antennas.state.set("r2", "fan")
+    q = qso(dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=1))
+    late = lambda: two.watches["r2"].__setattr__("keyed_at", two.watches["r2"].keyed_at + 5)
+    out["alike: neither keyed"] = two.antenna_stamp(q, "40m")
+    two.watches["r2"]._take_rig({"connected": True, "tx": False})
+    out["alike: receiving is not keyed"] = two.watches["r2"].keyed_at
+    two.watches["r2"]._take_rig({"tx": True})
+    out["alike: keyed before it only"] = two.antenna_stamp(q, "40m")[0]
+    late()
+    out["alike: r2 keyed"] = two.antenna_stamp(q, "40m")
+    two.watches["r1"].keyed_at = two.watches["r2"].keyed_at
+    out["alike: both keyed"] = two.antenna_stamp(q, "40m")
+    named = S.Station({"radios": [RADIO, R2], "antennas": block(radios={"r1": ["efhw", "fan"], "r2": ["efhw", "fan"]}, logsync_radio="r1", rigs={"r2": "OTHER"})}, ARGS)
+    named.antennas.state.set("r1", "efhw")
+    named.antennas.state.set("r2", "fan")
+    out["one unnamed: as before"] = (named.antenna_stamp(q, "40m")[0], named.antenna_stamp({**q, "MY_RIG": "OTHER"}, "40m")[0])
     # Wired into logsync only with a block.
     seen = {}
 
@@ -512,6 +532,12 @@ check("station: an antenna the switch doesn't reach is a warning, nothing change
 check("station: the stamp callback answers", r["stamp callback"], "40/20 m fan dipole")
 check("station: 40 to 20 m assumes the fan, and every page hears auto", r["follow: 40 to 20 m"], ("fan", [True]))
 check("station: a disconnected radio moves nothing", r["follow: a disconnected radio moves nothing"], "fan")
+check("alike: neither radio keyed: unstamped, and says why", r["alike: neither keyed"], (None, "it could be on r1 or r2: neither seen keyed during it"))
+check("alike: a receiving radio isn't keyed", r["alike: receiving is not keyed"], None)
+check("alike: keyed only before the QSO doesn't count", r["alike: keyed before it only"], None)
+check("alike: the radio that keyed during it, not logsync_radio", r["alike: r2 keyed"], ("40/20 m fan dipole", None))
+check("alike: both keyed: unstamped", r["alike: both keyed"], (None, "it could be on r1 or r2: both seen keyed during it"))
+check("one radio unnamed in rigs: stamped as before", r["one unnamed: as before"], ("80 m EFHW", "40/20 m fan dipole"))
 check("station: logsync gets the stamp with a block", r["logsync gets the stamp"], True)
 check("station: no block, no stamp kwarg", r["no block: no stamp kwarg"], False)
 check("station: no block, hello has None", r["no block: hello has None"], None)

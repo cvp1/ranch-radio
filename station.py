@@ -319,6 +319,7 @@ class RadioWatch:
         self.station, self.radio = station, radio
         self.state = {"armed": False, "codec_db": None, "id": None, "modem": None}
         self.rig = {}                  # RIG keys from the radio's hello and state changes; {} until a hello
+        self.keyed_at = None           # when it was last seen keyed: which radio a QSO was on (antenna_stamp)
         self.seen = False              # a hello has been read since the radio appeared
         self.tx = {}                   # {"tx_allowed", "tx_stopped"} from its hello and STOP TX; {} until a hello
         self._task = None
@@ -382,6 +383,8 @@ class RadioWatch:
         the radio is doing (RIG) is passed on."""
         new = {k: d[k] for k in self.RIG if k in d and d[k] != self.rig.get(k)}
         if new:
+            if new.get("tx") or (self.rig.get("tx") and "tx" in new):
+                self.keyed_at = time.time()       # both edges: an over that began before a QSO still counts in it
             self.rig.update(new)
             self.station.rig_changed()
             if "freq" in new or "connected" in new:
@@ -1169,11 +1172,22 @@ class Station:
             self._broadcast(json.dumps({"t": "antennas", "antennas": self.antennas_view()}))
 
     def antenna_stamp(self, fields, band):
-        """logsync's MY_ANTENNA for a JTDX QSO (antennas.stamp)."""
+        """logsync's MY_ANTENNA for a JTDX QSO (antennas.stamp). Two radios
+        behind this station's rigctl ports look alike in a log (Nexus names
+        both "NET rigctl"): the QSO is then the one's that keyed during it,
+        and unstamped when none or both did."""
         a = self.antennas
         if a is None:
             return None, "no antennas block"
-        return a.A.stamp(a.cfg, a.state, fields, band)
+        radio = a.cfg.radio_of(fields)
+        alike = [r for r in a.cfg.radios if r not in a.cfg.rigs]
+        if radio is None and len(alike) > 1:
+            t = a.A.qso_time(fields)
+            keyed = [r for r in alike if t is not None and r in self.watches and (self.watches[r].keyed_at or 0) >= t]
+            if len(keyed) != 1:
+                return None, f"it could be on {' or '.join(keyed or alike)}: {'both' if keyed else 'neither'} seen keyed during it"
+            radio = keyed[0]
+        return a.A.stamp(a.cfg, a.state, fields, band, radio=radio)
 
     async def restart_logsync(self, block):
         """The settings changed: stop the sync, start it on the new block.
