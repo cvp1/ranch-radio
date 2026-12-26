@@ -138,6 +138,12 @@ try:
     check("Resend: back in compose, not sent", (b.js("document.querySelector('#msg-to').value"),
           b.js("document.querySelector('#msg-text').value"), sent(radio, "are you on")), ("W7TST", "are you on", 1))
 
+    # A message that went out but got no ack isn't shown as one that never went.
+    states = b.js("[{tries: 3, why: 'no ack after 3 tries'}, {tries: 1, why: null}, {tries: 0, why: 'never sent: the radio is not connected'}]"
+                  ".map((m) => aprsPage.stateText({dir: 'out', state: 'failed', ...m}))")
+    check("a failed message says whether it was sent", states,
+          ["sent, no ack after 3 tries", "sent, no ack", "never sent: the radio is not connected"])
+
     # Delete one message, then archive.
     b.js("(() => { const t = document.querySelector('#msg-text'); t.value = ''; t.dispatchEvent(new Event('input')); })()")
     click_in_row(b, "cq", "m-del")

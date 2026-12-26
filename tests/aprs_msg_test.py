@@ -807,10 +807,31 @@ async def t_gate_refusal_backs_off():
         await r.close()
 
 
+async def t_first_tries_before_retries():
+    r = await rig()
+    try:
+        rows = [await r.eng.compose(c, "batch") for c in ("W7TST", "K7XYZ", "KA1A", "KB1B", "KC1C")]
+        start, n = clock.t, len(r.radio.frames)
+        await r.run_until(start + 150)
+        first = {}
+        for t, raw in r.radio.frames[n:]:
+            first.setdefault(Frame.decode(raw).tnc2().split("::")[1][:9].strip(), t - start)
+        check("five composed together, 2/min: each has its first try", list(first), ["W7TST", "K7XYZ", "KA1A", "KB1B", "KC1C"])
+        check("  the last within 2.5 minutes", first.get("KC1C", 1e9) <= 150, True)
+        await r.run_until(start + 1700, step=2)
+        got = [await r.row(x["id"]) for x in rows]
+        check("  and the older ones still get retries", all(g["tries"] >= 3 for g in got), True)
+        times = [t for t, _ in r.radio.frames[n:]]
+        check("  never more than 2 in any minute", max(sum(1 for u in times if t <= u < t + 60) for t in times), 2)
+    finally:
+        await r.close()
+
+
 async def main():
     for t in (t_acking, t_not_acked, t_matching, t_retry_slots, t_hold_skips_slots, t_blocked_slot_later,
               t_t0_is_first_send, t_one_per_addressee, t_gate_reserves, t_pauses, t_races, t_restart_mid_retry,
-              t_restart_cooldown, t_modes, t_firmware_readout, t_is_never_acked, t_contract, t_msgno, t_cancel, t_gate_refusal_backs_off):
+              t_restart_cooldown, t_modes, t_firmware_readout, t_is_never_acked, t_contract, t_msgno, t_cancel, t_gate_refusal_backs_off,
+              t_first_tries_before_retries):
         if os.environ.get("ONLY") and os.environ["ONLY"] not in t.__name__:
             continue
         print(f"--- {t.__name__}")

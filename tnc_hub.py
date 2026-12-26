@@ -342,6 +342,15 @@ class TxGate:
                     f"; {used:.1f} s used, this frame {air:.1f} s)")
         return None
 
+    def msg_full(self):
+        """Why no APRS message may go this moment for the per-minute message
+        limit, or None. The engine asks before it picks one, so the next free
+        send goes to its first choice, not to whichever isn't backing off."""
+        self._prune(now())
+        if sum(1 for _, c, _ in self.sent if c == "msg") >= self.msg_per_min:
+            return f"message rate limit ({self.msg_per_min}/min)"
+        return None
+
     def record(self, f: Frame, raw: bytes, cls="app"):
         air = ui_airtime_s(len(raw), self.txdelay_ms) if cls in UI_CLASSES else 0.0
         self.sent.append((now(), cls, air))
