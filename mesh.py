@@ -70,13 +70,16 @@ MESSAGES_KEEP = 300
 TEXT_MAX_BYTES = 200          # Meshtastic's payload is 233 bytes; apps cap text near 200
 # wait before restarting the bridge, growing while it can't reach the node
 RESTART_S = tuple(float(x) for x in os.environ.get("MESH_RESTART_S", "5,15,60").split(","))
-# A link that stays connected but passes nothing on: restart the bridge ONCE per
-# silent spell, before /healthz (addons/mesh.py SILENT_S, 30 min) would call it.
+# A link that stays connected but passes nothing on: restart the bridge, first
+# before /healthz (addons/mesh.py SILENT_S, 30 min) would call it.
 # Seen live 2026-11-22 (5 h) and 2026-11-30 (a Bluetooth link to a
 # LongFast node, 40 min, while the radio itself was still hearing nodes); a
-# restart of the bridge alone brought it back. Not repeated: a node that stays
-# silent after one restart is a real fault, and the health line says so.
+# restart of the bridge alone brought it back. Repeated while the spell lasts,
+# with a growing wait (silent_wait: 20, 20, 40, then every 60 min): on 2026-12-28
+# the one restart came before the radio itself was fixed, and the bridge then
+# held a dead link until someone killed it. The health line stays up meanwhile.
 SILENT_RESTART_S = float(os.environ.get("MESH_SILENT_RESTART_S", "1200"))
+SILENT_RESTART_MAX_S = float(os.environ.get("MESH_SILENT_RESTART_MAX_S", "3600"))
 SILENT_CHECK_S = float(os.environ.get("MESH_SILENT_CHECK_S", "60"))
 COMPACT_AT = 4 * MESSAGES_KEEP  # log records before the file is rewritten to the kept messages
 NODE_ID = re.compile(r"^![0-9a-f]{8}$")
@@ -356,6 +359,7 @@ class MeshEngine:
         self.last_rx = None           # when the bridge last passed on a packet (addons/mesh.py degraded: a silent link)
         self.quiet_since = None       # set when the silence watch restarted the bridge: the spell's start,
                                       # so the restart doesn't reset /healthz's count; cleared by a packet
+        self.silent_restarts = 0      # how many times this silent spell has restarted it; cleared by a packet
         self._silence_task = None
         self.error = None
         self.info = None
@@ -430,14 +434,20 @@ class MeshEngine:
             except TimeoutError:
                 self.proc.kill()
 
+    def silent_wait(self):
+        """How long a connected link may pass nothing on before the next restart:
+        SILENT_RESTART_S, growing by as much with each restart that didn't help,
+        up to SILENT_RESTART_MAX_S."""
+        return min(SILENT_RESTART_S * max(self.silent_restarts, 1), max(SILENT_RESTART_MAX_S, SILENT_RESTART_S))
+
     def silent_restart_due(self, now):
-        """True when the link is connected, has passed nothing on for
-        SILENT_RESTART_S, and this silent spell has not been restarted yet."""
-        if self.quiet_since is not None or not self.connected:
+        """True when the link is connected and has passed nothing on for
+        silent_wait(), counted from its last (re)connect or packet."""
+        if not self.connected:
             return False
         if self.proc is None or self.proc.returncode is not None:
             return False
-        return now - max(self.changed, self.last_rx or 0) >= SILENT_RESTART_S
+        return now - max(self.changed, self.last_rx or 0) >= self.silent_wait()
 
     async def _silence_watch(self):
         while not self._closing:
@@ -445,10 +455,12 @@ class MeshEngine:
             now = time.time()
             if not self.silent_restart_due(now):
                 continue
-            start = max(self.changed, self.last_rx or 0)
-            log.warning("mesh bridge on %s: connected but no packets for %d min; restarting it once",
-                        self.cmd[2], (now - start) // 60)
-            self.quiet_since = start
+            if self.quiet_since is None:   # a later restart keeps the spell's own start
+                self.quiet_since = max(self.changed, self.last_rx or 0)
+            self.silent_restarts += 1
+            log.warning("mesh bridge on %s: connected but no packets for %d min; restarting it (restart %d; "
+                        "the next in %d min if still silent)", self.cmd[2], (now - self.quiet_since) // 60,
+                        self.silent_restarts, self.silent_wait() // 60)
             self.error = "connected but passing nothing on; restarted"
             try:
                 self.proc.kill()      # _supervise starts it again
@@ -580,7 +592,7 @@ class MeshEngine:
         elif ev == "rx":
             rx = {"from": m["from"], "t": time.time(), **{k: m.get(k) for k in RX_FIELDS}}
             self.last_rx = rx["t"]
-            self.quiet_since = None   # the silent spell is over: a later one may be restarted again
+            self.quiet_since, self.silent_restarts = None, 0   # the silent spell is over: the next starts afresh
             self.stats.packet(rx)
             self._send({"rx": rx})
             self._health_soon()
