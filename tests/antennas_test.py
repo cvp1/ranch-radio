@@ -403,6 +403,24 @@ for label, mut, want in (
     check(f"heard: {label} -> refused with why", (d0, want in (why or "")), (None, True))
 check("heard: not JSON -> why", A.load_heard(heard_file("nj.json", "{nope")), (None, "the heard file can't be read (JSONDecodeError)"))
 check("heard: no file -> why", A.load_heard(str(HOME / "nope.json")), (None, "the heard file is not there"))
+# the test results riding in the heard file (trial)
+def trial_raw(**over):
+    r = {"n": 9, "typical": 2000, "far": 8000, "max": 12000}
+    band = {"range": {"loop": {"spotted": {**r, "hours": 3, "sectors": [r] + [None] * 11, "days": [{"day": "2026-12-28", **r}]}, "heard": None}},
+            "tests": [], "history": [], "correction": None}
+    return heard_raw(trial={"version": 1, "generated": "g", "note": "n", "bands": {"20m": {**band, **over}, "2m": {}}})
+
+
+hd, why = A.load_heard(heard_file("t.json", trial_raw()))
+check("trial: loads; only HF bands; a sector without data is None",
+      (why, hd["trial_error"], list(hd["trial"]["bands"]), hd["trial"]["bands"]["20m"]["range"]["loop"]["spotted"]["sectors"][:2]),
+      (None, None, ["20m"], [{"n": 9, "typical": 2000, "far": 8000, "max": 12000}, None]))
+check("trial: absent -> None, no error", [A.load_heard(heard_file("nt.json", heard_raw()))[0][k] for k in ("trial", "trial_error")], [None, None])
+for label, over in (("a day that is no date", {"history": [{"day": "<i>", "n": 1, "model": 1, "corrected": 1}]}),
+                    ("a number that is text", {"history": [{"day": "2026-12-28", "n": 1, "model": "6", "corrected": 1}]}),
+                    ("too few sectors", {"correction": {"loop": []}}), ("tests missing", {"tests": None})):
+    hd, why = A.load_heard(heard_file("tb.json", trial_raw(**over)))
+    check(f"trial: {label} -> only the trial is lost, with why", (why, hd["trial"], bool(hd["trial_error"]), list(hd["bands"])), (None, None, True, ["20m"]))
 hw = A.Heard(heard_file("live.json", heard_raw()))
 d, why = A.compass(c, st, pat_adv, hw)
 check("compass(): the heard layer rides along", (why, d["heard_error"], d["heard"]["since"]), (None, None, "2026-12-17T02:59:33Z"))
