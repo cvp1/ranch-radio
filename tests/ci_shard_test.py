@@ -87,6 +87,21 @@ slow = min((n for n in base if 15 <= base[n] <= 40), key=lambda n: (-base[n], n)
 rc, out = run_check({**base, slow: base[slow] * 3}, "slower")
 check("check: a run 3x its recorded time warns, and only that",
       (rc, [l.split()[:2] for l in out]), (0, [["WARNING", slow]]))
+# ci.yml's own command, on both layouts download-artifact leaves (a lone
+# artifact goes straight into the path: #344's one-shard plan failed on it).
+step = (ROOT / ".github" / "workflows" / "ci.yml").read_text().split("- name: CI time budget", 1)[1]
+script = step.split("run: |\n", 1)[1]
+for label, files in (("one shard", {"durations.tsv": "ci_shard_test"}),
+                     ("two shards", {"durations-1/durations.tsv": "ci_shard_test", "durations-2/durations.tsv": slow}),
+                     ("no times at all", {})):
+    rt = tmp / label.replace(" ", "-")
+    (rt / "durations").mkdir(parents=True)
+    for f, n in files.items():
+        (rt / "durations" / f).parent.mkdir(exist_ok=True)
+        (rt / "durations" / f).write_text(f"{n} {base[n]}\n")
+    r = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=ROOT, capture_output=True, text=True,
+                       env={**env, "RUNNER_TEMP": str(rt), "RUNS": "\n".join(files.values()) or "ci_shard_test"})
+    check(f"ci.yml's time budget step, {label}: {'passes' if files else 'fails'}", r.returncode == 0, bool(files))
 rc, out = run_check({k: v for k, v in base.items() if k != "ci_shard_test"}, "missing")
 check("check: a run with no time fails the gate",
       (rc, any(l.startswith("ERROR ci_shard_test") for l in out)), (1, True))

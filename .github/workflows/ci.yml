@@ -175,8 +175,10 @@ jobs:
           pattern: durations-*
           path: ${{ runner.temp }}/durations
       - name: CI time budget
+        # find, not a glob: download-artifact puts each file in its artifact's own
+        # folder, but a lone artifact (a one-shard plan) straight into path.
         env:
           RUNS: ${{ needs.plan.outputs.runs }}
         run: |
           if [ -n "$RUNS" ]; then echo "$RUNS"; else RR_LIST=1 bash tests/run_all.sh; fi |
-            python3 tests/ci/shard.py check "$RUNNER_TEMP"/durations/*/durations.tsv
+            python3 tests/ci/shard.py check $(find "$RUNNER_TEMP/durations" -name durations.tsv)
