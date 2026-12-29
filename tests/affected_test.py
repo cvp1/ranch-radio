@@ -104,6 +104,9 @@ OTHER = ["packet_messages_manage_page_test", "packet_messages_page_test", "packe
 check("the radio page's script: every page test that opens that page", [n for n in page if n not in app and n not in OTHER], [])
 theme = affected.select(["static/theme.js"])
 check("a script every page loads: every page test", [n for n in page if n not in theme], [])
+cmp_ = affected.select(["static/compass.html", "static/compass.js"])
+check("the compass page: its own test, not every test that runs a station",
+      ("compass_page_test" in cmp_, [n for n in ("station_page_test", "winlink_page_test", "wall_page_test") if n in cmp_]), (True, []))
 st = affected.select(["static/station.js"])
 check("the station page's script: its page tests, not those of a radio server alone",
       ("station_page_test" in st, "operate_page_test" in st, "tx_level_page_test" in st, "mesh_page_test" in st), (True, True, False, False))
