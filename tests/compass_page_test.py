@@ -20,7 +20,12 @@ only reads. Checks:
      first-hop ring per shown antenna; the measured layer's dots per kind,
      its key with counts, hours and "thin" under 30; hover names the grid;
      a broken heard file costs only the dots (the page says why)
-  9. the advice file without patterns (re-read on change): the page says
+  9. the test results (the heard file's trial block): a measured arc per
+     sector with enough stations; the range and test tables, each result
+     beside the model's; the two day-by-day charts and which predicts better;
+     Corrected moves the traces with the model kept faint; a band without
+     them, and a broken block, lose only this part
+  10. the advice file without patterns (re-read on change): the page says
      why, and /compass/data is 404 with the reason
 
     python3 tests/compass_page_test.py [screenshot-dir]
@@ -102,6 +107,20 @@ def heard():
                 "fan": {"counts": {"spotted": 12, "heard": 40, "worked": 0}, "squares": {"spotted": 1, "heard": 1, "worked": 0},
                         "hours": {"spotted": 2, "heard": 2},
                         "points": [pt("DM79", 20, 900, 12, 40, 0)]}}}}
+
+
+def trial():
+    """The heard file's test results: the loop measured on 20 m in one sector, one test, two days of history."""
+    rch = lambda n, km: {"n": n, "typical": km // 2, "far": km, "max": km + 1000}
+    rng = lambda km: {**rch(60, km), "hours": 5, "sectors": [None] * 1 + [rch(50, km)] + [None] * 10,
+                      "days": [{"day": "2026-12-25", **rch(30, km - 500)}, {"day": "2026-12-28", **rch(40, km)}]}
+    res = {"n": 90, "db": 2.0, "lo": 1.4, "hi": 2.6, "model": 2.1}
+    cor = lambda c: [{"correction_db": c, "sd_db": 3.0, "receivers": 20, "days": 1, "basis": "early"}] * 12
+    return {"version": 1, "generated": "2026-12-28T22:00:00Z", "note": "Test block.", "bands": {"20m": {
+        "range": {"loop": {"spotted": rng(8000), "heard": None}, "fan": {"spotted": rng(4000), "heard": None}},
+        "tests": [{"a": "fan", "b": "loop", "spotted": {**res, "days": [{"day": "2026-12-28", **res}]}, "heard": {**res, "db": -0.3, "lo": -0.9, "hi": 0.2, "days": []}}],
+        "history": [{"day": "2026-12-25", "n": 90, "model": 6.0, "corrected": 6.2}, {"day": "2026-12-28", "n": 95, "model": 6.01, "corrected": 6.47}],
+        "correction": {"efhw": cor(0.5), "fan": cor(-1.0), "loop": cor(3.0)}}}}
 
 
 ADV = os.path.join(TMP, "antenna-advice.json")
@@ -272,6 +291,44 @@ try:
     b.js("[...document.querySelectorAll('#cp-views button')].find((x) => x.textContent === 'Charts').click()")
     b.js("document.querySelector('#cp-units button[data-v=\"km\"]').click()")
     check("   back to km", b.js("document.querySelector('#cp-elevs button[data-v=\"3\"] .hop').textContent"), "~3,200 km")
+
+    # 9. the test results
+    check("9. no trial block: no tests section, no Gain pick",
+          b.js("[document.querySelector('#cp-tests').hidden, document.querySelector('#cp-gainbox').hidden]"), [True, True])
+    json.dump({**heard(), "trial": trial()}, open(HRD, "w"))
+    b.goto(f"{BASE}/compass?band=20m&token={TOKEN}")
+    check("   the measured arcs: one per antenna with stations there",
+          (b.wait("!document.querySelector('#cp-tests').hidden && 'ok'", 10),
+           b.js("[...document.querySelectorAll('#cp-dist path[data-far]')].map((p) => p.dataset.far)")), ("ok", ["fan", "loop"]))
+    CELLS = "(id) => [...document.querySelectorAll(`#${id} tbody tr`)].map((r) => [...r.children].map((c) => c.textContent))"
+    check("   the range table: the model's first hop beside the measured range; an antenna without says so",
+          b.js(f"({CELLS})('cp-range')"),
+          [["80 m EFHW", "~3,200 km", "too few stations yet"],
+           ["40/20 m fan dipole", "~3,200 km", "2,000 km", "4,000 km", "5,000 km", "60", "5"],
+           ["20 m delta loop", "~3,200 km", "4,000 km", "8,000 km", "9,000 km", "60", "5"]])
+    check("   the test table: measured beside the model; a range across zero is a tie",
+          b.js(f"({CELLS})('cp-ab')"), [["20 m delta loop vs 40/20 m fan dipole", "+2.0 dB", "+2.1 dB", "90", "−0.3 dB (tie)", "+2.1 dB", "90"]])
+    check("   two day-by-day charts, no label past the edge; the correction is not oversold",
+          (b.js("[...document.querySelectorAll('.cp-trend')].map((s) => s.querySelectorAll('polyline').length)"),
+           b.js("[...document.querySelectorAll('.cp-trend')].every((s) => [...s.querySelectorAll('text')].every((t) => { const q = t.getBBox(); return q.x >= 0 && q.x + q.width <= 540; }))"),
+           b.js("document.querySelector('#cp-verdict').textContent")),
+          ([2, 2], True, "The correction does not beat the model yet; go by the model (6.47 against 6.01 dB)."))
+    LOOP = "document.querySelector('#cp-chart polyline[data-ant=\"loop\"]').getAttribute('points')"
+    model = b.js(LOOP)
+    b.js("document.querySelector('#cp-gains button[data-v=\"corrected\"]').click()")
+    check("   Corrected: the trace moves, the model alone stays as a faint line where it was",
+          (b.js(LOOP) != model, b.js("document.querySelector('#cp-chart polyline[data-model=\"loop\"]').getAttribute('points')") == model), (True, True))
+    shot("tests")
+    b.js("[...document.querySelectorAll('#cp-bands button')].find((x) => x.textContent === '40m').click()")
+    check("   40 m has none: the section and the pick go, the traces are the model's",
+          b.js("[document.querySelector('#cp-tests').hidden, document.querySelector('#cp-gainbox').hidden, document.querySelectorAll('#cp-chart polyline[data-model]').length]"),
+          [True, True, 0])
+    bad = trial(); bad["bands"]["20m"]["history"][0]["model"] = "<b>6"
+    json.dump({**heard(), "trial": bad}, open(HRD, "w"))
+    b.goto(f"{BASE}/compass?band=20m&token={TOKEN}")
+    check("   a broken block: the dots stay, the page says why",
+          (b.wait("document.querySelectorAll('#cp-dist circle[data-grid]').length === 3 && 'ok'", 10), b.js("document.querySelector('#cp-tests').hidden"),
+           b.js("[...document.querySelectorAll('#cp-notes li')].some((l) => l.textContent.startsWith('No test results: '))")), ("ok", True, True))
     open(HRD, "w").write("{not json")
     b.goto(f"{BASE}/compass?band=20m&token={TOKEN}")
     check("   a broken heard file: no dots, the rings stay, the page says why",
@@ -280,10 +337,10 @@ try:
            b.js("[...document.querySelectorAll('#cp-notes li')].some((l) => l.textContent.includes(\"No measured layer: the heard file can't be read\"))")),
           ("ok", [], True, True))
 
-    # 9. no patterns
+    # 10. no patterns
     json.dump(advice(with_patterns=False), open(ADV, "w"))
     st, d = get(f"/compass/data?token={TOKEN}")
-    check("9. no patterns: 404 with the reason", (st, d.get("error")),
+    check("10. no patterns: 404 with the reason", (st, d.get("error")),
           (404, "the advice file has no patterns (re-export it from the model)"))
     b.goto(f"{BASE}/compass?token={TOKEN}")
     check("   the page says why", b.wait("!document.querySelector('#cp-err').hidden && "

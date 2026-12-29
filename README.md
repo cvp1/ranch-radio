@@ -1524,6 +1524,15 @@ it a distance chart: each antenna's projected first hop, and where it has actual
   reads it (by mtime, like the advice file); something else writes it (the
   author's: spots and decodes credited by `antenna-flips.log`, QSOs by their
   `MY_ANTENNA`). Missing or misshapen: the rings stay, the page says why.
+  An optional `trial` block in the same file adds **measured against the
+  model**: a solid arc per 30° on the distance chart (one station in ten was
+  farther), a table of each antenna's range beside its first hop, every
+  antenna-against-antenna test beside what the model predicted, both charted
+  by day, and a **Gain** pick, Model or Corrected (the model moved by those
+  tests). The page says whether the correction predicts a new day better than
+  the model alone. Per band: `range` (antenna → `spotted` / `heard`),
+  `tests`, `history` and `correction`; `antennas.py` `_trial()` has the shape.
+  A misshapen block loses only this part.
   The **Units** toggle (km / mi) is the station-wide pick, so every tab
   follows it; rings and first hops are rounded in the unit shown.
 - Changing the antenna is operator-only; a read-only page sees it.
