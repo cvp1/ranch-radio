@@ -236,7 +236,9 @@ def _ui_helper_owners(c):
 
 
 SERVES = {"server.py": {"index.html"}, "tnc_hub.py": {"packet.html"},
-          "station.py": {"station.html", "compass.html", "index.html"}}   # the station frames the radio's page
+          "station.py": {"station.html", "index.html"}}   # the station frames the radio's page
+# The compass is a page of its own that no other page frames: only a test that goes to /compass opens it
+# (2026-12-28: compass.html picked every test that runs a station).
 LAYOUT = re.compile(r"getBoundingClientRect|getClientRects|getComputedStyle|elementFromPoint|offset(?:Width|Height|Top|Left|Parent)"
                     r"|client(?:Width|Height)|scroll(?:Width|Height|Top|IntoView)|dispatchMouse")
 
@@ -259,6 +261,8 @@ def _opens(test, idx, memo):
     out = {page for srv, pages in SERVES.items() if srv in reach for page in pages}
     for f in [f for f in reach if f.startswith("tests/") and f.endswith(".py")]:
         out |= {f"{n}.html" for n in re.findall(r"\b(index|station|packet|compass)\.html", (ROOT / f).read_text())}
+        if re.search(r"/compass\b(?!/data)", (ROOT / f).read_text()):
+            out.add("compass.html")
     return out or None
 
 
