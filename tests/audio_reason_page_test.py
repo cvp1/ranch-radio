@@ -11,6 +11,8 @@ linked by aria-describedby, says what is known from the configuration:
   3. audio and transmit allowed, a secure context (127.0.0.1): no reason
      line, nothing described, and no permission prompt at render (the page
      asked for no microphone)
+  4. Listen on and nothing arriving: "No audio from the radio" describes
+     Listen; gone when audio comes back, and when Listen is turned off
 
     python3 tests/audio_reason_page_test.py
 """
@@ -87,6 +89,20 @@ try:
         b.wait("typeof CFG === 'object' && 'audio' in CFG")
         check(f"{name}: Listen, Mic and the reason line", b.js(STATE), want)
         check(f"{name}: no microphone asked for at render", b.js("window.__gum"), 0)
+    LISTEN = f"({STATE}).listen[1]"
+    b.js("audio.SILENT_MS = 600; document.getElementById('btn-listen').click()")
+    check("4. Listen on, audio arriving", b.wait("audio.level > 0 && 'yes'", 10), "yes")
+    b.js("new Promise((r) => setTimeout(r, 2200))")
+    check("4. no reason while audio arrives", b.js(LISTEN), None)
+    MUTE = "audio.ws.onmessage = null"
+    b.js(MUTE)
+    check("4. nothing arrives: Listen says so", b.wait(LISTEN, 10), "No audio from the radio")
+    b.js("audio.ws.close()")         # the page opens a new socket
+    check("4. audio back: the reason goes", b.wait(f"{LISTEN} === null && 'gone'", 10), "gone")
+    b.js(MUTE)
+    b.wait(LISTEN, 10)
+    b.js("document.getElementById('btn-listen').click()")
+    check("4. Listen off: the reason goes", b.wait(f"{LISTEN} === null && 'gone'", 10), "gone")
 finally:
     b.close()
     for p in procs:

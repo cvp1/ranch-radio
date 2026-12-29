@@ -20,6 +20,7 @@ log = logging.getLogger("audio")
 RATE = 16_000
 CHUNK = RATE // 50 * 2   # 20 ms of s16le mono
 MACOS = sys.platform == "darwin"
+STALL_S = 2.0            # an open card that sends nothing for this long is gone
 DEFAULT_DEVICE = "USB Audio CODEC" if MACOS else "plughw:CARD=CODEC,DEV=0"
 
 
@@ -64,6 +65,15 @@ def _sd_device(name, kind):
     raise RuntimeError(f"no CoreAudio {kind} device named {name!r}")
 
 
+def _sd_reread():
+    """PortAudio lists the Mac's devices once, when it starts. A radio unplugged
+    and plugged in again gets a new CoreAudio id, and every open with the old
+    one fails ('!obj') until this. It ends every open stream: close them first."""
+    import sounddevice as sd
+    sd._terminate()
+    sd._initialize()
+
+
 class _CoreAudioPlayer:
     """Callback output stream fed from a small buffer (drops backlog over 300 ms)."""
 
@@ -103,6 +113,9 @@ class AudioBridge:
         self._listeners = set()
         self._capture = None
         self._player = None
+        self._capturing = False      # macOS: the capture stream is open
+        self._lost = False           # macOS: playback could not open the card
+        self._chunk_at = 0.0
 
     def subscribe(self):
         q = asyncio.Queue(maxsize=25)
@@ -148,20 +161,52 @@ class AudioBridge:
         import sounddevice as sd
         loop = asyncio.get_running_loop()
 
-        def cb(indata, _frames, _time, _status):
-            loop.call_soon_threadsafe(self._fan_out, bytes(indata))
+        def heard(chunk):
+            self._chunk_at = loop.time()
+            self._fan_out(chunk)
 
+        def cb(indata, _frames, _time, _status):
+            loop.call_soon_threadsafe(heard, bytes(indata))
+
+        fails = 0
         while self._listeners:
             try:
                 with sd.RawInputStream(device=_sd_device(self.device, "input"), samplerate=RATE,
                                        channels=1, dtype="int16", blocksize=CHUNK // 2, callback=cb):
-                    self.error = None
+                    self._capturing, self._lost = True, False
+                    self._chunk_at = loop.time()
                     while self._listeners:
                         await asyncio.sleep(0.25)
+                        if self._lost:
+                            raise RuntimeError("playback could not open the card")
+                        if loop.time() - self._chunk_at > STALL_S:
+                            raise RuntimeError("the card stopped sending audio")
+                        if self.error:
+                            log.info("audio capture on %s is back", self.device)
+                        self.error, fails = None, 0
             except Exception as e:
+                if str(e) != self.error:         # once, not every retry
+                    log.warning("audio capture on %s failed: %s (retrying)", self.device, e)
                 self.error = str(e)
-                log.warning("audio capture on %s failed: %s", self.device, e)
-                await asyncio.sleep(3)
+                self._capturing = False
+                self._reopen_card()
+                fails += 1
+                await asyncio.sleep(0.2 if fails == 1 else 3)
+            finally:
+                self._capturing = False
+
+    def _reopen_card(self):
+        """Forget the player and read the device list again. Only with no capture stream open."""
+        player, self._player = self._player, None
+        try:
+            if player is not None:
+                player.close()
+        except Exception as e:
+            log.info("closing the lost playback stream: %s", e)
+        try:
+            _sd_reread()
+        except Exception as e:
+            log.warning("reading the audio devices again failed: %s", e)
 
     async def _sim_loop(self):
         """Band noise, a CW/data tone when a signal is in the passband, voice-ish hiss for SSB."""
@@ -194,15 +239,22 @@ class AudioBridge:
         if self.sim:
             return True
         if MACOS:
-            try:
-                if self._player is None:
-                    self._player = _CoreAudioPlayer(self.device)
-                self._player.write(pcm)
-            except Exception as e:
-                log.warning("audio playback on %s failed: %s", self.device, e)
-                self._player = None
-                return False
-            return True
+            for again in (False, True):
+                try:
+                    if self._player is None:
+                        self._player = _CoreAudioPlayer(self.device)
+                    self._player.write(pcm)
+                    return True
+                except Exception as e:
+                    if not self._lost:
+                        log.warning("audio playback on %s failed: %s", self.device, e)
+                    self._player = None
+                    if self._capturing:          # the capture loop closes its stream, then rereads
+                        self._lost = True
+                        return False
+                    if not again:
+                        self._reopen_card()
+            return False
         if self._player is None or self._player.returncode is not None:
             try:
                 cmd = playback_cmd(self.device)

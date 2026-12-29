@@ -1087,8 +1087,22 @@ class Knob {
 
 const audio = {
   ctx: null, node: null, gain: null, ws: null, mic: null, micStream: null, level: 0,
+  heardAt: 0, silent: false, watch: null,
+
+  // Listening, and nothing has come for this long: say so (2026-12-28: the
+  // server had lost the sound card, and Listen looked fine). The radio may
+  // send no receive audio while it transmits, so that time doesn't count.
+  SILENT_MS: 4000,
+  checkSilent() {
+    if (!this.ctx || S.tx) this.heardAt = performance.now();
+    const silent = performance.now() - this.heardAt > this.SILENT_MS;
+    if (silent !== this.silent) { this.silent = silent; audioWhy(); }
+  },
 
   async start() {
+    this.heardAt = performance.now();
+    clearInterval(this.watch);
+    this.watch = setInterval(() => this.checkSilent(), 1000);
     this.ctx = new AudioContext({ latencyHint: "interactive" });
     this.ctx.onstatechange = frameChanged;   // a browser may suspend it: the station's bar follows
     this.gain = this.ctx.createGain();
@@ -1124,6 +1138,7 @@ const audio = {
     const sock = new WebSocket(withToken("audio"));
     sock.binaryType = "arraybuffer";
     sock.onmessage = (e) => {
+      this.heardAt = performance.now();
       const s = new Int16Array(e.data);
       let sum = 0; for (let i = 0; i < s.length; i += 4) sum += s[i] * s[i];
       this.level = Math.sqrt(sum / (s.length / 4)) / 32768;
@@ -1139,6 +1154,7 @@ const audio = {
   async stop() {
     this.micOff();
     const ctx = this.ctx; this.ctx = null; this.feed = null;
+    clearInterval(this.watch); this.checkSilent();
     this.syncSocket();
     if (ctx) await ctx.close();
   },
@@ -1854,9 +1870,10 @@ function audioWhy() {
   const line = $("#audio-why"), listen = $("#btn-listen"), mic = $("#btn-mic");
   const both = !CFG.audio ? "Audio unavailable on this station" : "";
   const micWhy = both || (!CFG.tx_allowed ? "Receive only" : !window.isSecureContext ? "The microphone needs https" : "");
-  line.textContent = micWhy;
-  line.hidden = !micWhy;
-  for (const [b, why] of [[listen, both], [mic, micWhy]]) {
+  const silent = audio.silent ? "No audio from the radio" : "";
+  line.textContent = [silent, micWhy].filter(Boolean).join(" · ");
+  line.hidden = !line.textContent;
+  for (const [b, why] of [[listen, both || silent], [mic, micWhy]]) {
     if (why) b.setAttribute("aria-describedby", "audio-why"); else b.removeAttribute("aria-describedby");
   }
 }
