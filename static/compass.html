@@ -42,6 +42,15 @@ body.compass { margin: 0; background: var(--bg); color: var(--text); font: 14px/
 .cp-table td.best { font-weight: 700; }
 .cp-notes { color: var(--muted); font-size: 12px; max-width: 760px; margin: 10px 0 0; padding-left: 18px; }
 .cp-notes li { margin: 2px 0; }
+.cp-tests { margin-top: 18px; max-width: 1180px; }
+.cp-tests h2 { font-size: 15px; margin: 0 0 2px; }
+.cp-tests h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 4px; }
+.cp-tests p { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; max-width: 760px; }
+.cp-pair { display: flex; flex-wrap: wrap; gap: 18px 28px; align-items: flex-start; margin-bottom: 16px; }
+.cp-pair > div { min-width: 0; max-width: 100%; overflow-x: auto; }
+.cp-table i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+.cp-table small { color: var(--muted); }
+.cp-trend { width: 540px; max-width: 100%; height: auto; stroke: none; stroke-width: 1; display: block; }
 .cp-err { color: var(--warm, #ffb547); margin: 14px 0; }
 .cp-tip { position: fixed; pointer-events: none; background: var(--well, #111); border: 1px solid var(--line-hi, var(--line));
   border-radius: 9px; padding: 8px 10px; font-size: 12.5px; display: none; min-width: 170px; z-index: 5;
@@ -54,7 +63,7 @@ body.compass { margin: 0; background: var(--bg); color: var(--text); font: 14px/
 </head>
 <body class="compass">
 <div class="cp-wrap">
-  <h1>Antenna compass: modelled gain and distance by bearing</h1>
+  <h1>Antenna compass: the model beside what was measured</h1>
   <p class="cp-sub" id="cp-sub">Loading the model…</p>
   <div class="cp-bar">
     <span><span class="cp-lbl">Band</span><span class="cp-seg" id="cp-bands"></span></span>
@@ -65,17 +74,19 @@ body.compass { margin: 0; background: var(--bg); color: var(--text); font: 14px/
   </div>
   <div class="cp-bar">
     <span><span class="cp-lbl">Antennas</span><span class="cp-seg" id="cp-ants"></span></span>
+    <span id="cp-gainbox" hidden><span class="cp-lbl">Gain</span><span class="cp-seg" id="cp-gains"></span></span>
     <span class="cp-key" id="cp-dashkey"></span>
   </div>
   <div class="cp-err" id="cp-err" hidden></div>
   <div class="cp-main">
-    <div class="cp-figs"><h2>Gain by bearing (model)</h2>
+    <div class="cp-figs"><h2 id="cp-gainhead">Gain by bearing (model)</h2>
       <svg id="cp-chart" viewBox="0 0 720 600" role="img" aria-label="Antenna gain by compass bearing"></svg></div>
     <div class="cp-figs"><h2>Distance: projected first hop, and where each antenna was heard</h2>
       <svg id="cp-dist" viewBox="0 0 720 600" role="img" aria-label="Distance by compass bearing: projected first hop and measured reach"></svg>
       <div class="cp-distkey" id="cp-distkey"></div></div>
     <div id="cp-table" hidden></div>
   </div>
+  <section class="cp-tests" id="cp-tests" hidden></section>
   <ul class="cp-notes" id="cp-notes"></ul>
 </div>
 <div class="cp-tip" id="cp-tip"></div>

@@ -613,8 +613,88 @@ def _heard(raw):
                        "hours": {k: hours[k] for k in HEARD_KINDS if _count(hours.get(k))},
                        "points": op}
         out_b[band] = ob
+    # The tests beside the model (optional): a bad block costs only itself, never the dots.
+    trial, trial_error = None, None
+    if raw.get("trial") is not None:
+        try:
+            trial = _trial(raw["trial"])
+        except (ValueError, TypeError, KeyError, AttributeError) as e:
+            trial_error = f"the heard file's trial block is not in the expected shape: {e}"[:200]
     return {"generated": str(raw.get("generated") or "")[:40], "since": str(raw.get("since") or "")[:40],
-            "note": str(raw.get("note") or "")[:400], "bands": out_b}
+            "note": str(raw.get("note") or "")[:400], "bands": out_b, "trial": trial, "trial_error": trial_error}
+
+
+TRIAL_DAYS_MAX = 120              # days per series kept for the page (the newest)
+BASES = ("model", "early", "measured")
+
+
+def _trial(raw):
+    """Range and antenna tests beside the model (2026-12-28): {generated, note,
+    bands: {band: {range: {antenna: {spotted, heard}}, tests: [{a, b, spotted,
+    heard}], history: [{day, n, model, corrected}], correction: {antenna: [12
+    sectors]} | None}}}. Every number is checked; a field short of data is None."""
+    if not isinstance(raw, dict) or raw.get("version") != 1:
+        raise ValueError("version is not 1")
+
+    def num(d, k, lo, hi):
+        v = d.get(k)
+        if not _num(v) or not lo <= v <= hi:
+            raise ValueError(f"{k} = {v!r}")
+        return v
+
+    def day(d):
+        v = d.get("day")
+        if not isinstance(v, str) or not re.fullmatch(r"\d{4}-\d\d-\d\d", v):
+            raise ValueError(f"day = {v!r}")
+        return v
+
+    def reach(d):
+        return {"n": num(d, "n", 0, HEARD_COUNT_MAX), **{k: num(d, k, 0, 20040) for k in ("typical", "far", "max")}}
+
+    def ranges(d):
+        if d is None:
+            return None
+        secs = d["sectors"]
+        if not isinstance(secs, list) or len(secs) != SECTORS:
+            raise ValueError(f"range sectors: {SECTORS}")
+        return {**reach(d), "hours": num(d, "hours", 0, HEARD_COUNT_MAX), "sectors": [x and reach(x) for x in secs],
+                "days": [{"day": day(x), **reach(x)} for x in d["days"][-TRIAL_DAYS_MAX:]]}
+
+    def result(d):
+        return {"n": num(d, "n", 0, HEARD_COUNT_MAX), **{k: num(d, k, -100, 100) for k in ("db", "lo", "hi", "model")}}
+
+    def test(d):
+        return d and {**result(d), "days": [{"day": day(x), **result(x)} for x in d["days"][-TRIAL_DAYS_MAX:]]}
+
+    def aid(v):
+        if not isinstance(v, str) or not _ID.fullmatch(v):
+            raise ValueError(f"antenna id {v!r}")
+        return v
+
+    def correction(secs):
+        if not isinstance(secs, list) or len(secs) != SECTORS:
+            raise ValueError(f"correction: {SECTORS} sectors")
+        out = []
+        for x in secs:
+            if x.get("basis") not in BASES:
+                raise ValueError(f"basis = {x.get('basis')!r}")
+            out.append({"correction_db": num(x, "correction_db", -60, 60), "sd_db": num(x, "sd_db", 0, 60),
+                        "receivers": num(x, "receivers", 0, HEARD_COUNT_MAX), "days": num(x, "days", 0, HEARD_COUNT_MAX),
+                        "basis": x["basis"]})
+        return out
+
+    bands = {}
+    for band, b in raw["bands"].items():
+        if band not in HF_BANDS:
+            continue
+        bands[band] = {
+            "range": {aid(a): {k: ranges(r.get(k)) for k in ("spotted", "heard")} for a, r in b["range"].items()},
+            "tests": [{"a": aid(t["a"]), "b": aid(t["b"]), "spotted": test(t.get("spotted")), "heard": test(t.get("heard"))}
+                      for t in b["tests"]],
+            "history": [{"day": day(h), "n": num(h, "n", 0, HEARD_COUNT_MAX), "model": num(h, "model", 0, 100),
+                         "corrected": num(h, "corrected", 0, 100)} for h in b["history"][-TRIAL_DAYS_MAX:]],
+            "correction": {aid(a): correction(v) for a, v in b["correction"].items()} if b.get("correction") else None}
+    return {"generated": str(raw.get("generated") or "")[:40], "note": str(raw.get("note") or "")[:400], "bands": bands}
 
 
 class _Watched:
