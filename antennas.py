@@ -180,6 +180,12 @@ class Config:
         aid = rule.get("*")
         return aid if aid and band in self.by_id[aid]["bands"] else None
 
+    def sole(self, radio, band):
+        """The one antenna on radio's switch listed for band, or None: none
+        is, or several are."""
+        ids = [x for x in self.radios.get(radio, ()) if band in self.by_id[x]["bands"]]
+        return ids[0] if len(ids) == 1 else None
+
     def radio_of(self, fields):
         """The radio a QSO's MY_RIG names (rigs), or None: it names none."""
         rig = str(fields.get("MY_RIG") or "").strip().lower()
@@ -380,7 +386,11 @@ def stamp(cfg, state, fields, band, radio=None):
     stamped (a wrong label is worse than none) when: no radio; that radio
     has no switch here; its
     antenna is unknown; the antenna was switched after the QSO started; or
-    the QSO's band is not one that antenna is listed for."""
+    the QSO's band is not one that antenna is listed for.
+    A band only one of the switch's antennas is listed for is that antenna's
+    whatever the record says (2027-01-01: 80 m QSOs logged blank because the
+    switch was moved and the button, still on the fan, was not). The record
+    itself is left alone, so the next band is stamped as before."""
     radio = radio or cfg.radio_of(fields) or cfg.logsync_radio
     if not radio:
         return None, "antennas.logsync_radio is not set (several radios)"
@@ -392,6 +402,9 @@ def stamp(cfg, state, fields, band, radio=None):
     t = qso_time(fields)
     if t is None:
         return None, "the QSO has no usable QSO_DATE/TIME_ON"
+    only = cfg.sole(radio, band)
+    if only:
+        return cfg.by_id[only]["label"], None
     if since is not None and t < int(since):
         return None, f"the {radio}'s antenna was switched to {a} after the QSO started"
     ant = cfg.by_id[a]

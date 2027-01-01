@@ -71,6 +71,7 @@ test("40 m on the EFHW: 12 sectors per path kind, the fan's sectors marked", () 
   assert.equal(dx[8].differs, false);                                                 // either never differs
   assert.equal(v.advice.differs, 2 + 3);                                              // dx 2, regional 3
   assert.equal(v.bandOk, true);
+  assert.equal(v.sole, null);                                                         // both list 40 m
   assert.match(v.advice.note, /not yet confirmed on air/);
   assert.equal(v.advice.kinds[0].desc, raw.path_kinds.dx);
 });
@@ -85,6 +86,7 @@ test("the same band on the fan: the EFHW's sectors marked instead", () => {
 test("30 m on the fan: the fan doesn't list it; options say which antennas work", () => {
   const v = antennaAdvice({ antennas: view("fan"), radio: "r1", band: "30m" });
   assert.equal(v.bandOk, false);
+  assert.equal(v.sole, "80 m EFHW");                                                  // what stamp() logs there
   assert.deepEqual(v.options.map((o) => [o.id, o.on, o.works]), [["efhw", false, true], ["fan", true, false]]);
   assert.equal(v.advice.kinds[0].sectors[0].margin, null);                            // one antenna modeled: no margin
   // The fan has no gain on 30 m: said once, and no sector claims the EFHW

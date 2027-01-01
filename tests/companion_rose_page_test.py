@@ -232,7 +232,7 @@ try:
     check("H2 10 m: none in the window", wait_text(PEAK, "No reports on 10 m in 24 h"), "No reports on 10 m in 24 h")
     check("H2 10 m: no figure", q("#view-companion .cp-rose", "hidden"), True)
     check("H7 a band the switch's antenna isn't listed for is said", wait_text(
-        "#view-companion .cp-a-warn", "Not listed for 10m: QSOs here get no MY_ANTENNA"), "Not listed for 10m: QSOs here get no MY_ANTENNA")
+        "#view-companion .cp-a-warn", "Not listed for 10m: QSOs here are logged on the Vertical, the only one that is"), "Not listed for 10m: QSOs here are logged on the Vertical, the only one that is")
     st.radio("a", {"t": "state", "d": {"freq": 14_074_000}})
     wait_text(PEAK, "WNW · 6 of 6 reports")
 

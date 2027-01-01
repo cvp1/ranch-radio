@@ -9,7 +9,7 @@
 //
 // -> null when this radio has no switch configured (nothing is drawn), else
 //   {radio, current, label, unknown, since, auto, follows, note, options: [{id, label, on, works}],
-//    bandOk, band,
+//    bandOk, sole, band,
 //    advice: {state, why, confidence, note, generated, kinds: [{kind, desc,
 //             sectors: [{from, to, pick, pickLabel, margin, differs, only}]}], differs,
 //             notModeled: [label]}}
@@ -18,7 +18,9 @@
 //   auto      the station assumed it from the band (by_band), nobody said so
 //   follows   this radio has a by_band rule: a set by hand lasts until the next band change
 //   unknown   no antenna known for this radio: the chip says so loudly
-//   bandOk    the current antenna lists this band (false: the QSO won't be stamped)
+//   bandOk    the current antenna lists this band (false: the QSO isn't stamped with it)
+//   sole      the label of the only antenna here that lists this band, else null: QSOs on it are
+//             stamped with that one whatever the switch's record says (antennas.py stamp())
 //   advice.state  "ok" | "none" (no file, unreadable: why says) | "no-band"
 //             (not on an HF band) | "band-not-modeled"
 //   differs   a sector whose pick is a named antenna other than the current
@@ -40,6 +42,7 @@
       auto: !!(current && sw.auto), follows: !!sw.follows,
       note: antennas.note || null, options, band: band || null,
       bandOk: !!(cur && band && cur.bands.includes(band)),
+      sole: options.filter((o) => o.works).length === 1 ? options.find((o) => o.works).label : null,
       advice: { state: "none", why: "", confidence: "", note: "", generated: "", kinds: [], differs: 0, notModeled: [] },
     };
     const adv = antennas.advice;
