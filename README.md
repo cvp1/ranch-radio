@@ -1491,7 +1491,9 @@ it a distance chart: each antenna's projected first hop, and where it has actual
   so does a state file that is missing, unreadable or names an antenna the
   switch no longer reaches. Nothing is guessed without a `by_band` rule.
 - A QSO is stamped only when the antenna is known, was switched before the
-  QSO started, and lists the QSO's band; otherwise it logs without
+  QSO started, and lists the QSO's band, or when only one of that switch's
+  antennas lists the band (that one is stamped, and the chip stays as you set
+  it); otherwise it logs without
   `MY_ANTENNA` and the station's log says why. QSOs typed on the QSO tab are
   not stamped (the tab doesn't say which radio they were on).
 - State: `~/.local/state/radio-remote/antenna-state.json`; every flip (UTC,

@@ -549,9 +549,11 @@ ant_base = {"QSO_DATE": ant_t.strftime("%Y%m%d"), "TIME_ON": ant_t.strftime("%H%
 ant_record({**ant_base, "CALL": "N9ABD"}, "manual")
 check("MY_ANTENNA: a QSO typed on the QSO tab is logged, unstamped", "MY_ANTENNA" in ant_adif("N9ABD"), False)
 ant_record({**ant_base, "CALL": "N9ABE", "FREQ": "10.136000"}, "jtdx5")
-check("  30 m on the fan (not its band): logged, unstamped", "MY_ANTENNA" in ant_adif("N9ABE"), False)
-check("  a warning says why", any("N9ABE" in ln and "not one of fan's bands" in ln for ln in LOG_LINES), True)
+check("  30 m, recorded on the fan: stamped with the only antenna listed for it", "<MY_ANTENNA:9>80 m EFHW" in ant_adif("N9ABE"), True)
 check("  the band came from FREQ when BAND was absent", ant_bands[-1], "30m")
+ant_record({**ant_base, "CALL": "N9ABK", "FREQ": "18.100000"}, "jtdx5")
+check("  a band no antenna lists: logged, unstamped", "MY_ANTENNA" in ant_adif("N9ABK"), False)
+check("  a warning says why", any("N9ABK" in ln and "not one of fan's bands" in ln for ln in LOG_LINES), True)
 ant_record({**ant_base, "CALL": "N9ABF", "MY_ANTENNA": "JTDX own"}, "jtdx12")
 check("  a MY_ANTENNA already there is kept", "<MY_ANTENNA:8>JTDX own" in ant_adif("N9ABF"), True)
 h.eng.antenna_cb = lambda f, b: 1 / 0

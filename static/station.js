@@ -1604,6 +1604,9 @@ const station = (() => {
     return RRUI.antennaAdvice({ antennas, radio: r.id, band: b ? `${b.n}m` : null });
   }
 
+  // What a QSO is logged with on a band the recorded antenna doesn't list.
+  const offBandLog = (v) => v.sole ? `QSOs here are logged on the ${v.sole}, the only one that is` : "QSOs here get no MY_ANTENNA";
+
   function fillAnt(btn, r) {
     const v = antView(r);
     btn.hidden = !v;
@@ -1616,7 +1619,7 @@ const station = (() => {
     btn.classList.toggle("differs", !v.unknown && v.advice.differs > 0);
     const t = cached ? "Last recorded switch and model cached · station offline"
       : v.unknown ? `The ${r.name}'s antenna is unknown: say which one the switch is on (QSOs get no MY_ANTENNA until then)`
-      : !v.bandOk && v.band ? `The ${r.name} is on the ${v.label}, which isn't listed for ${v.band}: QSOs here get no MY_ANTENNA`
+      : !v.bandOk && v.band ? `The ${r.name} is on the ${v.label}, which isn't listed for ${v.band}: ${offBandLog(v)}`
       : v.auto ? `Assumed from the band${v.since ? ` at ${v.since.slice(11, 16)} UTC` : ""}: the ${r.name}'s usual antenna here is the ${v.label}. Click if the switch is on another`
       : `The ${r.name} is on the ${v.label}${v.since ? ` (since ${v.since.slice(11, 16)} UTC)` : ""}: click to change it or see the model's advice`;
     if (btn.title !== t) btn.title = t;
@@ -1689,7 +1692,7 @@ const station = (() => {
     }
     pop.append(opts);
     if (!v.unknown && v.band && !v.bandOk) {
-      pop.append(el("div", "ap-warn", `${v.band} isn't one of the ${v.label}'s bands: QSOs here get no MY_ANTENNA.`));
+      pop.append(el("div", "ap-warn", `The ${v.label} isn't listed for ${v.band}: ${offBandLog(v)}.`));
     }
     // The antenna compass (2026-12-21): the model's whole patterns, a page
     // of its own (GET compass/data), opened on this radio's band.
@@ -1852,7 +1855,7 @@ const station = (() => {
     if (!v) return null;
     const at = v.since ? Date.parse(v.since) / 1000 : NaN;
     const now = v.unknown ? "Switch unknown" : `${v.label}${Number.isFinite(at) ? ` · ${ago(at)}` : ""}`;
-    const warn = !v.unknown && v.band && !v.bandOk ? `Not listed for ${v.band}: QSOs here get no MY_ANTENNA` : "";
+    const warn = !v.unknown && v.band && !v.bandOk ? `Not listed for ${v.band}: ${offBandLog(v)}` : "";
     const a = v.advice, rows = [];
     if (a.state === "ok") {
       for (const k of a.kinds) {
